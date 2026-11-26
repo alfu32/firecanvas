@@ -43,15 +43,27 @@ struct Cam {
     zoom: f32,
     pan_x: f32,
     pan_y: f32,
+    /// window position of the canvas viewport origin
+    ox: f32,
+    oy: f32,
 }
 
 impl Cam {
-    fn new(c: &Camera) -> Self {
-        Self { zoom: c.zoom, pan_x: c.pan_x, pan_y: c.pan_y }
+    fn new(c: &Camera, origin: Point<Pixels>) -> Self {
+        Self {
+            zoom: c.zoom,
+            pan_x: c.pan_x,
+            pan_y: c.pan_y,
+            ox: pxv(origin.x),
+            oy: pxv(origin.y),
+        }
     }
-    /// world → canvas-local
+    /// world → window coordinates inside the canvas viewport
     fn tx(&self, p: WPoint) -> Point<Pixels> {
-        point(px((p.x + self.pan_x) * self.zoom), px((p.y + self.pan_y) * self.zoom))
+        point(
+            px(((p.x + self.pan_x) * self.zoom) + self.ox),
+            px(((p.y + self.pan_y) * self.zoom) + self.oy),
+        )
     }
     fn tx_rect(&self, r: Rect) -> Bounds<Pixels> {
         Bounds {
@@ -69,6 +81,7 @@ impl Cam {
 struct Snapshot {
     doc: Document,
     selected: Option<EntityId>,
+    selection: Vec<EntityId>,
     drag: Drag,
     mouse_world: WPoint,
     scripted: std::collections::HashMap<EntityId, (DrawList, Option<String>)>,
@@ -95,7 +108,8 @@ pub fn canvas_view(editor: gpui::Entity<Editor>) -> impl gpui::IntoElement {
                 Snapshot {
                     doc: st.doc.clone(),
                     selected: st.selected,
-                    drag: st.drag,
+                    selection: st.selection.clone(),
+                    drag: st.drag.clone(),
                     mouse_world: st.mouse_world,
                     scripted: st
                         .engines
@@ -104,7 +118,7 @@ pub fn canvas_view(editor: gpui::Entity<Editor>) -> impl gpui::IntoElement {
                         .collect(),
                 }
             };
-            let cam = Cam::new(&snap.doc.camera);
+            let cam = Cam::new(&snap.doc.camera, bounds.origin);
             paint_document(bounds, &snap, cam, window, cx);
         },
     )
@@ -176,7 +190,7 @@ fn paint_document(
             let py = cam.tx(WPoint::new(0., wy)).y;
             let c = if (wy / GRID_STEP).round().abs() % 5. == 0. { major } else { gc };
             window.paint_quad(fill(
-                Bounds { origin: point(px(0.), py), size: gpui::Size { width: _bounds.size.width, height: lw } },
+                Bounds { origin: point(px(cam.ox), py), size: gpui::Size { width: _bounds.size.width, height: lw } },
                 c,
             ));
             wy += GRID_STEP;
@@ -186,7 +200,7 @@ fn paint_document(
             let px_ = cam.tx(WPoint::new(wx, 0.)).x;
             let c = if (wx / GRID_STEP).round().abs() % 5. == 0. { major } else { gc };
             window.paint_quad(fill(
-                Bounds { origin: point(px_, px(0.)), size: gpui::Size { width: lw, height: _bounds.size.height } },
+                Bounds { origin: point(px_, px(cam.oy)), size: gpui::Size { width: lw, height: _bounds.size.height } },
                 c,
             ));
             wx += GRID_STEP;
@@ -228,14 +242,14 @@ fn paint_document(
         paint_entity(&ghost, &cam, window, cx);
     }
 
-    // selection outline
-    if let Some(id) = snap.selected {
-        if let Some(e) = snap.doc.entities.iter().find(|e| e.id == id) {
+    // outlines for all selected entities
+    for id in &snap.selection {
+        if let Some(e) = snap.doc.entities.iter().find(|e| e.id == *id) {
             let b = cam.tx_rect(e.bounds());
             window.paint_quad(
                 fill(b, gpui::transparent_black())
                     .border_widths(Edges::all(px(1.)))
-                    .border_color(col(0x3794ff_ff)),
+                    .border_color(col(if Some(*id) == snap.selected { 0x3794ffff } else { 0x3794ff88 })),
             );
         }
     }
@@ -531,15 +545,22 @@ pub(crate) fn canvas_left_down(st: &mut Editor, e: &MouseDownEvent, _window: &mu
         Tool::Select => {
             match st.doc.entities.iter().rev().find(|en| en.hit_test(world)) {
                 Some(hit) => {
-                    let anchor0 = hit.anchor;
                     st.selected = Some(hit.id);
-                    st.drag = Drag::Moving { grab_world: world, anchor0 };
+                    st.selection = vec![hit.id];
+                    let origins = st
+                        .selection
+                        .clone()
+                        .into_iter()
+                        .filter_map(|id| st.doc.get(id).map(|en| (id, en.anchor)))
+                        .collect();
+                    st.drag = Drag::Moving { grab_world: world, origins };
                     st.sync_editors_now();
                 }
                 None => {
                     st.selected = None;
+                    st.selection.clear();
                     st.sync_editors_now();
-                    st.drag = Drag::None;
+                    st.drag = Drag::Marquee { start: world, current: world };
                 }
             }
         }
@@ -574,17 +595,17 @@ pub(crate) fn canvas_mouse_move(st: &mut Editor, e: &MouseMoveEvent, _window: &m
     let world = st.screen_to_world(local);
     st.mouse_world = world;
 
-    match st.drag {
+    match st.drag.clone() {
         Drag::Panning { last } => {
             let dl = gp_pt(local);
             st.pan_by(-(dl.x - last.x), -(dl.y - last.y));
             st.drag = Drag::Panning { last: dl };
         }
-        Drag::Moving { grab_world, anchor0 } => {
+        Drag::Moving { grab_world, ref origins } => {
             let dx = world.x - grab_world.x;
             let dy = world.y - grab_world.y;
-            if let Some(id) = st.selected {
-                if let Some(en) = st.doc.get_mut(id) {
+            for (id, a0) in origins.iter() {
+                if let Some(en) = st.doc.get_mut(*id) {
                     match en.kind {
                         EntityKind::Line | EntityKind::Ink => {
                             let delta = WPoint::new(dx, dy);
@@ -596,10 +617,14 @@ pub(crate) fn canvas_mouse_move(st: &mut Editor, e: &MouseMoveEvent, _window: &m
                                 );
                             }
                         }
-                        _ => en.anchor = WPoint::new(anchor0.x + dx, anchor0.y + dy),
+                        _ => en.anchor = WPoint::new(a0.x + dx, a0.y + dy),
                     }
                 }
             }
+        }
+        Drag::Marquee { start, .. } => {
+            st.select_marquee(Rect::from_corners(start, world));
+            st.drag = Drag::Marquee { start, current: world };
         }
         Drag::Inking { last } => {
             if (world.x - last.x).hypot(world.y - last.y) > 2. {
@@ -617,16 +642,26 @@ pub(crate) fn canvas_mouse_move(st: &mut Editor, e: &MouseMoveEvent, _window: &m
 pub(crate) fn canvas_left_up(st: &mut Editor, e: &MouseUpEvent, _window: &mut Window, _cx: &mut gpui::Context<Editor>) {
     let local = local_of(&st.canvas_bounds, e.position);
     let world = st.screen_to_world(local);
-    match st.drag {
+    match st.drag.clone() {
         Drag::Drafting { start, kind } => {
             st.commit_draft(kind, start, world);
             st.drag = Drag::None;
         }
-        Drag::Moving { .. } | Drag::Inking { .. } => {
+        Drag::Moving { origins, .. } => {
+            for (id, _) in origins.iter() {
+                st.update_scripted(*id);
+            }
+            st.drag = Drag::None;
+        }
+        Drag::Inking { .. } => {
             if let Some(id) = st.selected {
                 st.update_scripted(id);
             }
             st.drag = Drag::None;
+        }
+        Drag::Marquee { .. } => {
+            st.drag = Drag::None;
+            st.status = format!("selected {} entities", st.selection.len());
         }
         _ => st.drag = Drag::None,
     }

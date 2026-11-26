@@ -159,6 +159,9 @@ struct SelectionView {
     fill_field: Option<Entity<TextEditor>>,
     stroke_field: Option<Entity<TextEditor>>,
     width_field: Option<Entity<TextEditor>>,
+    font_size_field: Option<Entity<TextEditor>>,
+    font_family_field: Option<Entity<TextEditor>>,
+    font_weight_field: Option<Entity<TextEditor>>,
 }
 
 fn ui_snapshot(editor: &Entity<Editor>, cx: &App) -> UiSnapshot {
@@ -172,6 +175,9 @@ fn ui_snapshot(editor: &Entity<Editor>, cx: &App) -> UiSnapshot {
         fill_field: st.fill_field.clone(),
         stroke_field: st.stroke_field.clone(),
         width_field: st.width_field.clone(),
+        font_size_field: st.font_size_field.clone(),
+        font_family_field: st.font_family_field.clone(),
+        font_weight_field: st.font_weight_field.clone(),
     });
     UiSnapshot {
         selected: st.selected,
@@ -205,6 +211,13 @@ impl AppView {
         let width_field = cx.new(|c| {
             TextEditor::styled(String::from("1"), false, font_mono(), px(13.), c)
         });
+        let font_size_field = cx.new(|c| {
+            TextEditor::styled(String::from("16"), false, font_mono(), px(13.), c)
+        });
+        let font_family_field =
+            cx.new(|c| TextEditor::styled(String::from("sans"), false, font_mono(), px(13.), c));
+        let font_weight_field =
+            cx.new(|c| TextEditor::styled(String::from("400"), false, font_mono(), px(13.), c));
         editor.update(cx, |st, _| {
             st.path_editor = Some(path_editor);
             st.script_editor = Some(script_editor);
@@ -212,6 +225,9 @@ impl AppView {
             st.fill_field = Some(fill_field);
             st.stroke_field = Some(stroke_field);
             st.width_field = Some(width_field);
+            st.font_size_field = Some(font_size_field);
+            st.font_family_field = Some(font_family_field);
+            st.font_weight_field = Some(font_weight_field);
         });
         Self { editor, focus_handle: cx.focus_handle(), sim_done: false }
     }
@@ -334,18 +350,49 @@ impl AppView {
                     .as_ref()
                     .map(|t| t.read(cx).content.clone())
                     .unwrap_or_default();
-                if let Some(e) = st.doc.get_mut(id) {
-                    if let Some(c) = parse_hex(&fill) {
-                        e.style.fill = Some(c);
+                let font_size = st
+                    .font_size_field
+                    .as_ref()
+                    .map(|t| t.read(cx).content.clone())
+                    .unwrap_or_default();
+                let font_family = st
+                    .font_family_field
+                    .as_ref()
+                    .map(|t| t.read(cx).content.clone())
+                    .unwrap_or_default();
+                let font_weight = st
+                    .font_weight_field
+                    .as_ref()
+                    .map(|t| t.read(cx).content.clone())
+                    .unwrap_or_default();
+                let mut n = 0;
+                for id in st.selection.clone() {
+                    if let Some(e) = st.doc.get_mut(id) {
+                        if let Some(c) = parse_hex(&fill) {
+                            e.style.fill = Some(c);
+                        }
+                        if let Some(c) = parse_hex(&stroke) {
+                            e.style.stroke = Some(c);
+                        }
+                        if let Ok(w) = width.trim().parse::<f32>() {
+                            e.style.stroke_width = w.max(0.);
+                        }
+                        if let Ok(fs) = font_size.trim().parse::<f32>() {
+                            if fs >= 1. {
+                                e.style.font_size = fs;
+                            }
+                        }
+                        if let Ok(fw) = font_weight.trim().parse::<u16>() {
+                            e.style.font_weight = fw;
+                        }
+                        let fam = font_family.trim();
+                        if !fam.is_empty() {
+                            e.style.font_family = fam.to_string();
+                        }
+                        n += 1;
                     }
-                    if let Some(c) = parse_hex(&stroke) {
-                        e.style.stroke = Some(c);
-                    }
-                    if let Ok(w) = width.trim().parse::<f32>() {
-                        e.style.stroke_width = w.max(0.);
-                    }
-                    st.status = "Style updated".into();
                 }
+                st.status = format!("Style updated on {} entities", n);
             }
         });
         cx.notify();
@@ -375,6 +422,9 @@ impl AppView {
         let mut fill_hex: Option<String> = None;
         let mut stroke_hex: Option<String> = None;
         let mut width: Option<String> = None;
+        let mut font_size: Option<String> = None;
+        let mut font_family: Option<String> = None;
+        let mut font_weight: Option<String> = None;
         if let Some(id) = sel {
             let st = self.editor.read(cx);
             if let Some(e) = st.doc.get(id) {
@@ -390,15 +440,21 @@ impl AppView {
                 fill_hex = e.style.fill.map(rgba_to_hex);
                 stroke_hex = e.style.stroke.map(rgba_to_hex);
                 width = Some(format!("{}", e.style.stroke_width));
+                font_size = Some(format!("{}", e.style.font_size));
+                font_family = Some(e.style.font_family.clone());
+                font_weight = Some(format!("{}", e.style.font_weight));
             }
         }
         let ed = self.editor.read(cx);
-        let pairs: [(&'static str, Option<Entity<TextEditor>>, Option<String>); 5] = [
+        let pairs: [(&'static str, Option<Entity<TextEditor>>, Option<String>); 8] = [
             ("text", ed.text_content_editor.clone(), text_content),
             ("script", ed.script_editor.clone(), script_src),
             ("fill", ed.fill_field.clone(), fill_hex),
             ("stroke", ed.stroke_field.clone(), stroke_hex),
             ("width", ed.width_field.clone(), width),
+            ("fs", ed.font_size_field.clone(), font_size),
+            ("fam", ed.font_family_field.clone(), font_family),
+            ("fw", ed.font_weight_field.clone(), font_weight),
         ];
         for (_tag, field, content) in pairs {
             if let (Some(f), Some(c)) = (field, content) {
@@ -520,6 +576,24 @@ impl AppView {
                             .child(div().w(px(44.)).child(w.clone())),
                     );
                 }
+                if let (Some(fs), Some(fam), Some(fw)) = (
+                    &sel.font_size_field,
+                    &sel.font_family_field,
+                    &sel.font_weight_field,
+                ) {
+                    box_ = box_.child(
+                        div()
+                            .flex()
+                            .gap(px(6.))
+                            .items_center()
+                            .child(field_label("font size"))
+                            .child(div().w(px(44.)).child(fs.clone()))
+                            .child(field_label("family"))
+                            .child(div().flex_1().min_w(px(0.)).child(fam.clone()))
+                            .child(field_label("weight"))
+                            .child(div().w(px(44.)).child(fw.clone())),
+                    );
+                }
                 box_ = box_.child(self.btn("apply-style", "Apply style", cx, Self::apply_style_clicked));
 
                 if sel.kind == EntityKind::Text {
@@ -613,6 +687,21 @@ impl AppView {
                 st.status = format!("sim done: {} entities", st.doc.entities.len());
                 st.set_tool(Tool::Select);
                 cx.notify();
+            });
+            // scripted object visibility probe
+            editor.update(cx, |st, cx| {
+                st.add_demo_scripted(firecanvas_core::Point::new(600., 300.));
+                st.set_tool(Tool::Select);
+                for (id, ss) in &st.engines {
+                    eprintln!(
+                        "SIM scripted #{}: engine={}, draw_cmds={}, error={:?}",
+                        id,
+                        ss.engine.is_some(),
+                        ss.draw_list.0.len(),
+                        ss.error
+                    );
+                }
+                eprintln!("SIM entities={}", st.doc.entities.len());
             });
         });
     }

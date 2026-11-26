@@ -52,7 +52,7 @@ impl Tool {
 }
 
 /// In-progress drag state.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub enum Drag {
     #[default]
     None,
@@ -60,8 +60,14 @@ pub enum Drag {
     Panning { last: Point },
     /// Drafting a new entity: canvas-local start point.
     Drafting { start: Point, kind: EntityKind },
-    /// Dragging the selected entity: offset world→anchor.
-    Moving { grab_world: Point, anchor0: Point },
+    /// Dragging selected entities by a world-space delta.
+    Moving {
+        grab_world: Point,
+        /// per-entity anchor at grab time
+        origins: Vec<(EntityId, Point)>,
+    },
+    /// Rubber-band marquee in world coordinates.
+    Marquee { start: Point, current: Point },
     /// Freehand ink capture.
     Inking { last: Point },
 }
@@ -97,7 +103,9 @@ pub struct Editor {
     pub doc: Document,
     pub tool: Tool,
     pub drag: Drag,
-    pub selected: Option<EntityId>,
+    pub selected: Option<EntityId>, // primary (last picked)
+    /// All selected entities (marquee multi-select).
+    pub selection: Vec<EntityId>,
     /// Canvas element bounds in window coordinates, captured at prepaint.
     pub canvas_bounds: gpui::Bounds<gpui::Pixels>,
     pub path: String,
@@ -113,6 +121,10 @@ pub struct Editor {
     pub fill_field: Option<UiEntity<TextEditor>>,
     pub stroke_field: Option<UiEntity<TextEditor>>,
     pub width_field: Option<UiEntity<TextEditor>>,
+    /// Inspector font fields (text entities).
+    pub font_size_field: Option<UiEntity<TextEditor>>,
+    pub font_family_field: Option<UiEntity<TextEditor>>,
+    pub font_weight_field: Option<UiEntity<TextEditor>>,
     /// Whether the edit sync already applied the editor content this frame.
     pub script_dirty: bool,
     /// Current mouse position in world coordinates (for draft previews).
@@ -139,7 +151,11 @@ impl Editor {
             fill_field: None,
             stroke_field: None,
             width_field: None,
+            font_size_field: None,
+            font_family_field: None,
+            font_weight_field: None,
             script_dirty: false,
+            selection: Vec::new(),
             mouse_world: Point::new(0.0, 0.0),
         }
     }
@@ -188,15 +204,19 @@ impl Editor {
     }
 
     pub fn delete_selected(&mut self) {
-        if let Some(id) = self.selected.take() {
+        let ids = self.selection.clone();
+        let count = ids.len();
+        for id in ids {
             self.doc.remove(id);
             self.engines.remove(&id);
-            self.sync_editors_now();
-            self.status = "Deleted entity".into();
         }
+        self.selected = None;
+        self.selection.clear();
+        self.status = format!("Deleted {} entities", count);
+        self.sync_editors_now();
     }
 
-    /// Bring selection forward/backward in z-order.
+    /// Bring primary selection forward/backward in z-order.
     pub fn reorder_selected(&mut self, up: bool) {
         if let Some(id) = self.selected {
             if let Some(pos) = self.doc.entities.iter().position(|e| e.id == id) {
@@ -229,6 +249,7 @@ impl Editor {
                 }
                 self.doc = doc;
                 self.selected = None;
+                self.selection.clear();
                 self.sync_editors_now();
                 self.status = format!("Opened {}", self.path);
             }
@@ -256,6 +277,7 @@ impl Editor {
             return;
         };
         self.selected = Some(id);
+        self.selection = vec![id];
         if ent.kind == EntityKind::Scripted {
             self.ensure_engine(&ent);
             self.run_script_hooks_for(id, Hook::Create);
@@ -442,6 +464,20 @@ function onUpdate(args) {
                 None => e.data = serde_json::json!([[p.x, p.y]]),
             }
         }
+    }
+
+    /// Se the marquee selection: every entity whose bounds intersects rect.
+    pub fn select_marquee(&mut self, rect: Rect) {
+        let ids = self
+            .doc
+            .entities
+            .iter()
+            .filter(|e| e.bounds().intersects(&rect))
+            .map(|e| e.id)
+            .collect::<Vec<_>>();
+        self.selection = ids;
+        self.selected = self.selection.last().copied();
+        self.sync_editors_now();
     }
 
     /// Current entity data for the selected entity (for inspector edit).

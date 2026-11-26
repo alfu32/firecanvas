@@ -237,36 +237,76 @@ impl TextEditor {
         cx.notify();
     }
 
+    /// (line index, byte offset of that line's start) for a caret offset.
+    fn line_for_offset(&self, offset: usize) -> (usize, usize) {
+        let mut line = 0usize;
+        let mut line_start = 0usize;
+        for (i, ch) in self.content.char_indices() {
+            if ch == '\n' && i < offset {
+                line += 1;
+                line_start = i + 1;
+            }
+        }
+        (line, line_start)
+    }
+
+    /// Cursor/selection quads given the shaped lines and per-line y origins.
     fn cursor_and_selection(
         &self,
-        line: &gpui::ShapedLine,
+        lines: &[(usize, SharedString, gpui::ShapedLine)],
+        line_h: gpui::Pixels,
         bounds: gpui::Bounds<gpui::Pixels>,
     ) -> (Option<PaintQuad>, Option<PaintQuad>) {
+        let text_color_cursor = |x: gpui::Pixels, y: gpui::Pixels| {
+            gpui::fill(
+                gpui::Bounds::new(
+                    gpui::point(bounds.left() + x, y + px(2.)),
+                    gpui::size(px(2.), line_h - px(4.)),
+                ),
+                gpui::blue(),
+            )
+        };
         if self.selected_range.is_empty() {
-            let x = line.x_for_index(self.cursor_offset());
-            (
-                Some(gpui::fill(
-                    gpui::Bounds::new(
-                        gpui::point(bounds.left() + x, bounds.top() + px(2.)),
-                        gpui::size(px(2.), bounds.bottom() - bounds.top() - px(4.)),
-                    ),
-                    gpui::blue(),
-                )),
-                None,
-            )
+            let (li, ls) = self.line_for_offset(self.cursor_offset());
+            let Some((_, _, line)) = lines.get(li) else {
+                return (None, None);
+            };
+            let x = line
+                .x_for_index(self.cursor_offset().saturating_sub(ls));
+            (Some(text_color_cursor(x, bounds.top() + line_h * li as f32)), None)
         } else {
-            let x1 = line.x_for_index(self.selected_range.start);
-            let x2 = line.x_for_index(self.selected_range.end);
-            (
-                None,
-                Some(gpui::fill(
-                    gpui::Bounds::from_corners(
-                        gpui::point(bounds.left() + x1.min(x2), bounds.top() + px(2.)),
-                        gpui::point(bounds.left() + x1.max(x2), bounds.bottom() - px(2.)),
-                    ),
-                    rgba(0x3366ff40_u32),
-                )),
-            )
+            let (s1, ls1) = self.line_for_offset(self.selected_range.start);
+            let (s2, ls2) = self.line_for_offset(self.selected_range.end);
+            if s1 == s2 {
+                if let Some((_, _, line)) = lines.get(s1) {
+                    let x1 = line.x_for_index(self.selected_range.start.saturating_sub(ls1));
+                    let x2 = line.x_for_index(self.selected_range.end.saturating_sub(ls2));
+                    (
+                        None,
+                        Some(gpui::fill(
+                            gpui::Bounds::from_corners(
+                                gpui::point(bounds.left() + x1.min(x2), bounds.top() + line_h * s1 as f32 + px(2.)),
+                                gpui::point(bounds.left() + x1.max(x2), bounds.top() + line_h * (s1 + 1) as f32 - px(2.)),
+                            ),
+                            rgba(0x3366ff40_u32),
+                        )),
+                    )
+                } else {
+                    (None, None)
+                }
+            } else {
+                // multi-line selection: block-highlight whole line span
+                (
+                    None,
+                    Some(gpui::fill(
+                        gpui::Bounds::from_corners(
+                            gpui::point(bounds.left(), bounds.top() + line_h * s1 as f32),
+                            gpui::point(bounds.right(), bounds.top() + line_h * (s2 + 1) as f32),
+                        ),
+                        rgba(0x3366ff20_u32),
+                    )),
+                )
+            }
         }
     }
 }
@@ -337,7 +377,9 @@ impl gpui::IntoElement for TextElement {
 }
 
 struct TextElementPrepaint {
-    line: gpui::ShapedLine,
+    /// (byte start, text, shaped line) per source line
+    lines: Vec<(usize, SharedString, gpui::ShapedLine)>,
+    line_h: gpui::Pixels,
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
 }
@@ -377,20 +419,40 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let editor = self.editor.read(cx);
-        let display_text = SharedString::from(editor.content.clone());
-        let run = TextRun {
-            len: display_text.len(),
-            font: self.font.clone(),
-            color: gpui::white().into(),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let line = window
-            .text_system()
-            .shape_line(display_text, self.font_size, &[run], None);
-        let (cursor, selection) = editor.cursor_and_selection(&line, bounds);
-        Some(TextElementPrepaint { line, cursor, selection })
+        let line_h = self.font_size * 1.35;
+        let content = editor.content.clone();
+        // split into (byte-start, line) pairs, keeping byte offsets stable
+        let mut lines_src: Vec<(usize, String)> = Vec::new();
+        let mut start = 0usize;
+        for (i, ch) in content.char_indices() {
+            if ch == '\n' {
+                lines_src.push((start, content[start..i].to_string()));
+                start = i + 1;
+            }
+        }
+        lines_src.push((start, content[start..].to_string()));
+        let ch_color = gpui::Hsla::from(rgba(0xd8d8e2ff_u32));
+        let mut lines = Vec::new();
+        for (b0, part) in &lines_src {
+            let run = TextRun {
+                len: part.len(),
+                font: self.font.clone(),
+                color: ch_color,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let line = window.text_system().shape_line(
+                SharedString::from(part.clone()),
+                self.font_size,
+                &[run],
+                None,
+            );
+            lines.push((*b0, SharedString::from(part.clone()), line));
+        }
+        let (cursor, selection) =
+            editor.cursor_and_selection(&lines, line_h, bounds);
+        Some(TextElementPrepaint { lines, line_h, cursor, selection })
     }
 
     fn paint(
@@ -410,7 +472,14 @@ impl Element for TextElement {
             cx,
         );
         if let Some(pre) = prepaint.take() {
-            let _ = pre.line.paint(bounds.origin, self.font_size, window, cx);
+            for (i, (_, _, line)) in pre.lines.iter().enumerate() {
+                let _ = line.paint(
+                    gpui::point(bounds.origin.x, bounds.origin.y + pre.line_h * i as f32),
+                    self.font_size,
+                    window,
+                    cx,
+                );
+            }
             if focus_handle.is_focused(window) {
                 if let Some(cursor) = pre.cursor {
                     window.paint_quad(cursor);
@@ -419,7 +488,11 @@ impl Element for TextElement {
                 }
             }
             self.editor.update(cx, |ed, _| {
-                ed.last_layout = Some(pre.line);
+                ed.last_layout = if ed.multiline {
+                    None
+                } else {
+                    pre.lines.first().map(|(_, _, l)| l.clone())
+                };
                 ed.last_bounds = Some(bounds);
             });
         }
