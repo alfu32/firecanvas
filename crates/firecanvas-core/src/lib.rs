@@ -2,6 +2,7 @@
 //! No UI dependencies.
 
 pub mod document;
+pub mod export;
 pub mod draw_list;
 pub mod entity;
 pub mod geometry;

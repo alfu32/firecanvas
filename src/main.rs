@@ -573,6 +573,12 @@ impl AppView {
             } else {
                 self.btn_left("snap", "Snap off", cx, Self::snap_clicked)
             });
+        bar = bar
+            .child(self.btn_left("exp-png", "PNG", cx, |t, _, _, cx| t.export_clicked("png", cx)))
+            .child(self.btn_left("exp-jpg", "JPEG", cx, |t, _, _, cx| t.export_clicked("jpeg", cx)))
+            .child(self.btn_left("exp-gif", "GIF", cx, |t, _, _, cx| t.export_clicked("gif", cx)))
+            .child(self.btn_left("exp-html", "HTML", cx, |t, _, _, cx| t.export_clicked("html", cx)))
+            .child(self.btn_left("exp-pdf", "PDF", cx, |t, _, _, cx| t.export_clicked("pdf", cx)));
         bar
     }
 
@@ -657,6 +663,47 @@ impl AppView {
                 .map(|f| f.read(cx).content.clone())
                 .unwrap_or_default();
             st.table_apply(rows, cols, &cells);
+        });
+        cx.notify();
+    }
+
+    fn export_clicked(&mut self, fmt: &'static str, cx: &mut Context<Self>) {
+        let filter = match fmt {
+            "html" => "--file-filter=HTML | *.html",
+            "pdf" => "--file-filter=PDF | *.pdf",
+            "gif" => "--file-filter=GIF | *.gif",
+            "jpeg" | "jpg" => "--file-filter=JPEG | *.jpg",
+            _ => "--file-filter=PNG | *.png",
+        };
+        let out = std::process::Command::new("zenity")
+            .args(["--file-selection", "--save", &format!("--filename=canvas.{fmt}"), filter])
+            .output();
+        let path = out
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|p| !p.is_empty());
+        let Some(path) = path else { return };
+        self.editor.update(cx, |st, _| {
+            use std::collections::HashMap;
+            use std::path::Path;
+            let dls: HashMap<firecanvas_core::EntityId, firecanvas_core::DrawList> = st
+                .engines
+                .iter()
+                .map(|(id, ss)| (*id, ss.draw_list.clone()))
+                .collect();
+            let sc = 2.0_f32;
+            let res = match fmt {
+                "html" => firecanvas_core::export::export_html(&st.doc, Path::new(&path), &dls),
+                "pdf" => firecanvas_core::export::export_pdf(&st.doc, Path::new(&path), sc, &dls),
+                "gif" => firecanvas_core::export::export_gif(&st.doc, Path::new(&path), sc, &dls),
+                "jpeg" | "jpg" => firecanvas_core::export::export_jpeg(&st.doc, Path::new(&path), sc, &dls),
+                _ => firecanvas_core::export::export_png(&st.doc, Path::new(&path), sc, &dls),
+            };
+            st.status = match res {
+                Ok(()) => format!("exported {path}"),
+                Err(e) => format!("export failed: {e}"),
+            };
         });
         cx.notify();
     }

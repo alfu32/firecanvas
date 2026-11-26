@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{title} — FireCanvas</title>
+<style>
+  html,body {{ margin:0; height:100%; background:#888894; overflow:hidden; }}
+  #wrap {{ width:100%; height:100%; cursor:grab; }}
+</style>
+</head>
+<body>
+<div id="wrap">
+<svg id="scene" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="{x0} {y0} {w} {h}" preserveAspectRatio="xMidYMid meet">
+<rect x="{x0}" y="{y0}" width="{w}" height="{h}" fill="#ffffff"/>
+{body}
+</svg>
+</div>
+<script>
+(function () {{
+  var svg = document.getElementById('scene');
+  var wrap = document.getElementById('wrap');
+  var vb = svg.viewBox.baseVal;
+  var base = {{ x: vb.x, y: vb.y, w: vb.width, h: vb.height }};
+  // fit at load
+  function fit() {{
+    var ar = window.innerWidth / window.innerHeight;
+    var bar = base.w / base.h;
+    var w, h;
+    if (ar > bar) {{ h = base.h * 1.05; w = h * ar; }} else {{ w = base.w * 1.05; h = w / ar; }}
+    var cx = base.x + base.w / 2, cy = base.y + base.h / 2;
+    svg.setAttribute('viewBox', (cx - w/2) + ' ' + (cy - h/2) + ' ' + w + ' ' + h);
+  }}
+  fit();
+  var zoom = 1;
+  wrap.addEventListener('wheel', function (ev) {{
+    ev.preventDefault();
+    var f = ev.deltaY < 0 ? 0.85 : 1 / 0.85;
+    var v = svg.viewBox.baseVal;
+    var mx = v.x + f * (ev.clientX / window.innerWidth) * v.width;
+    var my = v.y + f * (ev.clientY / window.innerHeight) * v.height;
+    var nw = v.width * f, nh = v.height * f;
+    svg.setAttribute('viewBox', mx + ' ' + my + ' ' + nw + ' ' + nh);
+  }}, {{ passive: false }});
+  var drag = null;
+  wrap.addEventListener('pointerdown', function (ev) {{ drag = {{ x: ev.clientX, y: ev.clientY }}; wrap.style.cursor = 'grabbing'; }});
+  window.addEventListener('pointermove', function (ev) {{
+    if (!drag) return;
+    var v = svg.viewBox.baseVal;
+    var dx = (ev.clientX - drag.x) * v.width / window.innerWidth;
+    var dy = (ev.clientY - drag.y) * v.height / window.innerHeight;
+    svg.setAttribute('viewBox', (v.x - dx) + ' ' + (v.y - dy) + ' ' + v.width + ' ' + v.height);
+    drag = {{ x: ev.clientX, y: ev.clientY }};
+  }});
+  window.addEventListener('pointerup', function () {{ drag = null; wrap.style.cursor = 'grab'; }});
+  window.addEventListener('resize', function () {{ /* keep viewBox */ }});
+}})();
+</script>
+</body>
+</html>
