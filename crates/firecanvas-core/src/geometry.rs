@@ -54,6 +54,22 @@ impl Rect {
         )
     }
 
+    /// [TL, TR, BR, BL] corners.
+    pub fn corners(&self) -> [Point; 4] {
+        let m = self.max();
+        [
+            self.origin,
+            Point::new(m.x, self.origin.y),
+            m,
+            Point::new(self.origin.x, m.y),
+        ]
+    }
+
+    pub fn center(&self) -> Point {
+        let m = self.max();
+        Point::new((m.x + self.origin.x) / 2.0, (m.y + self.origin.y) / 2.0)
+    }
+
     pub fn contains(&self, p: Point) -> bool {
         p.x >= self.origin.x
             && p.y >= self.origin.y

@@ -35,6 +35,12 @@ actions!(
         SaveDoc,
         OpenDoc,
         ResetZoom,
+        UndoDoc,
+        RedoDoc,
+        CopySel,
+        CutSel,
+        PasteSel,
+        ToggleSnap,
     ]
 );
 
@@ -55,6 +61,13 @@ fn canvas_keybindings() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-s", SaveDoc, Some("CanvasApp")),
         KeyBinding::new("ctrl-o", OpenDoc, Some("CanvasApp")),
         KeyBinding::new("shift-r", ResetZoom, Some("CanvasApp")),
+        KeyBinding::new("ctrl-z", UndoDoc, Some("CanvasApp")),
+        KeyBinding::new("ctrl-shift-z", RedoDoc, Some("CanvasApp")),
+        KeyBinding::new("ctrl-y", RedoDoc, Some("CanvasApp")),
+        KeyBinding::new("ctrl-c", CopySel, Some("CanvasApp")),
+        KeyBinding::new("ctrl-x", CutSel, Some("CanvasApp")),
+        KeyBinding::new("ctrl-v", PasteSel, Some("CanvasApp")),
+        KeyBinding::new("ctrl-g", ToggleSnap, Some("CanvasApp")),
     ]
 }
 
@@ -506,7 +519,53 @@ impl AppView {
             b = b.on_click(cx.listener(Self::set_tool_handler(t)));
             bar = bar.child(b);
         }
+        let snapping = self.editor.read(cx).snapping;
+        bar = bar
+            .child(div().flex_1())
+            .child(self.btn_left("undo", "Undo", cx, Self::undo_clicked))
+            .child(self.btn_left("redo", "Redo", cx, Self::redo_clicked))
+            .child(self.btn_left("copy", "Copy", cx, Self::copy_clicked))
+            .child(self.btn_left("paste", "Paste", cx, Self::paste_clicked))
+            .child(if snapping {
+                self.btn_left("snap", "Snap on", cx, Self::snap_clicked)
+            } else {
+                self.btn_left("snap", "Snap off", cx, Self::snap_clicked)
+            });
         bar
+    }
+
+    fn btn_left(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        cx: &mut Context<Self>,
+        f: impl Fn(&mut Self, &ClickEvent, &mut Window, &mut Context<Self>) + 'static,
+    ) -> gpui::Stateful<gpui::Div> {
+        self.btn(id, label, cx, f)
+    }
+
+    fn undo_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, _| st.undo());
+        cx.notify();
+    }
+    fn redo_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, _| st.redo());
+        cx.notify();
+    }
+    fn copy_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, _| st.copy_selected());
+        cx.notify();
+    }
+    fn paste_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, _| st.paste());
+        cx.notify();
+    }
+    fn snap_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, _| {
+            st.snapping = !st.snapping;
+            st.status = if st.snapping { "Snap on" } else { "Snap off" }.into();
+        });
+        cx.notify();
     }
 
     fn inspector(&self, cx: &mut Context<Self>) -> gpui::Div {
@@ -702,6 +761,17 @@ impl AppView {
                     );
                 }
                 eprintln!("SIM entities={}", st.doc.entities.len());
+                // copy/paste/undo/redo probe
+                st.selection = st.doc.entities.iter().map(|e| e.id).collect();
+                st.selected = st.selection.last().copied();
+                st.copy_selected();
+                let n0 = st.doc.entities.len();
+                st.paste();
+                eprintln!("SIM paste: {} -> {}", n0, st.doc.entities.len());
+                st.undo();
+                eprintln!("SIM undo: {} entities", st.doc.entities.len());
+                st.redo();
+                eprintln!("SIM redo: {} entities", st.doc.entities.len());
             });
         });
     }
@@ -816,6 +886,36 @@ impl Render for AppView {
                 this.editor.update(cx, |st, _| {
                     st.doc.camera = Camera::new();
                     st.status = "Zoom reset".into();
+                });
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &UndoDoc, _, cx| {
+                this.editor.update(cx, |st, _| st.undo());
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &RedoDoc, _, cx| {
+                this.editor.update(cx, |st, _| st.redo());
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &CopySel, _, cx| {
+                this.editor.update(cx, |st, _| st.copy_selected());
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &CutSel, _, cx| {
+                this.editor.update(cx, |st, _| {
+                    st.copy_selected();
+                    st.delete_selected();
+                });
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &PasteSel, _, cx| {
+                this.editor.update(cx, |st, _| st.paste());
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToggleSnap, _, cx| {
+                this.editor.update(cx, |st, _| {
+                    st.snapping = !st.snapping;
+                    st.status = if st.snapping { "Snap on" } else { "Snap off" }.into();
                 });
                 cx.notify();
             }))

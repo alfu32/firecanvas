@@ -68,6 +68,10 @@ pub enum Drag {
     },
     /// Rubber-band marquee in world coordinates.
     Marquee { start: Point, current: Point },
+    /// Resizing entity `id`: the fixed (opposite) corner in world coords.
+    Resizing { id: EntityId, fixed: Point },
+    /// Rotating entity `id` about `center`; angle at grab + rotation at grab.
+    Rotating { id: EntityId, center: Point, start_angle: f32, rotation0: f32 },
     /// Freehand ink capture.
     Inking { last: Point },
 }
@@ -99,6 +103,12 @@ impl ScriptState {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct DocSnapshot {
+    pub entities: Vec<Entity>,
+    pub next_id: EntityId,
+}
+
 pub struct Editor {
     pub doc: Document,
     pub tool: Tool,
@@ -106,6 +116,13 @@ pub struct Editor {
     pub selected: Option<EntityId>, // primary (last picked)
     /// All selected entities (marquee multi-select).
     pub selection: Vec<EntityId>,
+    /// Undo/redo stacks of document snapshots.
+    pub undo_stack: Vec<DocSnapshot>,
+    pub redo_stack: Vec<DocSnapshot>,
+    /// Internal clipboard for copy/paste.
+    pub paste_clip: Vec<Entity>,
+    /// Grid snapping enabled.
+    pub snapping: bool,
     /// Canvas element bounds in window coordinates, captured at prepaint.
     pub canvas_bounds: gpui::Bounds<gpui::Pixels>,
     pub path: String,
@@ -156,6 +173,10 @@ impl Editor {
             font_weight_field: None,
             script_dirty: false,
             selection: Vec::new(),
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            paste_clip: Vec::new(),
+            snapping: true,
             mouse_world: Point::new(0.0, 0.0),
         }
     }
@@ -205,6 +226,11 @@ impl Editor {
 
     pub fn delete_selected(&mut self) {
         let ids = self.selection.clone();
+        if ids.is_empty() {
+            self.status = "Nothing selected".into();
+            return;
+        }
+        self.push_undo();
         let count = ids.len();
         for id in ids {
             self.doc.remove(id);
@@ -218,6 +244,7 @@ impl Editor {
 
     /// Bring primary selection forward/backward in z-order.
     pub fn reorder_selected(&mut self, up: bool) {
+        self.push_undo();
         if let Some(id) = self.selected {
             if let Some(pos) = self.doc.entities.iter().position(|e| e.id == id) {
                 let desired = if up { pos + 1 } else { pos.saturating_sub(1) };
@@ -416,6 +443,7 @@ function onUpdate(args) {
 
     /// Create a Text entity at a world anchor.
     pub fn add_text_entity(&mut self, anchor: Point) {
+        self.push_undo();
         let mut e = Entity::new(
             0,
             EntityKind::Text,
@@ -432,6 +460,9 @@ function onUpdate(args) {
 
     /// Commit a drafting drag into an entity (Rect / Ellipse / Line / Ink).
     pub fn commit_draft(&mut self, kind: EntityKind, start: Point, end: Point) {
+        self.push_undo();
+        let start = Point::new(self.snap(start.x), self.snap(start.y));
+        let end = Point::new(self.snap(end.x), self.snap(end.y));
         match kind {
             EntityKind::Line | EntityKind::Ink => {
                 // to be filled by the specific flows in the canvas handlers
@@ -464,6 +495,122 @@ function onUpdate(args) {
                 None => e.data = serde_json::json!([[p.x, p.y]]),
             }
         }
+    }
+
+    /// Snapshot the current document contents for undo.
+    pub fn push_undo(&mut self) {
+        self.undo_stack.push(DocSnapshot {
+            entities: self.doc.entities.clone(),
+            next_id: self.doc.next_id,
+        });
+        self.redo_stack.clear();
+    }
+
+    pub fn undo(&mut self) {
+        let Some(snap) = self.undo_stack.pop() else {
+            self.status = "Nothing to undo".into();
+            return;
+        };
+        self.redo_stack.push(DocSnapshot {
+            entities: self.doc.entities.clone(),
+            next_id: self.doc.next_id,
+        });
+        self.doc.entities = snap.entities;
+        self.doc.next_id = snap.next_id;
+        let live: Vec<EntityId> = self.doc.entities.iter().map(|e| e.id).collect();
+        self.engines.retain(|id, _| live.contains(id));
+        self.selected = self
+            .selection
+            .last()
+            .copied()
+            .filter(|id| live.contains(id));
+        self.selection.retain(|id| live.contains(id));
+        self.status = "Undo".into();
+        self.sync_editors_now();
+    }
+
+    pub fn redo(&mut self) {
+        let Some(snap) = self.redo_stack.pop() else {
+            self.status = "Nothing to redo".into();
+            return;
+        };
+        self.undo_stack.push(DocSnapshot {
+            entities: self.doc.entities.clone(),
+            next_id: self.doc.next_id,
+        });
+        self.doc.entities = snap.entities;
+        self.doc.next_id = snap.next_id;
+        let live: Vec<EntityId> = self.doc.entities.iter().map(|e| e.id).collect();
+        self.engines.retain(|id, _| live.contains(id));
+        self.selected = self
+            .selection
+            .last()
+            .copied()
+            .filter(|id| live.contains(id));
+        self.selection.retain(|id| live.contains(id));
+        self.status = "Redo".into();
+        self.sync_editors_now();
+    }
+
+    pub(crate) fn snap(&self, x: f32) -> f32 {
+        if self.snapping {
+            (x / 10.0).round() * 10.0
+        } else {
+            x
+        }
+    }
+
+    /// Copy current selection into the internal clipboard.
+    pub fn copy_selected(&mut self) {
+        self.paste_clip = self
+            .selection
+            .iter()
+            .filter_map(|id| self.doc.get(*id).cloned())
+            .collect();
+        if self.paste_clip.is_empty() {
+            self.status = "Nothing to copy".into();
+        } else {
+            self.status = format!("Copied {} entities", self.paste_clip.len());
+        }
+        self.sync_editors_now();
+    }
+
+    /// Paste clipboard entities offset by (+40, +40) repeatedly.
+    pub fn paste(&mut self) {
+        if self.paste_clip.is_empty() {
+            self.status = "Clipboard is empty".into();
+            return;
+        }
+        self.push_undo();
+        let mut pasted = Vec::new();
+        for e in self.paste_clip.clone() {
+            let mut e = e;
+            e.anchor = Point::new(e.anchor.x + 40.0, e.anchor.y + 40.0);
+            let id = self.doc.add(e);
+            pasted.push(id);
+        }
+        if let Some(e) = &mut self.paste_clip.first_mut() {
+            // net offset accumulates on repeated pastes
+            let _ = e;
+        }
+        // offset the clipboard so next paste lands further
+        for e in self.paste_clip.iter_mut() {
+            e.anchor = Point::new(e.anchor.x + 40.0, e.anchor.y + 40.0);
+        }
+        let primary = pasted.last().copied();
+        self.selection = pasted;
+        self.selected = primary;
+        for id in self.selection.clone() {
+            let ent = self.doc.get(id).cloned();
+            if let Some(e) = ent {
+                if e.kind == EntityKind::Scripted {
+                    self.ensure_engine(&e);
+                    self.run_script_hooks_for(id, Hook::Create);
+                }
+            }
+        }
+        self.sync_editors_now();
+        self.status = format!("Pasted {} entities", self.selection.len());
     }
 
     /// Se the marquee selection: every entity whose bounds intersects rect.
