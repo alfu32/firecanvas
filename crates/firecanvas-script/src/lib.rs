@@ -72,10 +72,15 @@ impl ScriptEngine {
 
     /// Evaluate a class script body. Runs once per class.
     pub fn eval_class(&self, source: &str) -> Result<(), ScriptError> {
+        // refresh the interrupt deadline so this evaluation gets its full budget
+        // (the handler thread-local is shared and run_hook-only refreshes would
+        // leave stale, already-expired deadlines here)
+        // rquickjs interrupt handler semantics: return TRUE to interrupt.
+        DEADLINE.with(|d| *d.borrow_mut() = Instant::now() + INTERRUPT_BUDGET);
         self.rt.set_interrupt_handler(Some(Box::new(move || {
             // conservative wall-clock guard refreshed per call site; handlers
             // cannot see engine state, so use a coarse deadline via thread-local
-            DEADLINE.with(|d| Instant::now() < *d.borrow())
+            DEADLINE.with(|d| Instant::now() >= *d.borrow())
         })));
 
         self.ctx.with(|ctx| {
@@ -467,6 +472,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn second_engine_same_clock_source() {
+        let src = r##"
+            function fmt(d) {
+                const p = (n) => (n < 10 ? '0' + n : '' + n);
+                return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+            }
+            function onCreate(args) {
+                args.canvas.rect(0, 0, args.width, args.height, { fill: '#101018cc', radius: 10 });
+                args.canvas.text(10, 28, fmt(new Date()), { size: 20, color: '#9fc7ffff', family: 'monospace' });
+            }
+            function onUpdate(args) {
+                args.canvas.clear();
+                args.canvas.rect(0, 0, args.width, args.height, { fill: '#101018cc', radius: 10 });
+                args.canvas.text(10, 28, fmt(new Date()), { size: 20, color: '#9fc7ffff', family: 'monospace' });
+            }
+        "##;
+        let args = |id| HookArgs {
+            width: 170.0,
+            height: 44.0,
+            data: serde_json::Value::Null,
+            init_args: serde_json::Value::Null,
+            entity_meta: serde_json::json!({"id": id}),
+        };
+        for k in 0..3usize {
+            let engine = ScriptEngine::new().unwrap();
+            engine.eval_class(src).unwrap();
+            let r = engine.run_hook(Hook::Create, &args(k));
+            eprintln!("engine {k} create: {r:?}");
+            let r2 = engine.run_hook(Hook::Update, &args(k));
+            eprintln!("engine {k} update: {r2:?}");
+            assert!(r.is_ok(), "engine {k} onCreate failed: {:?}", r.err());
+            assert!(r2.is_ok(), "engine {k} onUpdate failed: {:?}", r2.err());
+        }
+    }
+
+    #[test]
     fn infinite_loop_times_out() {
         let engine = ScriptEngine::new().unwrap();
         engine
@@ -497,6 +538,46 @@ mod tests {
         };
         let e = engine.run_hook(Hook::Create, &args).unwrap_err();
         assert!(e.to_string().contains("boom"));
+    }
+
+    #[test]
+    fn clock_example_updates() {
+        // A scripted clock class: QuickJS provides the Date builtin.
+        let engine = ScriptEngine::new().unwrap();
+        let source = r##"
+            function fmt(args) {
+                const d = new Date();
+                const p = (n) => (n < 10 ? '0' + n : '' + n);
+                return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+            }
+            function onUpdate(args) {
+                args.canvas.clear();
+                args.canvas.text(4, 22, fmt(args), { size: 18, color: '#1a6de0ff' });
+            }
+        "##;
+        engine.eval_class(source).unwrap();
+        assert!(engine.has_hook(Hook::Update));
+        let args = HookArgs {
+            width: 160.0,
+            height: 40.0,
+            data: serde_json::Value::Null,
+            init_args: serde_json::Value::Null,
+            entity_meta: serde_json::json!({"id": 1}),
+        };
+        let first = engine.run_hook(Hook::Update, &args).unwrap();
+        // Sleep just over one second so the wall-clock seconds advance.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let second = engine.run_hook(Hook::Update, &args).unwrap();
+        let text = |dl: &DrawList| match &dl.0[0] {
+            DrawCmd::Text { content, size, color, .. } => (content.clone(), *size, *color),
+            other => panic!("expected text, got {other:?}"),
+        };
+        let (t1, s1, c1) = text(&first);
+        let (t2, s2, c2) = text(&second);
+        assert_eq!(s1, 18.0);
+        assert_eq!(c1, Some([0x1a, 0x6d, 0xe0, 0xff]));
+        assert_ne!(t1, t2, "clock text should advance: {t1} vs {t2}");
+        assert!(t2.split(':').count() == 3, "format h:m:s, got {t2}");
     }
 
     #[test]

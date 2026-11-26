@@ -467,6 +467,67 @@ function onUpdate(args) {
         self.after_add_entity(id);
     }
 
+    /// Source of the live-clock example class (QuickJS `Date` builtin).
+    pub fn clock_script_source() -> String {
+        r##"// Live clock class-example. onUpdate reruns on a timer.
+function fmt(d) {
+    const p = (n) => (n < 10 ? '0' + n : '' + n);
+    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+function onCreate(args) {
+    args.canvas.rect(0, 0, args.width, args.height, { fill: '#101018cc', radius: 10 });
+    args.canvas.text(10, 28, fmt(new Date()), { size: 20, color: '#9fc7ffff', family: 'monospace' });
+}
+function onUpdate(args) {
+    args.canvas.clear();
+    args.canvas.rect(0, 0, args.width, args.height, { fill: '#101018cc', radius: 10 });
+    args.canvas.text(10, 28, fmt(new Date()), { size: 20, color: '#9fc7ffff', family: 'monospace' });
+}
+"##
+        .to_string()
+    }
+
+    /// Insert the live-clock scripted example at `anchor`.
+    pub fn add_clock(&mut self, anchor: Point) {
+        self.push_undo();
+        let mut e = Entity::new(0, EntityKind::Scripted, anchor, Size::new(170.0, 44.0));
+        e.script = Some(ScriptData {
+            class_name: "Clock".into(),
+            source: Self::clock_script_source(),
+        });
+        let id = self.doc.add(e);
+        self.after_add_entity(id);
+        self.status = "clock added — ticks every 200ms".into();
+    }
+
+    /// Re-run onUpdate for every scripted entity (animation tick).
+    /// Returns true when at least one hook ran (caller should repaint).
+    pub fn tick_scripted(&mut self) -> bool {
+        if self.doc.camera.zoom == 0.0 {
+            return false;
+        }
+        let ids: Vec<EntityId> = self
+            .doc
+            .entities
+            .iter()
+            .filter(|e| e.kind == EntityKind::Scripted)
+            .map(|e| e.id)
+            .collect();
+        let mut any = false;
+        for id in ids {
+            let has_update = self
+                .engines
+                .get(&id)
+                .map(|ss| ss.engine.is_some())
+                .unwrap_or(false);
+            if has_update {
+                self.update_scripted(id);
+                any = true;
+            }
+        }
+        any
+    }
+
     /// Create a Text entity at a world anchor.
     pub fn add_text_entity(&mut self, anchor: Point) {
         self.push_undo();

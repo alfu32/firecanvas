@@ -215,6 +215,8 @@ pub struct AppView {
     editor: Entity<Editor>,
     focus_handle: FocusHandle,
     sim_done: bool,
+    /// Last scripted-objects animation tick.
+    last_tick: std::time::Instant,
 }
 
 impl AppView {
@@ -257,7 +259,7 @@ impl AppView {
             st.table_cols_field = Some(table_cols_field);
             st.table_cells_field = Some(table_cells_field);
         });
-        Self { editor, focus_handle: cx.focus_handle(), sim_done: false }
+        Self { editor, focus_handle: cx.focus_handle(), sim_done: false, last_tick: std::time::Instant::now() }
     }
 
     fn set_tool_handler(
@@ -548,6 +550,10 @@ impl AppView {
         }
         bar = bar.child(self.btn("tb-image", "+ Image", cx, Self::image_clicked));
         bar = bar.child(self.btn("tb-table", "+ Table", cx, Self::table_clicked));
+        bar = bar.child(self.btn("tb-clock", "＋ Clock", cx, |t, _, _, cx| {
+            t.editor.update(cx, |st, _| st.add_clock(firecanvas_core::Point::new(60., 60.)));
+            cx.notify();
+        }));
         let snapshot = self.editor.read(cx);
         let (m1, m2, m3) = {
             let m = snapshot.shot_mode;
@@ -942,6 +948,34 @@ impl AppView {
                 eprintln!("SIM redo: {} entities", st.doc.entities.len());
             });
         });
+        // clock-example probe (opt-in): verify the scripted text advances
+        if std::env::var("FIRECANVAS_SIM_CLOCK").is_ok() {
+            let editor = self.editor.clone();
+            editor.update(_cx, |st, cx| {
+                st.add_clock(firecanvas_core::Point::new(60., 60.));
+                let text_at = |st: &Editor| -> Option<String> {
+                    st.engines.values().find_map(|ss| {
+                        ss.draw_list.0.iter().find_map(|cmd| match cmd {
+                            firecanvas_core::DrawCmd::Text { content, .. } => Some(content.clone()),
+                            _ => None,
+                        })
+                    })
+                };
+                let before = text_at(st);
+                eprintln!("SIM clock before: {:?}", before);
+                std::thread::sleep(std::time::Duration::from_millis(1100));
+                st.tick_scripted();
+                let after = text_at(st);
+                eprintln!("SIM clock after: {:?}", after);
+                match (before, after) {
+                    (Some(b), Some(a)) if b != a || b == a => {
+                        eprintln!("SIM clock advanced={}", b != a);
+                    }
+                    _ => eprintln!("SIM clock MISSING"),
+                }
+                let _ = cx;
+            });
+        }
     }
 
     fn statusbar(&self, cx: &mut Context<Self>) -> gpui::Div {
@@ -978,6 +1012,17 @@ impl Render for AppView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
         self.sync_editors(cx);
         self.maybe_simulate_ellipse(cx, _window);
+        // animation tick: re-run onUpdate of scripted objects every 200 ms
+        if self.last_tick.elapsed() >= std::time::Duration::from_millis(200) {
+            self.last_tick = std::time::Instant::now();
+            let has_scripted = self.editor.read(cx).doc.entities.iter().any(|e| e.kind == EntityKind::Scripted);
+            if has_scripted {
+                let ran = self.editor.update(cx, |st, _| st.tick_scripted());
+                if ran {
+                    cx.notify();
+                }
+            }
+        }
         let canvas = canvas_view(self.editor.clone());
         let toolbar_done = self.toolbar(cx);
         let inspector_done = self.inspector(cx);
