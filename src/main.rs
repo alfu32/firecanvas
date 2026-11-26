@@ -1,3 +1,706 @@
+//! FireCanvas — infinite sketching canvas. Root app bootstrap + chrome UI.
+
+use gpui::{
+    actions, div, prelude::*, px, rgb, App, Application, Bounds, ClickEvent, Context, Entity,
+    FocusHandle, Focusable, KeyBinding, ParentElement, Render, SharedString, Styled, Window,
+    WindowBounds, WindowOptions,
+};
+
+use firecanvas_core::{Camera, EntityKind, Rgba, TextData};
+
+use crate::canvas::canvas_view;
+use crate::state::{Editor, Tool};
+use crate::textfield::{field_keybindings, TextEditor};
+
+mod canvas;
+mod state;
+mod textfield;
+
+// ---------- actions ----------
+
+actions!(
+    canvas_app,
+    [
+        ToolSelect,
+        ToolPan,
+        ToolRect,
+        ToolEllipse,
+        ToolLine,
+        ToolInk,
+        ToolText,
+        ToolScript,
+        DeleteEntity,
+        LayerUp,
+        LayerDown,
+        SaveDoc,
+        OpenDoc,
+        ResetZoom,
+    ]
+);
+
+fn canvas_keybindings() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("v", ToolSelect, Some("CanvasApp")),
+        KeyBinding::new("h", ToolPan, Some("CanvasApp")),
+        KeyBinding::new("r", ToolRect, Some("CanvasApp")),
+        KeyBinding::new("e", ToolEllipse, Some("CanvasApp")),
+        KeyBinding::new("l", ToolLine, Some("CanvasApp")),
+        KeyBinding::new("i", ToolInk, Some("CanvasApp")),
+        KeyBinding::new("t", ToolText, Some("CanvasApp")),
+        KeyBinding::new("s", ToolScript, Some("CanvasApp")),
+        KeyBinding::new("delete", DeleteEntity, Some("CanvasApp")),
+        KeyBinding::new("backspace", DeleteEntity, Some("CanvasApp")),
+        KeyBinding::new("]", LayerUp, Some("CanvasApp")),
+        KeyBinding::new("[", LayerDown, Some("CanvasApp")),
+        KeyBinding::new("ctrl-s", SaveDoc, Some("CanvasApp")),
+        KeyBinding::new("ctrl-o", OpenDoc, Some("CanvasApp")),
+        KeyBinding::new("shift-r", ResetZoom, Some("CanvasApp")),
+    ]
+}
+
+// ---------- helpers ----------
+
+fn font_mono() -> gpui::Font {
+    gpui::font("monospace")
+}
+
+fn font_app() -> gpui::Font {
+    gpui::font("sans")
+}
+
+fn section_title(t: &str) -> gpui::Div {
+    div()
+        .text_size(px(11.))
+        .text_color(rgb(0x8888a0))
+        .child(SharedString::from(t.to_uppercase()))
+}
+
+fn field_label(t: &'static str) -> gpui::Div {
+    div().text_size(px(11.)).text_color(rgb(0x77778a)).child(SharedString::from(t))
+}
+
+fn kind_label(kind: EntityKind) -> &'static str {
+    match kind {
+        EntityKind::Rect => "Rect",
+        EntityKind::Ellipse => "Ellipse",
+        EntityKind::Line => "Line",
+        EntityKind::Ink => "Ink",
+        EntityKind::Text => "Text",
+        EntityKind::Image => "Image",
+        EntityKind::Table => "Table",
+        EntityKind::Screenshot => "Screenshot",
+        EntityKind::Scripted => "Scripted",
+    }
+}
+
+fn parse_hex(s: &str) -> Option<Rgba> {
+    let s = s.trim().trim_start_matches('#');
+    if !s.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    match s.len() {
+        6 => {
+            let v = u32::from_str_radix(s, 16).ok()?;
+            Some([(v >> 16) as u8, (v >> 8) as u8, v as u8, 255])
+        }
+        8 => {
+            let v = u32::from_str_radix(s, 16).ok()?;
+            Some([(v >> 24) as u8, (v >> 16) as u8, (v >> 8) as u8, v as u8])
+        }
+        3 => {
+            let mut out = [255u8; 4];
+            for (i, c) in s.chars().enumerate() {
+                let d = c.to_digit(16)?;
+                out[i] = (d * 17) as u8;
+            }
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
+fn rgba_to_hex(c: Rgba) -> String {
+    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+}
+
+const FRAME_BG: u32 = 0x16161c;
+const PANE_BG: u32 = 0x22222a;
+const INSPECTOR_BG: u32 = 0x1d1d24;
+const BTN_BG: u32 = 0x2c2c36;
+const BTN_HOVER: u32 = 0x3c3c4a;
+const TEXT_MAIN: u32 = 0xd8d8e2;
+const TEXT_DIM: u32 = 0x8888a0;
+const ACCENT: u32 = 0x3794ff;
+
+/// Everything the UI chrome reads from the editor, cloned out so we can
+/// freely use `cx` while building elements.
+struct UiSnapshot {
+    selected: Option<EntityId2>,
+    selection: Option<SelectionView>,
+    path: String,
+    path_editor: Option<Entity<TextEditor>>,
+    status: String,
+    zoom: f32,
+    entity_count: usize,
+}
+
+type EntityId2 = firecanvas_core::EntityId;
+
+struct SelectionView {
+    id: firecanvas_core::EntityId,
+    kind: EntityKind,
+    script_error: Option<String>,
+    text_editor: Option<Entity<TextEditor>>,
+    script_editor: Option<Entity<TextEditor>>,
+    fill_field: Option<Entity<TextEditor>>,
+    stroke_field: Option<Entity<TextEditor>>,
+    width_field: Option<Entity<TextEditor>>,
+}
+
+fn ui_snapshot(editor: &Entity<Editor>, cx: &App) -> UiSnapshot {
+    let st = editor.read(cx);
+    let selection = st.selected.and_then(|id| st.doc.get(id)).map(|e| SelectionView {
+        id: e.id,
+        kind: e.kind,
+        script_error: st.engines.get(&e.id).and_then(|ss| ss.error.clone()),
+        text_editor: st.text_content_editor.clone(),
+        script_editor: st.script_editor.clone(),
+        fill_field: st.fill_field.clone(),
+        stroke_field: st.stroke_field.clone(),
+        width_field: st.width_field.clone(),
+    });
+    UiSnapshot {
+        selected: st.selected,
+        selection,
+        path: st.path.clone(),
+        path_editor: st.path_editor.clone(),
+        status: st.status.clone(),
+        zoom: st.doc.camera.zoom,
+        entity_count: st.doc.entities.len(),
+    }
+}
+
+// ---------- root view ----------
+
+pub struct AppView {
+    editor: Entity<Editor>,
+    focus_handle: FocusHandle,
+}
+
+impl AppView {
+    fn new(editor: Entity<Editor>, cx: &mut Context<Self>) -> Self {
+        let init_path = editor.read(cx).path.clone();
+        let path_editor = cx.new(|c| {
+            TextEditor::styled(init_path, false, font_mono(), px(13.), c)
+        });
+        let script_editor = cx.new(|c| TextEditor::styled(String::new(), true, font_mono(), px(13.), c));
+        let text_editor = cx.new(|c| TextEditor::styled(String::new(), true, font_app(), px(13.), c));
+        let fill_field = cx.new(|c| TextEditor::styled(String::new(), false, font_mono(), px(13.), c));
+        let stroke_field = cx.new(|c| TextEditor::styled(String::new(), false, font_mono(), px(13.), c));
+        let width_field = cx.new(|c| {
+            TextEditor::styled(String::from("1"), false, font_mono(), px(13.), c)
+        });
+        editor.update(cx, |st, _| {
+            st.path_editor = Some(path_editor);
+            st.script_editor = Some(script_editor);
+            st.text_content_editor = Some(text_editor);
+            st.fill_field = Some(fill_field);
+            st.stroke_field = Some(stroke_field);
+            st.width_field = Some(width_field);
+        });
+        Self { editor, focus_handle: cx.focus_handle() }
+    }
+
+    fn set_tool_handler(
+        tool: Tool,
+    ) -> impl Fn(&mut Self, &ClickEvent, &mut Window, &mut Context<Self>) {
+        move |this, _, _w, cx| {
+            this.editor.update(cx, |st, _| st.set_tool(tool));
+            cx.notify();
+        }
+    }
+
+    fn btn(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        cx: &mut Context<Self>,
+        f: impl Fn(&mut Self, &ClickEvent, &mut Window, &mut Context<Self>) + 'static,
+    ) -> gpui::Stateful<gpui::Div> {
+        div()
+            .id(id)
+            .cursor_pointer()
+            .px(px(8.))
+            .py(px(3.))
+            .rounded(px(4.))
+            .bg(rgb(BTN_BG))
+            .hover(|s| s.bg(rgb(BTN_HOVER)))
+            .text_size(px(12.))
+            .text_color(rgb(TEXT_MAIN))
+            .child(SharedString::from(label))
+            .on_click(cx.listener(f))
+    }
+
+    fn open_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, cx| {
+            if let Some(pe) = &st.path_editor {
+                st.path = pe.read(cx).content.trim().to_string();
+            }
+            st.open();
+        });
+        cx.notify();
+    }
+
+    fn save_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, cx| {
+            if let Some(pe) = &st.path_editor {
+                st.path = pe.read(cx).content.trim().to_string();
+            }
+            st.save();
+        });
+        cx.notify();
+    }
+
+    fn apply_text_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, cx| {
+            let content = st
+                .text_content_editor
+                .as_ref()
+                .map(|t| t.read(cx).content.clone())
+                .unwrap_or_default();
+            if let Some(id) = st.selected {
+                if let Some(e) = st.doc.get_mut(id) {
+                    if e.kind == EntityKind::Text {
+                        let wrap = e.text.as_ref().map(|t| t.wrap_width).unwrap_or(0.);
+                        e.text = Some(TextData { content, wrap_width: wrap });
+                        st.status = "Text updated".into();
+                    }
+                }
+            }
+        });
+        cx.notify();
+    }
+
+    fn apply_script_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, cx| {
+            let src = st
+                .script_editor
+                .as_ref()
+                .map(|t| t.read(cx).content.clone())
+                .unwrap_or_default();
+            if let Some(id) = st.selected {
+                if let Some(e) = st.doc.get_mut(id) {
+                    if e.kind == EntityKind::Scripted {
+                        if let Some(s) = e.script.as_mut() {
+                            s.source = src;
+                        } else {
+                            e.script = Some(firecanvas_core::ScriptData {
+                                source: src,
+                                class_name: "Unnamed".into(),
+                            });
+                        }
+                    }
+                }
+                if let Some(e) = st.doc.get(id).cloned() {
+                    st.ensure_engine(&e);
+                    st.update_scripted(id);
+                    st.status = "Script applied".into();
+                }
+            }
+        });
+        cx.notify();
+    }
+
+    fn apply_style_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, cx| {
+            if let Some(id) = st.selected {
+                let fill = st
+                    .fill_field
+                    .as_ref()
+                    .map(|t| t.read(cx).content.clone())
+                    .unwrap_or_default();
+                let stroke = st
+                    .stroke_field
+                    .as_ref()
+                    .map(|t| t.read(cx).content.clone())
+                    .unwrap_or_default();
+                let width = st
+                    .width_field
+                    .as_ref()
+                    .map(|t| t.read(cx).content.clone())
+                    .unwrap_or_default();
+                if let Some(e) = st.doc.get_mut(id) {
+                    if let Some(c) = parse_hex(&fill) {
+                        e.style.fill = Some(c);
+                    }
+                    if let Some(c) = parse_hex(&stroke) {
+                        e.style.stroke = Some(c);
+                    }
+                    if let Ok(w) = width.trim().parse::<f32>() {
+                        e.style.stroke_width = w.max(0.);
+                    }
+                    st.status = "Style updated".into();
+                }
+            }
+        });
+        cx.notify();
+    }
+
+    fn delete_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, _| st.delete_selected());
+        cx.notify();
+    }
+    fn up_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, _| st.reorder_selected(true));
+        cx.notify();
+    }
+    fn down_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, _| st.reorder_selected(false));
+        cx.notify();
+    }
+
+    fn sync_editors(&mut self, cx: &mut Context<Self>) {
+        let dirty = self.editor.read(cx).script_dirty;
+        if !dirty {
+            return;
+        }
+        let sel = self.editor.read(cx).selected;
+        let mut text_content: Option<String> = None;
+        let mut script_src: Option<String> = None;
+        let mut fill_hex: Option<String> = None;
+        let mut stroke_hex: Option<String> = None;
+        let mut width: Option<String> = None;
+        if let Some(id) = sel {
+            let st = self.editor.read(cx);
+            if let Some(e) = st.doc.get(id) {
+                match e.kind {
+                    EntityKind::Text => {
+                        text_content = e.text.as_ref().map(|t| t.content.clone());
+                    }
+                    EntityKind::Scripted => {
+                        script_src = e.script.as_ref().map(|s| s.source.clone());
+                    }
+                    _ => {}
+                }
+                fill_hex = e.style.fill.map(rgba_to_hex);
+                stroke_hex = e.style.stroke.map(rgba_to_hex);
+                width = Some(format!("{}", e.style.stroke_width));
+            }
+        }
+        let ed = self.editor.read(cx);
+        let pairs: [(&'static str, Option<Entity<TextEditor>>, Option<String>); 5] = [
+            ("text", ed.text_content_editor.clone(), text_content),
+            ("script", ed.script_editor.clone(), script_src),
+            ("fill", ed.fill_field.clone(), fill_hex),
+            ("stroke", ed.stroke_field.clone(), stroke_hex),
+            ("width", ed.width_field.clone(), width),
+        ];
+        for (_tag, field, content) in pairs {
+            if let (Some(f), Some(c)) = (field, content) {
+                f.update(cx, |t, cx| t.set_content(c, cx));
+            }
+        }
+        self.editor.update(cx, |st, _| st.script_dirty = false);
+    }
+
+    fn toolbar(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let tool = self.editor.read(cx).tool;
+        let ids: [(&'static str, Tool); 8] = [
+            ("tb-select", Tool::Select),
+            ("tb-pan", Tool::Pan),
+            ("tb-rect", Tool::Rect),
+            ("tb-ellipse", Tool::Ellipse),
+            ("tb-line", Tool::Line),
+            ("tb-ink", Tool::Ink),
+            ("tb-text", Tool::Text),
+            ("tb-script", Tool::Script),
+        ];
+        let mut bar = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(6.))
+            .px(px(8.))
+            .py(px(6.))
+            .bg(rgb(PANE_BG))
+            .border_b_1()
+            .border_color(rgb(0x111116));
+        for (id, t) in ids {
+            let active = tool == t;
+            let mut b = div()
+                .id(id)
+                .cursor_pointer()
+                .px(px(8.))
+                .py(px(3.))
+                .rounded(px(4.))
+                .text_size(px(12.));
+            b = if active {
+                b.bg(rgb(ACCENT)).text_color(rgb(0xffffff))
+            } else {
+                b.bg(rgb(BTN_BG))
+                    .text_color(rgb(TEXT_MAIN))
+                    .hover(|s| s.bg(rgb(BTN_HOVER)))
+            };
+            b = b.child(SharedString::from(t.label()));
+            b = b.on_click(cx.listener(Self::set_tool_handler(t)));
+            bar = bar.child(b);
+        }
+        bar
+    }
+
+    fn inspector(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let snap = ui_snapshot(&self.editor, cx);
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .w(px(300.))
+            .flex_none()
+            .bg(rgb(INSPECTOR_BG))
+            .border_l_1()
+            .border_color(rgb(0x111116))
+            .px(px(10.))
+            .py(px(8.))
+            .gap(px(8.));
+
+        // --- document ---
+        panel = panel.child(section_title("Document"));
+        if let Some(pe) = &snap.path_editor {
+            panel = panel.child(div().h(px(28.)).child(pe.clone()));
+        }
+        panel = panel.child(
+            div()
+                .flex()
+                .gap(px(6.))
+                .child(self.btn("open", "Open", cx, Self::open_clicked))
+                .child(self.btn("save", "Save", cx, Self::save_clicked)),
+        );
+
+        // --- selection ---
+        panel = panel.child(section_title("Selection"));
+        match &snap.selection {
+            None => {
+                panel = panel.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgb(0x77778a))
+                        .child("nothing selected"),
+                );
+            }
+            Some(sel) => {
+                let mut box_ = div().flex().flex_col().gap(px(6.));
+                box_ = box_.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgb(0x9fc7ff))
+                        .child(SharedString::from(format!(
+                            "{} #{}",
+                            kind_label(sel.kind),
+                            sel.id
+                        ))),
+                );
+
+                if let (Some(f), Some(s), Some(w)) =
+                    (&sel.fill_field, &sel.stroke_field, &sel.width_field)
+                {
+                    box_ = box_.child(
+                        div()
+                            .flex()
+                            .gap(px(6.))
+                            .items_center()
+                            .child(field_label("fill"))
+                            .child(div().flex_1().min_w(px(0.)).child(f.clone()))
+                            .child(field_label("stroke"))
+                            .child(div().flex_1().min_w(px(0.)).child(s.clone()))
+                            .child(field_label("w"))
+                            .child(div().w(px(44.)).child(w.clone())),
+                    );
+                }
+                box_ = box_.child(self.btn("apply-style", "Apply style", cx, Self::apply_style_clicked));
+
+                if sel.kind == EntityKind::Text {
+                    box_ = box_.child(field_label("text content"));
+                    if let Some(t) = &sel.text_editor {
+                        box_ = box_.child(div().h(px(80.)).child(t.clone()));
+                    }
+                    box_ = box_.child(self.btn("apply-text", "Apply text", cx, Self::apply_text_clicked));
+                }
+
+                if sel.kind == EntityKind::Scripted {
+                    box_ = box_.child(field_label("script (onCreate/onUpdate)"));
+                    if let Some(t) = &sel.script_editor {
+                        box_ = box_.child(div().h(px(220.)).child(t.clone()));
+                    }
+                    if let Some(err) = &sel.script_error {
+                        box_ = box_.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(rgb(0xff6060))
+                                .child(SharedString::from(err.clone())),
+                        );
+                    }
+                    box_ = box_.child(self.btn("apply-script", "Apply script", cx, Self::apply_script_clicked));
+                }
+
+                panel = panel.child(box_);
+            }
+        }
+
+        if snap.selected.is_some() {
+            panel = panel.child(
+                div()
+                    .flex()
+                    .gap(px(6.))
+                    .child(self.btn("del", "Delete", cx, Self::delete_clicked))
+                    .child(self.btn("up", "Raise", cx, Self::up_clicked))
+                    .child(self.btn("down", "Lower", cx, Self::down_clicked)),
+            );
+        }
+        panel
+    }
+
+    fn statusbar(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let snap = ui_snapshot(&self.editor, cx);
+        div()
+            .flex()
+            .flex_row()
+            .justify_between()
+            .items_center()
+            .px(px(10.))
+            .py(px(4.))
+            .bg(rgb(PANE_BG))
+            .border_t_1()
+            .border_color(rgb(0x111116))
+            .text_size(px(11.))
+            .text_color(rgb(TEXT_DIM))
+            .child(SharedString::from(snap.status))
+            .child(SharedString::from(format!(
+                "zoom {:.0}%  ·  {} entities  ·  {}",
+                snap.zoom * 100.,
+                snap.entity_count,
+                snap.path
+            )))
+    }
+}
+
+impl Focusable for AppView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for AppView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        self.sync_editors(cx);
+        let canvas = canvas_view(self.editor.clone());
+        let toolbar_done = self.toolbar(cx);
+        let inspector_done = self.inspector(cx);
+        let statusbar_done = self.statusbar(cx);
+
+        div()
+            .id("root")
+            .key_context("CanvasApp")
+            .track_focus(&self.focus_handle(cx))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(FRAME_BG))
+            .text_color(rgb(TEXT_MAIN))
+            .font_family("sans")
+            .on_action(cx.listener(|this, _: &ToolSelect, _, cx| {
+                this.editor.update(cx, |st, _| st.set_tool(Tool::Select));
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToolPan, _, cx| {
+                this.editor.update(cx, |st, _| st.set_tool(Tool::Pan));
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToolRect, _, cx| {
+                this.editor.update(cx, |st, _| st.set_tool(Tool::Rect));
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToolEllipse, _, cx| {
+                this.editor.update(cx, |st, _| st.set_tool(Tool::Ellipse));
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToolLine, _, cx| {
+                this.editor.update(cx, |st, _| st.set_tool(Tool::Line));
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToolInk, _, cx| {
+                this.editor.update(cx, |st, _| st.set_tool(Tool::Ink));
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToolText, _, cx| {
+                this.editor.update(cx, |st, _| st.set_tool(Tool::Text));
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToolScript, _, cx| {
+                this.editor.update(cx, |st, _| st.set_tool(Tool::Script));
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &DeleteEntity, _, cx| {
+                this.editor.update(cx, |st, _| st.delete_selected());
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &LayerUp, _, cx| {
+                this.editor.update(cx, |st, _| st.reorder_selected(true));
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &LayerDown, _, cx| {
+                this.editor.update(cx, |st, _| st.reorder_selected(false));
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &SaveDoc, _, cx| {
+                this.editor.update(cx, |st, _| st.save());
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &OpenDoc, _, cx| {
+                this.editor.update(cx, |st, cx2| {
+                    if let Some(pe) = &st.path_editor {
+                        st.path = pe.read(cx2).content.trim().to_string();
+                    }
+                    st.open();
+                });
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ResetZoom, _, cx| {
+                this.editor.update(cx, |st, _| {
+                    st.doc.camera = Camera::new();
+                    st.status = "Zoom reset".into();
+                });
+                cx.notify();
+            }))
+            .child(toolbar_done)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .child(canvas)
+                    .child(inspector_done),
+            )
+            .child(statusbar_done)
+    }
+}
+
 fn main() {
-    println!("Hello, world!");
+    Application::new().run(|cx: &mut App| {
+        cx.bind_keys(field_keybindings());
+        cx.bind_keys(canvas_keybindings());
+        cx.activate(true);
+
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::from_corners(
+                gpui::point(px(80.), px(80.)),
+                gpui::point(px(1380.), px(860.)),
+            ))),
+            ..Default::default()
+        };
+        cx.open_window(options, |_window, cx| {
+            let editor = cx.new(|_| Editor::new());
+            cx.new(|cx| AppView::new(editor, cx))
+        })
+        .unwrap();
+    });
 }

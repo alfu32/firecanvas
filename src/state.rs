@@ -1,0 +1,456 @@
+//! Editor state: document, camera, tool state machine, script engine wiring.
+
+use std::collections::HashMap;
+
+use firecanvas_core::{
+    load_document, save_document, Camera, Document, DrawList, Entity, EntityId,
+    EntityKind, Point, Rect, ScriptData, Size, Style, TextData,
+};
+use firecanvas_script::{Hook, HookArgs, ScriptEngine, ScriptError};
+
+use crate::textfield::TextEditor;
+
+use gpui::Entity as UiEntity;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tool {
+    Select,
+    Pan,
+    Rect,
+    Ellipse,
+    Line,
+    Ink,
+    Text,
+    Script,
+}
+
+impl Tool {
+    #[allow(dead_code)]
+    pub const ALL: [Tool; 8] = [
+        Tool::Select,
+        Tool::Pan,
+        Tool::Rect,
+        Tool::Ellipse,
+        Tool::Line,
+        Tool::Ink,
+        Tool::Text,
+        Tool::Script,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Tool::Select => "V Select",
+            Tool::Pan => "H Pan",
+            Tool::Rect => "R Rect",
+            Tool::Ellipse => "E Ellipse",
+            Tool::Line => "L Line",
+            Tool::Ink => "I Ink",
+            Tool::Text => "T Text",
+            Tool::Script => "S Script",
+        }
+    }
+}
+
+/// In-progress drag state.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum Drag {
+    #[default]
+    None,
+    /// Panning: last screen (canvas-local) position.
+    Panning { last: Point },
+    /// Drafting a new entity: canvas-local start point.
+    Drafting { start: Point, kind: EntityKind },
+    /// Dragging the selected entity: offset world→anchor.
+    Moving { grab_world: Point, anchor0: Point },
+    /// Freehand ink capture.
+    Inking { last: Point },
+}
+
+/// Per-scripted-entity script runtime state.
+pub struct ScriptState {
+    pub engine: Option<ScriptEngine>,
+    pub engine_error: Option<ScriptError>,
+    pub source_used: String,
+    pub draw_list: DrawList,
+    pub error: Option<String>,
+    pub ran_create: bool,
+}
+
+impl ScriptState {
+    fn new() -> Self {
+        let (engine, engine_error) = match ScriptEngine::new() {
+            Ok(e) => (Some(e), None),
+            Err(e) => (None, Some(e)),
+        };
+        Self {
+            engine,
+            engine_error,
+            source_used: String::new(),
+            draw_list: DrawList::default(),
+            error: None,
+            ran_create: false,
+        }
+    }
+}
+
+pub struct Editor {
+    pub doc: Document,
+    pub tool: Tool,
+    pub drag: Drag,
+    pub selected: Option<EntityId>,
+    /// Canvas element bounds in window coordinates, captured at prepaint.
+    pub canvas_bounds: gpui::Bounds<gpui::Pixels>,
+    pub path: String,
+    pub status: String,
+    pub engines: HashMap<EntityId, ScriptState>,
+    /// Live text-content editor bound to the selected Text entity (if any).
+    pub text_content_editor: Option<UiEntity<TextEditor>>,
+    /// Script source editor bound to the selected Scripted entity.
+    pub script_editor: Option<UiEntity<TextEditor>>,
+    /// Editor entity for the .fcx path field.
+    pub path_editor: Option<UiEntity<TextEditor>>,
+    /// Inspector style fields (fill hex, stroke hex, stroke width).
+    pub fill_field: Option<UiEntity<TextEditor>>,
+    pub stroke_field: Option<UiEntity<TextEditor>>,
+    pub width_field: Option<UiEntity<TextEditor>>,
+    /// Whether the edit sync already applied the editor content this frame.
+    pub script_dirty: bool,
+    /// Current mouse position in world coordinates (for draft previews).
+    pub mouse_world: Point,
+}
+
+impl Editor {
+    #[allow(dead_code)] // API surface for later milestones
+    pub fn new() -> Self {
+        let mut doc = Document::new();
+        doc.camera = Camera::new();
+        Self {
+            doc,
+            tool: Tool::Select,
+            drag: Drag::None,
+            selected: None,
+            canvas_bounds: gpui::Bounds::default(),
+            path: String::from("untitled.fcx"),
+            status: String::from("Ready — pick a tool and drag on the canvas"),
+            engines: HashMap::new(),
+            text_content_editor: None,
+            script_editor: None,
+            path_editor: None,
+            fill_field: None,
+            stroke_field: None,
+            width_field: None,
+            script_dirty: false,
+            mouse_world: Point::new(0.0, 0.0),
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn camera(&self) -> &Camera {
+        &self.doc.camera
+    }
+
+    /// Window position (canvas-local) → world point.
+    pub fn screen_to_world(&self, canvas_local: gpui::Point<gpui::Pixels>) -> Point {
+        self.doc
+            .camera
+            .screen_to_world(Point::new(
+                canvas_local.x.to_f64() as f32,
+                canvas_local.y.to_f64() as f32,
+            ))
+    }
+
+    #[allow(dead_code)]
+    pub fn world_to_canvas_local(&self, p: Point) -> gpui::Point<gpui::Pixels> {
+        let s = self.doc.camera.world_to_screen(p);
+        gpui::point(gpui::px(s.x), gpui::px(s.y))
+    }
+
+    /// Zoom keeping the world point under `canvas_local` fixed.
+    pub fn zoom_at(&mut self, canvas_local: gpui::Point<gpui::Pixels>, factor: f32) {
+        let cx = canvas_local.x.to_f64() as f32;
+        let cy = canvas_local.y.to_f64() as f32;
+        let world = self.doc.camera.screen_to_world(Point::new(cx, cy));
+        let new_zoom = (self.doc.camera.zoom * factor).clamp(0.05, 32.0);
+        self.doc.camera.zoom = new_zoom;
+        self.doc.camera.pan_x = cx / new_zoom - world.x;
+        self.doc.camera.pan_y = cy / new_zoom - world.y;
+    }
+
+    pub fn pan_by(&mut self, dx: f32, dy: f32) {
+        self.doc.camera.pan_x += dx;
+        self.doc.camera.pan_y += dy;
+    }
+
+    pub fn set_tool(&mut self, tool: Tool) {
+        self.tool = tool;
+        self.drag = Drag::None;
+        self.status = format!("Tool: {}", tool.label());
+    }
+
+    pub fn delete_selected(&mut self) {
+        if let Some(id) = self.selected.take() {
+            self.doc.remove(id);
+            self.engines.remove(&id);
+            self.sync_editors_now();
+            self.status = "Deleted entity".into();
+        }
+    }
+
+    /// Bring selection forward/backward in z-order.
+    pub fn reorder_selected(&mut self, up: bool) {
+        if let Some(id) = self.selected {
+            if let Some(pos) = self.doc.entities.iter().position(|e| e.id == id) {
+                let desired = if up { pos + 1 } else { pos.saturating_sub(1) };
+                if pos < self.doc.entities.len() && desired < self.doc.entities.len() {
+                    let e = self.doc.entities.remove(pos);
+                    self.doc
+                        .entities
+                        .insert(desired.min(self.doc.entities.len()), e);
+                }
+            }
+        }
+    }
+
+    pub fn save(&mut self) {
+        match save_document(&self.doc, std::path::Path::new(&self.path)) {
+            Ok(()) => self.status = format!("Saved {}", self.path),
+            Err(e) => self.status = format!("Save failed: {e}"),
+        }
+    }
+
+    pub fn open(&mut self) {
+        match load_document(std::path::Path::new(&self.path)) {
+            Ok(doc) => {
+                self.engines.clear();
+                for e in &doc.entities {
+                    if e.kind == EntityKind::Scripted {
+                        self.ensure_engine(e);
+                    }
+                }
+                self.doc = doc;
+                self.selected = None;
+                self.sync_editors_now();
+                self.status = format!("Opened {}", self.path);
+            }
+            Err(e) => self.status = format!("Open failed: {e}"),
+        }
+    }
+
+    /// Style used when creating new entities.
+    #[allow(dead_code)]
+    fn new_style(&self) -> Style {
+        Style::default()
+    }
+
+    #[allow(dead_code)]
+    pub fn add_entity(&mut self, mut e: Entity) -> EntityId {
+        e.style = self.new_style();
+        let id = self.doc.add(e);
+        self.selected = Some(id);
+        self.after_add_entity(id);
+        id
+    }
+
+    fn after_add_entity(&mut self, id: EntityId) {
+        let ent = self.doc.get(id).cloned().unwrap();
+        self.selected = Some(id);
+        if ent.kind == EntityKind::Scripted {
+            self.ensure_engine(&ent);
+            self.run_script_hooks_for(id, Hook::Create);
+        }
+        self.sync_editors_now();
+    }
+
+    pub fn ensure_engine(&mut self, entity: &Entity) {
+        let state = self
+            .engines
+            .entry(entity.id)
+            .or_insert_with(ScriptState::new);
+        if state.source_used
+            != entity
+                .script
+                .as_ref()
+                .map(|s| s.source.clone())
+                .unwrap_or_default()
+        {
+            state.ran_create = false;
+            let source = entity
+                .script
+                .as_ref()
+                .map(|s| s.source.clone())
+                .unwrap_or_default();
+            match state.engine.as_mut().map(|e| e.eval_class(&source)) {
+                // None when the engine failed to boot
+                None => {
+                    state.error = Some(format!(
+                        "script engine failed to start: {}",
+                        state
+                            .engine_error
+                            .as_ref()
+                            .map(|e| e.0.clone())
+                            .unwrap_or_default()
+                    ));
+                    state.source_used = source;
+                }
+                Some(Ok(())) => {
+                    state.error = None;
+                    state.source_used = source;
+                }
+                Some(Err(e)) => {
+                    state.error = Some(format!("class init: {e}"));
+                    state.source_used = source;
+                }
+            }
+        }
+    }
+
+    /// Run onCreate or onUpdate for a scripted entity and cache its DrawList.
+    pub fn run_script_hooks_for(&mut self, id: EntityId, hook: Hook) {
+        let Some(entity) = self.doc.get(id).cloned() else {
+            return;
+        };
+        if entity.kind != EntityKind::Scripted {
+            return;
+        }
+        self.ensure_engine(&entity);
+        let Some(state) = self.engines.get_mut(&id) else {
+            return;
+        };
+        let Some(engine) = state.engine.take() else {
+            return;
+        };
+        let args = HookArgs {
+            width: entity.size.width as f64,
+            height: entity.size.height as f64,
+            data: entity.data.clone(),
+            init_args: serde_json::Value::Null,
+            entity_meta: serde_json::json!({
+                "id": entity.id,
+                "anchor": {"x": entity.anchor.x, "y": entity.anchor.y},
+            }),
+        };
+        let run_result = engine.run_hook(hook, &args);
+        state.engine.replace(engine);
+        let hook_name = match hook {
+            Hook::Create => {
+                state.ran_create = true;
+                "onCreate"
+            }
+            Hook::Update => "onUpdate",
+        };
+        match run_result {
+            Ok(list) => {
+                state.error = None;
+                state.draw_list = list;
+            }
+            Err(e) => {
+                state.error = Some(format!("{}: {e}", hook_name));
+            }
+        }
+    }
+
+    /// Update-hook for each scripted entity whose instance data changed.
+    pub fn update_scripted(&mut self, id: EntityId) {
+        self.run_script_hooks_for(id, Hook::Update);
+    }
+
+    /// Create the default demo script entity.
+    pub fn demo_script_source() -> String {
+        r##"// Scripted object class. Body runs once at class init.
+let base = { fill: "#ff7700cc", stroke: "#202020" };
+function onCreate(args) {
+    args.canvas.rect(8, 8, args.width - 16, args.height - 16,
+        { fill: base.fill, stroke: base.stroke, strokeWidth: 2, radius: 8 });
+    args.canvas.text(12, 26, "scripted!", { size: 15, color: "#ffffff" });
+    args.canvas.circle(args.width / 2, (args.height * 2) / 3, 14,
+        { stroke: "#ffffff", strokeWidth: 2 });
+}
+function onUpdate(args) {
+    args.canvas.rect(8, 8, args.width - 16, args.height - 16,
+        { fill: base.fill, stroke: base.stroke, strokeWidth: 2, radius: 8 });
+    args.canvas.text(12, 26, "updated: " + Math.round(args.width) + "×" + Math.round(args.height),
+        { size: 14, color: "#ffffff" });
+}
+"##
+        .to_string()
+    }
+
+    pub fn add_demo_scripted(&mut self, anchor: Point) {
+        let mut e = Entity::new(
+            self.doc.allocate_id(),
+            EntityKind::Scripted,
+            anchor,
+            Size::new(220.0, 100.0),
+        );
+        e.script = Some(ScriptData {
+            class_name: "Demo".into(),
+            source: Self::demo_script_source(),
+        });
+        self.doc.add(e.clone());
+        self.after_add_entity(e.id);
+    }
+
+    /// Create a Text entity at a world anchor.
+    pub fn add_text_entity(&mut self, anchor: Point) {
+        let mut e = Entity::new(
+            self.doc.allocate_id(),
+            EntityKind::Text,
+            anchor,
+            Size::new(240.0, 44.0),
+        );
+        e.text = Some(TextData {
+            content: String::from("Text"),
+            wrap_width: 240.0,
+        });
+        self.doc.add(e.clone());
+        self.after_add_entity(e.id);
+    }
+
+    /// Commit a drafting drag into an entity (Rect / Ellipse / Line / Ink).
+    pub fn commit_draft(&mut self, kind: EntityKind, start: Point, end: Point) {
+        match kind {
+            EntityKind::Line | EntityKind::Ink => {
+                // to be filled by the specific flows in the canvas handlers
+                let mut e = Entity::new(
+                    self.doc.allocate_id(),
+                    kind,
+                    Point::new(0.0, 0.0),
+                    Size::new(0.0, 0.0),
+                );
+                e.data = serde_json::json!([[start.x, start.y], [end.x, end.y]]);
+                self.doc.add(e.clone());
+                self.after_add_entity(e.id);
+            }
+            _ => {
+                let rect = Rect::from_corners(start, end);
+                if rect.size.width < 2.0 && rect.size.height < 2.0 {
+                    return;
+                }
+                let mut e = Entity::new(self.doc.allocate_id(), kind, rect.origin, rect.size);
+                e.data = serde_json::Value::Null;
+                self.doc.add(e.clone());
+                self.after_add_entity(e.id);
+            }
+        }
+    }
+
+    pub fn append_ink_point(&mut self, id: EntityId, p: Point) {
+        if let Some(e) = self.doc.get_mut(id) {
+            match e.data.as_array_mut() {
+                Some(arr) => arr.push(serde_json::json!([p.x, p.y])),
+                None => e.data = serde_json::json!([[p.x, p.y]]),
+            }
+        }
+    }
+
+    /// Current entity data for the selected entity (for inspector edit).
+    pub fn sync_editors_now(&mut self) {
+        self.script_dirty = true;
+    }
+}
+
+impl Default for Editor {
+    fn default() -> Self {
+        Self::new()
+    }
+}

@@ -8,7 +8,8 @@ pub mod geometry;
 pub mod persistence;
 
 pub use document::{Camera, Document};
-pub use entity::{Entity, EntityKind, ScriptData, Style, TextData};
+pub use draw_list::{DrawCmd, DrawList};
+pub use entity::{Entity, EntityKind, Rgba, ScriptData, Style, TextData};
 pub use geometry::{Point, Rect, Size};
 pub use persistence::{load_document, save_document};
 

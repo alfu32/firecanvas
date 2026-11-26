@@ -11,25 +11,29 @@ Read `REQUIREMENTS.md` (the user's original enounce + founding decisions) and
 - Engine: `gpui 0.2.2` from crates.io; scripting: `rquickjs` 0.9 (QuickJS)
 - Toolchain: Rust 1.99 / Cargo 1.99.1, Ubuntu (x11/wayland machine)
 
-## State (as of the founding session, 2025-11-26)
+## State (updated 2025-11-26, after milestone 1+2 implementation session)
 
 Done:
 - DESIGN.md, REQUIREMENTS.md
-- Workspace scaffold committed (git repo, initial commit)
-- `firecanvas-core`: full model + save/load + round-trip test (written, NOT yet compiled)
-- `firecanvas-script`: engine written (NOT yet compiled or tested)
+- `firecanvas-core`: builds + round-trip test passes (`cargo test` green)
+- `firecanvas-script`: builds + 4 tests pass (canvas API, exceptions, prototype
+  traits, infinite-loop timeout via 250ms interrupt budget)
+- `firecanvas` app (src/): builds and launches; textfield.rs (single/multi-line
+  editor w/ IME), canvas.rs (pan/zoom drawing surface, grid, tools, scripted
+  draw-list painting), state.rs (Editor/Tool/Drag state machine + script engine
+  wiring), main.rs (AppView: toolbar, canvas, inspector, statusbar, keybindings)
+- Build quirk: gpui 0.2.2 pulls xattr 0.2.3 which fails against libc >=0.2.190
+  (ENOATTR gone on Linux). Fix in place: vendored patched xattr at vendor/xattr
+  + `[patch.crates-io]` in root Cargo.toml; libc pinned 0.2.190. Don't remove.
 
-Next (first tasks of a new session, in order):
-1. `cargo build` the workspace; fix gpui 0.2.2 / rquickjs 0.9 API drift
-   (the sources were authored without a first compile). Linux build of gpui
-   may need system dev libs (libxkbcommon, wayland, etc.).
-2. `cargo test` — core round-trip test.
-3. Write the GPUI app in `src/`: main bootstrap (App::new + window), toolbar,
-   pan/zoom canvas view, drawing-state machine (select/rect/ellipse/line/ink/text),
-   inspector panel, `.fcx` open/save (see DESIGN.md §5 and milestone 1).
-4. Wire scripted entities: entity kind `Scripted` → `firecanvas-script` parses &
-   runs class, app renders per-entity `DrawList` translated by anchor; call
-   `onUpdate` when entity data changes; surface script errors in inspector.
+Known gaps / next candidates (milestone guidance in DESIGN.md §6):
+- Text entities paint but wrapping (`wrap_width`) is ignored (single line only)
+- Image / Table / Screenshot kinds paint placeholder outlines only
+- Script engine boots per entity; onUpdate fires on move/ink/apply; no periodic
+  invalidation (animated scripts need a redraw loop)
+- Marquee/rubber-band multi-select not implemented; hit-test is topmost only
+- Inspector style editing: fill/stroke hex + stroke width only; font family =
+  text content default "sans"; colors validated leniently
 
 Conventions: milestones tracked in DESIGN.md §6; do not add features ahead of
 milestone without user confirmation. The user wants the conversation/project

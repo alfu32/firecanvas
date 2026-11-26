@@ -7,6 +7,11 @@ default-members = [
     "crates/firecanvas-script",
 ]
 
+# xattr 0.2.3 fails against libc >= 0.2.19x (ENOATTR removed on Linux);
+# vendored copy maps it to ENODATA (same value, 61).
+[patch.crates-io]
+xattr = { path = "vendor/xattr" }
+
 [package]
 name = "firecanvas"
 version = "0.1.0"
