@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = ["crates/firecanvas-core", "crates/firecanvas-script"]
+default-members = [
+    ".",
+    "crates/firecanvas-core",
+    "crates/firecanvas-script",
+]
+
+[package]
+name = "firecanvas"
+version = "0.1.0"
+edition = "2021"
+description = "Infinite sketching canvas with programmable objects"
+default-run = "firecanvas"
+
+[dependencies]
+firecanvas-core = { path = "crates/firecanvas-core" }
+firecanvas-script = { path = "crates/firecanvas-script" }
+gpui = "0.2.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
