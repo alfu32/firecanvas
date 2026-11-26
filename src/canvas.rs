@@ -159,33 +159,37 @@ fn paint_document(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.paint_quad(fill(_bounds, col(0x16161c_ff)));
+    window.paint_quad(fill(_bounds, col(0xf7f7f9_ff)));
 
-    // Grid dots every GRID_STEP world units, hidden below zoom 0.14.
-    if cam.zoom >= 0.14 {
-        let gc = col(0x72727a_59);
+    // Grid lines every GRID_STEP world units, hidden below zoom 0.05.
+    if cam.zoom >= 0.05 {
+        let gc = col(0xdcdce4_ff);
+        let major = col(0xc4c4ce_ff);
         let tl = WPoint::new(-cam.pan_x, -cam.pan_y);
         let w = pxv(_bounds.size.width) / cam.zoom;
         let h = pxv(_bounds.size.height) / cam.zoom;
         let x0 = (tl.x / GRID_STEP).floor() * GRID_STEP;
         let y0 = (tl.y / GRID_STEP).floor() * GRID_STEP;
+        let lw = px(1.);
         let mut wy = y0;
         while wy <= tl.y + h {
-            let mut wx = x0;
-            while wx <= tl.x + w {
-                let s = cam.tx(WPoint::new(wx, wy));
-                if pxv(s.x) < pxv(_bounds.size.width) && pxv(s.y) < pxv(_bounds.size.height) {
-                    window.paint_quad(fill(
-                        Bounds {
-                            origin: point(s.x - px(0.75), s.y - px(0.75)),
-                            size: gpui::Size { width: px(1.5), height: px(1.5) },
-                        },
-                        gc,
-                    ));
-                }
-                wx += GRID_STEP;
-            }
+            let py = cam.tx(WPoint::new(0., wy)).y;
+            let c = if (wy / GRID_STEP).round().abs() % 5. == 0. { major } else { gc };
+            window.paint_quad(fill(
+                Bounds { origin: point(px(0.), py), size: gpui::Size { width: _bounds.size.width, height: lw } },
+                c,
+            ));
             wy += GRID_STEP;
+        }
+        let mut wx = x0;
+        while wx <= tl.x + w {
+            let px_ = cam.tx(WPoint::new(wx, 0.)).x;
+            let c = if (wx / GRID_STEP).round().abs() % 5. == 0. { major } else { gc };
+            window.paint_quad(fill(
+                Bounds { origin: point(px_, px(0.)), size: gpui::Size { width: lw, height: _bounds.size.height } },
+                c,
+            ));
+            wx += GRID_STEP;
         }
     }
 
@@ -294,7 +298,7 @@ fn paint_entity(e: &Entity, cam: &Cam, window: &mut Window, cx: &mut App) {
                 }
                 let color = match style.text_color {
                     Some(c) => col_from(c),
-                    None => gpui::white(),
+                    None => col(0x222226ff),
                 };
                 paint_text_at(
                     window,
@@ -334,7 +338,20 @@ fn paint_kind_placeholder(window: &mut Window, cx: &mut App, b: Bounds<Pixels>, 
 }
 
 fn paint_ellipse(window: &mut Window, r: Rect, cam: &Cam, style: &Style) {
-    if r.size.width <= 0. || r.size.height <= 0. {
+    let pw = r.size.width * cam.zoom;
+    let ph = r.size.height * cam.zoom;
+    if pw <= 1. || ph <= 1. {
+        // too small to stroke reliably — draw a 1px dot instead
+        if let Some(sc) = style.stroke {
+            let o = cam.tx(r.origin);
+            window.paint_quad(fill(
+                Bounds {
+                    origin: o,
+                    size: gpui::Size { width: px(1.), height: px(1.) },
+                },
+                col_from(sc),
+            ));
+        }
         return;
     }
     const N: usize = 48;
@@ -360,8 +377,16 @@ fn paint_ellipse(window: &mut Window, r: Rect, cam: &Cam, style: &Style) {
         }
     }
     if let Some(fc) = style.fill {
-        // interior fill via quad (close enough for ellipse selection visuals)
-        let _ = fc;
+        let mut pb = PathBuilder::fill();
+        for i in 0..=N {
+            let t = (i as f32 / N as f32) * std::f32::consts::TAU;
+            let s = cam.tx(WPoint::new(cxw + rx * t.cos(), cyw + ry * t.sin()));
+            if i == 0 { pb.move_to(s); } else { pb.line_to(s); }
+        }
+        pb.close();
+        if let Ok(path) = pb.build() {
+            window.paint_path(path, col_from(fc));
+        }
     }
 }
 
@@ -455,7 +480,7 @@ fn paint_draw_list(
                     content,
                     cam.tx(WPoint::new(a.x + x, a.y + y)),
                     size.max(3.) * cam.zoom,
-                    (*color).map(col_from).unwrap_or_else(gpui::white),
+                    (*color).map(col_from).unwrap_or_else(|| col(0x222226ff)),
                     family,
                     *weight,
                 );
@@ -495,7 +520,7 @@ pub fn paint_text_at(
 
 // ---------- interaction ----------
 
-fn canvas_left_down(st: &mut Editor, e: &MouseDownEvent, _window: &mut Window, _cx: &mut gpui::Context<Editor>) {
+pub(crate) fn canvas_left_down(st: &mut Editor, e: &MouseDownEvent, _window: &mut Window, _cx: &mut gpui::Context<Editor>) {
     let local = local_of(&st.canvas_bounds, e.position);
     let world = st.screen_to_world(local);
 
@@ -524,7 +549,7 @@ fn canvas_left_down(st: &mut Editor, e: &MouseDownEvent, _window: &mut Window, _
         Tool::Ink => {
             let start = world;
             let mut ed = Entity::new(
-                st.doc.allocate_id(),
+                0,
                 EntityKind::Ink,
                 WPoint::new(0., 0.),
                 Size::new(0., 0.),
@@ -544,7 +569,7 @@ fn canvas_left_down(st: &mut Editor, e: &MouseDownEvent, _window: &mut Window, _
     _cx.notify();
 }
 
-fn canvas_mouse_move(st: &mut Editor, e: &MouseMoveEvent, _window: &mut Window, _cx: &mut gpui::Context<Editor>) {
+pub(crate) fn canvas_mouse_move(st: &mut Editor, e: &MouseMoveEvent, _window: &mut Window, _cx: &mut gpui::Context<Editor>) {
     let local = local_of(&st.canvas_bounds, e.position);
     let world = st.screen_to_world(local);
     st.mouse_world = world;
@@ -589,7 +614,7 @@ fn canvas_mouse_move(st: &mut Editor, e: &MouseMoveEvent, _window: &mut Window, 
     _cx.notify();
 }
 
-fn canvas_left_up(st: &mut Editor, e: &MouseUpEvent, _window: &mut Window, _cx: &mut gpui::Context<Editor>) {
+pub(crate) fn canvas_left_up(st: &mut Editor, e: &MouseUpEvent, _window: &mut Window, _cx: &mut gpui::Context<Editor>) {
     let local = local_of(&st.canvas_bounds, e.position);
     let world = st.screen_to_world(local);
     match st.drag {

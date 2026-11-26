@@ -1,7 +1,7 @@
 //! FireCanvas — infinite sketching canvas. Root app bootstrap + chrome UI.
 
 use gpui::{
-    actions, div, prelude::*, px, rgb, App, Application, Bounds, ClickEvent, Context, Entity,
+    actions, div, prelude::*, px, rgb, MouseButton, App, Application, Bounds, ClickEvent, Context, Entity,
     FocusHandle, Focusable, KeyBinding, ParentElement, Render, SharedString, Styled, Window,
     WindowBounds, WindowOptions,
 };
@@ -59,6 +59,10 @@ fn canvas_keybindings() -> Vec<KeyBinding> {
 }
 
 // ---------- helpers ----------
+
+fn pxv(p: gpui::Pixels) -> f32 {
+    p.to_f64() as f32
+}
 
 fn font_mono() -> gpui::Font {
     gpui::font("monospace")
@@ -185,6 +189,7 @@ fn ui_snapshot(editor: &Entity<Editor>, cx: &App) -> UiSnapshot {
 pub struct AppView {
     editor: Entity<Editor>,
     focus_handle: FocusHandle,
+    sim_done: bool,
 }
 
 impl AppView {
@@ -208,7 +213,7 @@ impl AppView {
             st.stroke_field = Some(stroke_field);
             st.width_field = Some(width_field);
         });
-        Self { editor, focus_handle: cx.focus_handle() }
+        Self { editor, focus_handle: cx.focus_handle(), sim_done: false }
     }
 
     fn set_tool_handler(
@@ -558,6 +563,60 @@ impl AppView {
         panel
     }
 
+    /// Debug driver: simulates a full ellipse drag (env FIRECANVAS_SIM_ELLIPSE).
+    fn maybe_simulate_ellipse(&mut self, _cx: &mut Context<Self>, window: &mut Window) {
+        if self.sim_done || std::env::var("FIRECANVAS_SIM_ELLIPSE").is_err() {
+            return;
+        }
+        self.sim_done = true;
+        let editor = self.editor.clone();
+        window.on_next_frame(move |window, cx| {
+            use gpui::{MouseDownEvent, MouseMoveEvent, MouseUpEvent};
+            let (p0, p1) = (
+                gpui::point(px(250.), px(220.)),
+                gpui::point(px(520.), px(400.)),
+            );
+            editor.update(cx, |st, cx| {
+                st.set_tool(Tool::Ellipse);
+                let down = MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: p0,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                };
+                crate::canvas::canvas_left_down(st, &down, window, cx);
+            });
+            editor.update(cx, |st, cx| {
+                for i in 0..=10u32 {
+                    let t = i as f32 / 10.;
+                    let pos = gpui::point(
+                        px(pxv(p0.x) + (pxv(p1.x) - pxv(p0.x)) * t),
+                        px(pxv(p0.y) + (pxv(p1.y) - pxv(p0.y)) * t),
+                    );
+                    let mv = MouseMoveEvent {
+                        position: pos,
+                        pressed_button: Some(MouseButton::Left),
+                        modifiers: Default::default(),
+                    };
+                    crate::canvas::canvas_mouse_move(st, &mv, window, cx);
+                }
+            });
+            editor.update(cx, |st, cx| {
+                let up = MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: p1,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                };
+                crate::canvas::canvas_left_up(st, &up, window, cx);
+                st.status = format!("sim done: {} entities", st.doc.entities.len());
+                st.set_tool(Tool::Select);
+                cx.notify();
+            });
+        });
+    }
+
     fn statusbar(&self, cx: &mut Context<Self>) -> gpui::Div {
         let snap = ui_snapshot(&self.editor, cx);
         div()
@@ -591,6 +650,7 @@ impl Focusable for AppView {
 impl Render for AppView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
         self.sync_editors(cx);
+        self.maybe_simulate_ellipse(cx, _window);
         let canvas = canvas_view(self.editor.clone());
         let toolbar_done = self.toolbar(cx);
         let inspector_done = self.inspector(cx);

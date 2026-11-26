@@ -252,7 +252,9 @@ impl Editor {
     }
 
     fn after_add_entity(&mut self, id: EntityId) {
-        let ent = self.doc.get(id).cloned().unwrap();
+        let Some(ent) = self.doc.get(id).cloned() else {
+            return;
+        };
         self.selected = Some(id);
         if ent.kind == EntityKind::Scripted {
             self.ensure_engine(&ent);
@@ -386,14 +388,14 @@ function onUpdate(args) {
             class_name: "Demo".into(),
             source: Self::demo_script_source(),
         });
-        self.doc.add(e.clone());
-        self.after_add_entity(e.id);
+        let id = self.doc.add(e);
+        self.after_add_entity(id);
     }
 
     /// Create a Text entity at a world anchor.
     pub fn add_text_entity(&mut self, anchor: Point) {
         let mut e = Entity::new(
-            self.doc.allocate_id(),
+            0,
             EntityKind::Text,
             anchor,
             Size::new(240.0, 44.0),
@@ -402,8 +404,8 @@ function onUpdate(args) {
             content: String::from("Text"),
             wrap_width: 240.0,
         });
-        self.doc.add(e.clone());
-        self.after_add_entity(e.id);
+        let id = self.doc.add(e);
+        self.after_add_entity(id);
     }
 
     /// Commit a drafting drag into an entity (Rect / Ellipse / Line / Ink).
@@ -418,18 +420,17 @@ function onUpdate(args) {
                     Size::new(0.0, 0.0),
                 );
                 e.data = serde_json::json!([[start.x, start.y], [end.x, end.y]]);
-                self.doc.add(e.clone());
-                self.after_add_entity(e.id);
+                let id = self.doc.add(e);
+                self.after_add_entity(id);
             }
             _ => {
                 let rect = Rect::from_corners(start, end);
                 if rect.size.width < 2.0 && rect.size.height < 2.0 {
                     return;
                 }
-                let mut e = Entity::new(self.doc.allocate_id(), kind, rect.origin, rect.size);
-                e.data = serde_json::Value::Null;
-                self.doc.add(e.clone());
-                self.after_add_entity(e.id);
+                let e = Entity::new(0, kind, rect.origin, rect.size);
+                let id = self.doc.add(e);
+                self.after_add_entity(id);
             }
         }
     }
