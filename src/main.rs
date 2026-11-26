@@ -175,6 +175,9 @@ struct SelectionView {
     font_size_field: Option<Entity<TextEditor>>,
     font_family_field: Option<Entity<TextEditor>>,
     font_weight_field: Option<Entity<TextEditor>>,
+    table_rows_field: Option<Entity<TextEditor>>,
+    table_cols_field: Option<Entity<TextEditor>>,
+    table_cells_field: Option<Entity<TextEditor>>,
 }
 
 fn ui_snapshot(editor: &Entity<Editor>, cx: &App) -> UiSnapshot {
@@ -191,6 +194,9 @@ fn ui_snapshot(editor: &Entity<Editor>, cx: &App) -> UiSnapshot {
         font_size_field: st.font_size_field.clone(),
         font_family_field: st.font_family_field.clone(),
         font_weight_field: st.font_weight_field.clone(),
+        table_rows_field: st.table_rows_field.clone(),
+        table_cols_field: st.table_cols_field.clone(),
+        table_cells_field: st.table_cells_field.clone(),
     });
     UiSnapshot {
         selected: st.selected,
@@ -231,6 +237,12 @@ impl AppView {
             cx.new(|c| TextEditor::styled(String::from("sans"), false, font_mono(), px(13.), c));
         let font_weight_field =
             cx.new(|c| TextEditor::styled(String::from("400"), false, font_mono(), px(13.), c));
+        let table_rows_field =
+            cx.new(|c| TextEditor::styled(String::from("3"), false, font_mono(), px(13.), c));
+        let table_cols_field =
+            cx.new(|c| TextEditor::styled(String::from("3"), false, font_mono(), px(13.), c));
+        let table_cells_field =
+            cx.new(|c| TextEditor::styled(String::new(), false, font_mono(), px(13.), c));
         editor.update(cx, |st, _| {
             st.path_editor = Some(path_editor);
             st.script_editor = Some(script_editor);
@@ -241,6 +253,9 @@ impl AppView {
             st.font_size_field = Some(font_size_field);
             st.font_family_field = Some(font_family_field);
             st.font_weight_field = Some(font_weight_field);
+            st.table_rows_field = Some(table_rows_field);
+            st.table_cols_field = Some(table_cols_field);
+            st.table_cells_field = Some(table_cells_field);
         });
         Self { editor, focus_handle: cx.focus_handle(), sim_done: false }
     }
@@ -438,6 +453,9 @@ impl AppView {
         let mut font_size: Option<String> = None;
         let mut font_family: Option<String> = None;
         let mut font_weight: Option<String> = None;
+        let mut t_rows: Option<String> = None;
+        let mut t_cols: Option<String> = None;
+        let mut t_cells: Option<String> = None;
         if let Some(id) = sel {
             let st = self.editor.read(cx);
             if let Some(e) = st.doc.get(id) {
@@ -447,6 +465,12 @@ impl AppView {
                     }
                     EntityKind::Scripted => {
                         script_src = e.script.as_ref().map(|s| s.source.clone());
+                    }
+                    EntityKind::Table => {
+                        let (r, c, cells) = st.table_selected().unwrap_or((3, 3, String::new()));
+                        t_rows = Some(r.to_string());
+                        t_cols = Some(c.to_string());
+                        t_cells = Some(cells);
                     }
                     _ => {}
                 }
@@ -459,7 +483,7 @@ impl AppView {
             }
         }
         let ed = self.editor.read(cx);
-        let pairs: [(&'static str, Option<Entity<TextEditor>>, Option<String>); 8] = [
+        let pairs: [(&'static str, Option<Entity<TextEditor>>, Option<String>); 11] = [
             ("text", ed.text_content_editor.clone(), text_content),
             ("script", ed.script_editor.clone(), script_src),
             ("fill", ed.fill_field.clone(), fill_hex),
@@ -468,6 +492,9 @@ impl AppView {
             ("fs", ed.font_size_field.clone(), font_size),
             ("fam", ed.font_family_field.clone(), font_family),
             ("fw", ed.font_weight_field.clone(), font_weight),
+            ("trows", ed.table_rows_field.clone(), t_rows),
+            ("tcols", ed.table_cols_field.clone(), t_cols),
+            ("tcells", ed.table_cells_field.clone(), t_cells),
         ];
         for (_tag, field, content) in pairs {
             if let (Some(f), Some(c)) = (field, content) {
@@ -519,6 +546,21 @@ impl AppView {
             b = b.on_click(cx.listener(Self::set_tool_handler(t)));
             bar = bar.child(b);
         }
+        bar = bar.child(self.btn("tb-image", "+ Image", cx, Self::image_clicked));
+        bar = bar.child(self.btn("tb-table", "+ Table", cx, Self::table_clicked));
+        let snapshot = self.editor.read(cx);
+        let (m1, m2, m3) = {
+            let m = snapshot.shot_mode;
+            (
+                (m == crate::state::ShotMode::Rect, "Shot R"),
+                (m == crate::state::ShotMode::Circle, "Shot C"),
+                (m == crate::state::ShotMode::Freeform, "Shot F"),
+            )
+        };
+        let _ = (m1, m2, m3);
+        bar = bar.child(self.btn("shot-r", "Shot R", cx, |t, _, _, cx| t.shot_mode_clicked(crate::state::ShotMode::Rect, cx)));
+        bar = bar.child(self.btn("shot-c", "Shot C", cx, |t, _, _, cx| t.shot_mode_clicked(crate::state::ShotMode::Circle, cx)));
+        bar = bar.child(self.btn("shot-f", "Shot F", cx, |t, _, _, cx| t.shot_mode_clicked(crate::state::ShotMode::Freeform, cx)));
         let snapping = self.editor.read(cx).snapping;
         bar = bar
             .child(div().flex_1())
@@ -560,6 +602,65 @@ impl AppView {
         self.editor.update(cx, |st, _| st.paste());
         cx.notify();
     }
+    fn image_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        let out = std::process::Command::new("zenity")
+            .args(["--file-selection", "--file-filter=Images | *.png *.jpg *.jpeg *.gif *.bmp *.webp"])
+            .output();
+        let path = out
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|p| !p.is_empty());
+        if let Some(path) = path {
+            self.editor.update(cx, |st, _| {
+                if let Err(err) = st.add_image_from_path(&path) {
+                    st.status = format!("image failed: {err}");
+                }
+            });
+            cx.notify();
+        }
+    }
+    fn table_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, _| st.add_table());
+        cx.notify();
+    }
+    fn shot_mode_clicked(
+        &mut self,
+        mode: crate::state::ShotMode,
+        cx: &mut Context<Self>,
+    ) {
+        self.editor.update(cx, |st, _| {
+            st.set_shot_mode(mode);
+            st.status = match mode {
+                crate::state::ShotMode::Rect => "drag a rect on the canvas to capture".to_string(),
+                crate::state::ShotMode::Circle => "drag a circle region to capture".to_string(),
+                crate::state::ShotMode::Freeform => "drag a freeform path to capture".to_string(),
+            };
+        });
+        cx.notify();
+    }
+    fn apply_table_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |st, cx| {
+            let rows = st
+                .table_rows_field
+                .as_ref()
+                .map(|f| f.read(cx).content.trim().parse::<usize>().unwrap_or(3))
+                .unwrap_or(3);
+            let cols = st
+                .table_cols_field
+                .as_ref()
+                .map(|f| f.read(cx).content.trim().parse::<usize>().unwrap_or(3))
+                .unwrap_or(3);
+            let cells = st
+                .table_cells_field
+                .as_ref()
+                .map(|f| f.read(cx).content.clone())
+                .unwrap_or_default();
+            st.table_apply(rows, cols, &cells);
+        });
+        cx.notify();
+    }
+
     fn snap_clicked(&mut self, _e: &ClickEvent, _w: &mut Window, cx: &mut Context<Self>) {
         self.editor.update(cx, |st, _| {
             st.snapping = !st.snapping;
@@ -661,6 +762,26 @@ impl AppView {
                         box_ = box_.child(div().h(px(80.)).child(t.clone()));
                     }
                     box_ = box_.child(self.btn("apply-text", "Apply text", cx, Self::apply_text_clicked));
+                }
+
+                if sel.kind == EntityKind::Table {
+                    box_ = box_.child(field_label("table (rows | cols | cells)"));
+                    if let (Some(r), Some(c), Some(cl)) = (
+                        &sel.table_rows_field,
+                        &sel.table_cols_field,
+                        &sel.table_cells_field,
+                    ) {
+                        box_ = box_.child(
+                            div()
+                                .flex()
+                                .gap(px(6.))
+                                .items_center()
+                                .child(div().w(px(36.)).child(r.clone()))
+                                .child(div().w(px(36.)).child(c.clone())),
+                        );
+                        box_ = box_.child(div().h(px(56.)).child(cl.clone()));
+                    }
+                    box_ = box_.child(self.btn("apply-table", "Apply table", cx, Self::apply_table_clicked));
                 }
 
                 if sel.kind == EntityKind::Scripted {

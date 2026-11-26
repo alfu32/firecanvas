@@ -11,7 +11,7 @@ use firecanvas_core::{DrawCmd, DrawList, Document, Entity, EntityId, EntityKind,
 
 use firecanvas_core::Camera;
 
-use crate::state::{Drag, Editor, Tool};
+use crate::state::{Drag, Editor, ShotMode, Tool};
 
 const GRID_STEP: f32 = 100.0;
 
@@ -86,6 +86,8 @@ struct Snapshot {
     drag: Drag,
     mouse_world: WPoint,
     scripted: std::collections::HashMap<EntityId, (DrawList, Option<String>)>,
+    images: std::collections::HashMap<EntityId, std::sync::Arc<gpui::RenderImage>>,
+    freeform: Vec<WPoint>,
 }
 
 // ---------- element ----------
@@ -118,6 +120,18 @@ pub fn canvas_view(editor: gpui::Entity<Editor>) -> impl gpui::IntoElement {
                         .iter()
                         .map(|(id, ss)| (*id, (ss.draw_list.clone(), ss.error.clone())))
                         .collect(),
+                    images: {
+                        let mut m = std::collections::HashMap::new();
+                        for e in &st.doc.entities {
+                            if matches!(e.kind, EntityKind::Image | EntityKind::Screenshot) {
+                                if let Some(img) = st.rendered_image(e) {
+                                    m.insert(e.id, img);
+                                }
+                            }
+                        }
+                        m
+                    },
+                    freeform: st.freeform_pts.clone(),
                 }
             };
             let cam = Cam::new(&snap.doc.camera, bounds.origin);
@@ -234,14 +248,27 @@ fn paint_document(
                 }
             }
         } else {
-            paint_entity(e, &cam, window, cx);
+            let img = snap.images.get(&e.id);
+            paint_entity(e, &cam, window, cx, img);
         }
     }
 
     // draft preview
     if let Drag::Drafting { start, kind } = snap.drag {
         let ghost = preview_entity(kind, start, snap.mouse_world);
-        paint_entity(&ghost, &cam, window, cx);
+        paint_entity(&ghost, &cam, window, cx, None);
+    }
+
+    // freeform capture path preview
+    if let Drag::Drafting { kind: EntityKind::Screenshot, .. } = snap.drag {
+        if snap.freeform.len() >= 2 {
+            let screen: Vec<WPoint> = snap
+                .freeform
+                .iter()
+                .map(|p| WPoint::new(p.x, p.y))
+                .collect();
+            paint_polyline(window, &screen, &cam, &Style { stroke: Some([80, 130, 255, 255]), stroke_width: 1.5, ..Style::default() }, 0.);
+        }
     }
 
     // outlines for all selected entities
@@ -316,8 +343,37 @@ fn rot_about(p: Point<Pixels>, c: (f32, f32), rad: f32) -> Point<Pixels> {
     point(px(c.0 + dx * co - dy * si), px(c.1 + dx * si + dy * co))
 }
 
-fn paint_entity(e: &Entity, cam: &Cam, window: &mut Window, cx: &mut App) {
+fn paint_entity(
+    e: &Entity,
+    cam: &Cam,
+    window: &mut Window,
+    cx: &mut App,
+    img: Option<&std::sync::Arc<gpui::RenderImage>>,
+) {
     let rot = e.rotation_deg.to_radians();
+    if e.rotation_deg.abs() < 1e-6 {
+        let style = &e.style;
+        match e.kind {
+            EntityKind::Image | EntityKind::Screenshot if img.is_some() => {
+                let b = cam.tx_rect(e.bounds());
+                let _ = window.paint_image(b, gpui::Corners::default(), img.unwrap().clone(), 0, false);
+                if let Some(sc) = style.stroke {
+                    let mut q = fill(b, gpui::transparent_black())
+                        .border_widths(Edges::all(px(style.stroke_width.max(1.))))
+                        .border_color(col_from(sc));
+                    q = q.border_color(col_from(sc));
+                    window.paint_quad(q);
+                }
+                return;
+            }
+            EntityKind::Table => {
+                let b = cam.tx_rect(e.bounds());
+                paint_table(window, cx, e, b, cam);
+                return;
+            }
+            _ => {}
+        }
+    }
     let style = &e.style;
     match e.kind {
         EntityKind::Rect | EntityKind::Image | EntityKind::Table | EntityKind::Screenshot => {
@@ -410,6 +466,74 @@ fn paint_kind_placeholder(window: &mut Window, cx: &mut App, b: Bounds<Pixels>, 
         _ => return,
     };
     let _ = paint_text_at(window, cx, label, point(b.origin.x, b.origin.y), 12.0, col(0x888888_ff), "monospace", 400);
+}
+
+/// Paint a Table entity: background, grid, cell texts.
+fn paint_table(window: &mut Window, cx: &mut App, e: &Entity, b: Bounds<Pixels>, cam: &Cam) {
+    let style = &e.style;
+    let (rows, cols) = e.table_shape();
+    if rows == 0 || cols == 0 {
+        let _ = paint_text_at(window, cx, "[table]", b.origin, 12.0, col(0x888888ff), "monospace", 400);
+        return;
+    }
+    // background
+    let bgc = match style.fill {
+        Some(c) => col_from(c),
+        None => col(0xffffffff),
+    };
+    window.paint_quad(fill(b, bgc));
+    // grid lines
+    let linec = match style.stroke {
+        Some(c) => col_from(c),
+        None => col(0x5a5a6eff),
+    };
+    let x0 = pxv(b.origin.x);
+    let y0 = pxv(b.origin.y);
+    let w = pxv(b.size.width);
+    let h = pxv(b.size.height);
+    for r in 1..rows {
+        let y = y0 + h * (r as f32) / (rows as f32);
+        window.paint_quad(fill(
+            Bounds { origin: point(px(x0), px(y)), size: gpui::Size { width: px(w), height: px(1.) } },
+            linec,
+        ));
+    }
+    for c_ in 1..cols {
+        let x = x0 + w * (c_ as f32) / (cols as f32);
+        window.paint_quad(fill(
+            Bounds { origin: point(px(x), px(y0)), size: gpui::Size { width: px(1.), height: px(h) } },
+            linec,
+        ));
+    }
+    // outer border
+    window.paint_quad(
+        fill(b, gpui::transparent_black())
+            .border_widths(Edges::all(px(style.stroke_width.max(1.))))
+            .border_color(linec),
+    );
+    // cell texts
+    let cells = e.table_cells();
+    let size = style.font_size.max(8.) * cam.zoom;
+    if size < 3. {
+        return;
+    }
+    let tcol = match style.text_color {
+        Some(c) => col_from(c),
+        None => col(0x222226ff),
+    };
+    let cw = w / cols as f32;
+    let chh = h / rows as f32;
+    let pad = 4. * cam.zoom.max(0.5);
+    for (i, text) in cells.iter().enumerate() {
+        if text.is_empty() || text.len() > 64 {
+            continue;
+        }
+        let r = i / cols;
+        let c_ = i % cols;
+        let ox = x0 + cw * c_ as f32 + pad;
+        let oy = y0 + chh * r as f32 + pad;
+        let _ = paint_text_at(window, cx, text, point(px(ox), px(oy)), size, tcol, &style.font_family, style.font_weight);
+    }
 }
 
 fn paint_ellipse(window: &mut Window, r: Rect, cam: &Cam, style: &Style, rot_radians: f32) {
@@ -715,6 +839,13 @@ pub(crate) fn canvas_left_down(st: &mut Editor, e: &MouseDownEvent, _window: &mu
         Tool::Rect => st.drag = Drag::Drafting { start: world, kind: EntityKind::Rect },
         Tool::Ellipse => st.drag = Drag::Drafting { start: world, kind: EntityKind::Ellipse },
         Tool::Line => st.drag = Drag::Drafting { start: world, kind: EntityKind::Line },
+        Tool::Screenshot => {
+            st.freeform_pts.clear();
+            if st.shot_mode == ShotMode::Freeform {
+                st.freeform_pts.push(WPoint::new(pxv(local.x), pxv(local.y)));
+            }
+            st.drag = Drag::Drafting { start: world, kind: EntityKind::Screenshot };
+        }
         Tool::Ink => {
             st.push_undo();
             let start = world;
@@ -807,7 +938,44 @@ pub(crate) fn canvas_left_up(st: &mut Editor, e: &MouseUpEvent, _window: &mut Wi
     let world = st.screen_to_world(local);
     match st.drag.clone() {
         Drag::Drafting { start, kind } => {
-            st.commit_draft(kind, start, world);
+            if kind == EntityKind::Screenshot {
+                // map the dragged region to root-window (desktop) coordinates
+                let cam = Cam::new(&st.doc.camera, st.canvas_bounds.origin);
+                let win_org = _window.bounds().origin;
+                let (a, b) = if start.x <= world.x {
+                    (start, world)
+                } else {
+                    (world, start)
+                };
+                let s1 = cam.tx(a);
+                let s2 = cam.tx(b);
+                let (dw, dh) = ((pxv(s2.x) - pxv(s1.x)) as f64, (pxv(s2.y) - pxv(s1.y)) as f64);
+                let desk = (
+                    (pxv(win_org.x) + pxv(s1.x)) as f64,
+                    (pxv(win_org.y) + pxv(s1.y)) as f64,
+                    dw.max(2.),
+                    dh.max(2.),
+                );
+                let poly = if st.shot_mode == ShotMode::Freeform {
+                    let pts: Vec<(f64, f64)> = st
+                        .freeform_pts
+                        .iter()
+                        .map(|p| {
+                            let sp = cam.tx(WPoint::new(p.x, p.y));
+                            ((pxv(win_org.x) + pxv(sp.x)) as f64, (pxv(win_org.y) + pxv(sp.y)) as f64)
+                        })
+                        .collect();
+                    Some(pts)
+                } else {
+                    None
+                };
+                let (ax, ay) = (a.x, a.y);
+                st.freeform_pts.clear();
+                st.capture_screenshot(st.shot_mode, desk, poly, WPoint::new(ax, ay), (dw as f32 / cam.zoom, dh as f32 / cam.zoom));
+                st.tool = Tool::Select;
+            } else {
+                st.commit_draft(kind, start, world);
+            }
             st.drag = Drag::None;
         }
         Drag::Moving { origins, .. } => {

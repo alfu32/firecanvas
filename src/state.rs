@@ -22,6 +22,15 @@ pub enum Tool {
     Ink,
     Text,
     Script,
+    Screenshot,
+}
+
+/// Screenshot capture region shape.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ShotMode {
+    Rect,
+    Circle,
+    Freeform,
 }
 
 impl Tool {
@@ -47,6 +56,7 @@ impl Tool {
             Tool::Ink => "I Ink",
             Tool::Text => "T Text",
             Tool::Script => "S Script",
+            Tool::Screenshot => "Screenshot",
         }
     }
 }
@@ -142,10 +152,20 @@ pub struct Editor {
     pub font_size_field: Option<UiEntity<TextEditor>>,
     pub font_family_field: Option<UiEntity<TextEditor>>,
     pub font_weight_field: Option<UiEntity<TextEditor>>,
+    /// Inspector table fields (rows / cols / row-major cells "a|b|c").
+    pub table_rows_field: Option<UiEntity<TextEditor>>,
+    pub table_cols_field: Option<UiEntity<TextEditor>>,
+    pub table_cells_field: Option<UiEntity<TextEditor>>,
     /// Whether the edit sync already applied the editor content this frame.
     pub script_dirty: bool,
     /// Current mouse position in world coordinates (for draft previews).
     pub mouse_world: Point,
+    /// Capture shape used by the Screenshot tool.
+    pub shot_mode: ShotMode,
+    /// Freeform capture points (window-local px), while dragging a screenshot region.
+    pub freeform_pts: Vec<Point>,
+    /// Decoded GPU images for Image/Screenshot entities, keyed by entity id.
+    pub image_cache: std::cell::RefCell<HashMap<EntityId, std::sync::Arc<gpui::RenderImage>>>,
 }
 
 impl Editor {
@@ -171,6 +191,9 @@ impl Editor {
             font_size_field: None,
             font_family_field: None,
             font_weight_field: None,
+            table_rows_field: None,
+            table_cols_field: None,
+            table_cells_field: None,
             script_dirty: false,
             selection: Vec::new(),
             undo_stack: Vec::new(),
@@ -178,6 +201,9 @@ impl Editor {
             paste_clip: Vec::new(),
             snapping: true,
             mouse_world: Point::new(0.0, 0.0),
+            shot_mode: ShotMode::Rect,
+            freeform_pts: Vec::new(),
+            image_cache: std::cell::RefCell::new(HashMap::new()),
         }
     }
 
@@ -628,8 +654,219 @@ function onUpdate(args) {
     }
 
     /// Current entity data for the selected entity (for inspector edit).
+    // ---------- images ----------
+
+    /// Insert an Image entity from a file on disk (decoded, stored as base64).
+    pub fn add_image_from_path(&mut self, path: &str) -> Result<EntityId, String> {
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+        let (w, h) = (img.width() as f32, img.height() as f32);
+        let b64 = {
+            use base64::Engine as _;
+            base64::engine::general_purpose::STANDARD.encode(&bytes)
+        };
+        let name = std::path::Path::new(path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("image")
+            .to_string();
+        self.push_undo();
+        let mut e = Entity::new(0, EntityKind::Image, Point::new(0., 0.), Size::new(w, h));
+        e.set_image(&name, &b64);
+        let id = self.doc.add(e);
+        self.selected = Some(id);
+        self.selection = vec![id];
+        self.sync_editors_now();
+        self.status = format!("placed image {name} ({w}x{h})");
+        Ok(id)
+    }
+
+    /// Insert a default 3x3 Table entity near the view centre.
+    pub fn add_table(&mut self) {
+        let c = self.doc.camera;
+        let cx = -c.pan_x / c.zoom + 100.0;
+        let cy = -c.pan_y / c.zoom + 100.0;
+        let rows: usize = 3;
+        let cols: usize = 3;
+        self.push_undo();
+        let mut e = Entity::new(0, EntityKind::Table, Point::new(cx, cy), Size::new(300., 150.));
+        e.set_table(rows, cols, vec![String::new(); rows * cols]);
+        e.style.fill = Some([255, 255, 255, 255]);
+        e.style.stroke = Some([90, 90, 110, 255]);
+        e.style.stroke_width = 1.0;
+        let id = self.doc.add(e);
+        self.selected = Some(id);
+        self.selection = vec![id];
+        self.sync_editors_now();
+    }
+
+    /// Apply rows/cols/cells ("a|b|c" row-major) to the selected Table.
+    pub fn table_apply(&mut self, rows: usize, cols: usize, cells_str: &str) {
+        if rows == 0 || cols == 0 || rows > 200 || cols > 200 {
+            self.status = "table rows/cols must be in 1..=200".into();
+            return;
+        }
+        if let Some(id) = self.selected {
+            let is_table = self.doc.get(id).map(|e| e.kind) == Some(EntityKind::Table);
+            if is_table {
+                self.push_undo();
+                if let Some(e) = self.doc.get_mut(id) {
+                    let mut cells: Vec<String> =
+                        cells_str.split('|').map(|c| c.to_string()).collect();
+                    cells.resize(rows * cols, String::new());
+                    e.set_table(rows, cols, cells);
+                    self.sync_editors_now();
+                }
+            }
+        }
+    }
+
+    /// Get the current table editor values of the selected entity.
+    pub fn table_selected(&self) -> Option<(usize, usize, String)> {
+        let e = self.selected.and_then(|id| self.doc.get(id))?;
+        if e.kind != EntityKind::Table {
+            return None;
+        }
+        let (rows, cols) = e.table_shape();
+        let cells = e.table_cells();
+        Some((rows, cols, cells.join("|")))
+    }
+
+    // ---------- screenshots ----------
+
+    /// Capture a decoded RGBA8 view of an Image/Screenshot entity for GPU upload.
+    pub fn rendered_image(
+        &self,
+        e: &Entity,
+    ) -> Option<std::sync::Arc<gpui::RenderImage>> {
+        if let Some(img) = self.image_cache.borrow().get(&e.id) {
+            return Some(img.clone());
+        }
+        let b64 = e.image_b64()?;
+        let bytes = {
+            use base64::Engine as _;
+            base64::engine::general_purpose::STANDARD
+                .decode(b64)
+                .ok()?
+        };
+        let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
+        let frame = image::Frame::new(img);
+        let render = std::sync::Arc::new(gpui::RenderImage::new(vec![frame]));
+        if self.image_cache.borrow().len() > 32 {
+            self.image_cache.borrow_mut().clear();
+        }
+
+        self.image_cache
+            .borrow_mut()
+            .insert(e.id, render.clone());
+        Some(render)
+    }
+
+    /// Capture a desktop region with import(1), process the mask, insert a Screenshot entity.
+    /// `desk` is the region in root-window coordinates; `polyline` (same coords)
+    /// masks the Freeform mode. `anchor`/`size` are the entity placement in world units.
+    pub fn capture_screenshot(
+        &mut self,
+        mode: ShotMode,
+        desk: (f64, f64, f64, f64),
+        polyline: Option<Vec<(f64, f64)>>,
+        anchor: Point,
+        size: (f32, f32),
+    ) {
+        let (dx, dy, dw, dh) = desk;
+        if dw < 2. || dh < 2. {
+            self.status = "screenshot region too small".into();
+            return;
+        }
+        let tmp = format!("/tmp/firecanvas-shot-{}.png", std::process::id());
+        let out = std::process::Command::new("import")
+            .args(["-window", "root", &tmp])
+            .output();
+        let out = match out {
+            Ok(o) if o.status.success() => o,
+            Ok(o) => {
+                self.status = format!("import failed: {}", String::from_utf8_lossy(&o.stderr));
+                return;
+            }
+            Err(e) => {
+                self.status = format!("import not available: {e}");
+                return;
+            }
+        };
+        let _ = out;
+        let img = match image::open(&tmp) {
+            Ok(i) => i.to_rgba8(),
+            Err(e) => {
+                self.status = format!("screenshot decode failed: {e}");
+                let _ = std::fs::remove_file(&tmp);
+                return;
+            }
+        };
+        let _ = std::fs::remove_file(&tmp);
+
+        let (iw, ih) = (img.width() as i64, img.height() as i64);
+        let x0 = dx.round() as i64;
+        let y0 = dy.round() as i64;
+        let cw = (dw.round() as i64).min(iw - x0).max(1);
+        let ch = (dh.round() as i64).min(ih - y0).max(1);
+        if x0 < 0 || y0 < 0 || x0 >= iw || y0 >= ih {
+            self.status = "screenshot region outside screen".into();
+            return;
+        }
+        let cropped = image::imageops::crop_imm(&img, x0 as u32, y0 as u32, cw as u32, ch as u32)
+            .to_image();
+
+        let processed = match mode {
+            ShotMode::Rect => cropped,
+            ShotMode::Circle => mask_ellipse(&cropped),
+            ShotMode::Freeform => {
+                let poly: Vec<(f32, f32)> = polyline
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|(x, y)| ((x - dx) as f32, (y - dy) as f32))
+                    .collect();
+                if poly.len() >= 3 {
+                    mask_polygon(&cropped, &poly)
+                } else {
+                    cropped
+                }
+            }
+        };
+
+        let png = match image::DynamicImage::ImageRgba8(processed) {
+            img => {
+                let mut buf = std::io::Cursor::new(Vec::new());
+                match img.write_to(&mut buf, image::ImageFormat::Png) {
+                    Ok(()) => buf.into_inner(),
+                    Err(e) => {
+                        self.status = format!("png encode failed: {e}");
+                        return;
+                    }
+                }
+            }
+        };
+        let b64 = {
+            use base64::Engine as _;
+            base64::engine::general_purpose::STANDARD.encode(&png)
+        };
+        self.push_undo();
+        let mut e = Entity::new(0, EntityKind::Screenshot, anchor, Size::new(size.0, size.1));
+        e.set_image("screenshot", &b64);
+        let id = self.doc.add(e);
+        self.selected = Some(id);
+        self.selection = vec![id];
+        self.sync_editors_now();
+        self.status = "screenshot captured".into();
+    }
+
     pub fn sync_editors_now(&mut self) {
         self.script_dirty = true;
+    }
+
+    /// Pick the screenshot capture shape and activate the Screenshot tool.
+    pub fn set_shot_mode(&mut self, mode: ShotMode) {
+        self.shot_mode = mode;
+        self.set_tool(Tool::Screenshot);
     }
 }
 
@@ -637,4 +874,57 @@ impl Default for Editor {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Set the screenshot capture shape and switch to the Screenshot tool.
+/// Apply an ellipse alpha mask (inside opaque, outside transparent).
+fn mask_ellipse(img: &image::RgbaImage) -> image::RgbaImage {
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    let mut out = img.clone();
+    for (x, y, p) in out.enumerate_pixels_mut() {
+        let nx = (x as f32 + 0.5) / (w / 2.0) - 1.0;
+        let ny = (y as f32 + 0.5) / (h / 2.0) - 1.0;
+        if nx * nx + ny * ny > 1.0 {
+            *p = image::Rgba([0, 0, 0, 0]);
+        }
+    }
+    out
+}
+
+/// Apply an even-odd polygon alpha mask: pixels inside the polygon stay opaque,
+/// pixels outside become transparent. Scanline even-odd fill.
+fn mask_polygon(img: &image::RgbaImage, poly: &[(f32, f32)]) -> image::RgbaImage {
+    let (w, h) = (img.width(), img.height());
+    let mut out = (*img).clone();
+    let n = poly.len();
+    for y in 0..h {
+        let sy = y as f32 + 0.5;
+        // crossings of the scanline with polygon edges
+        let mut xs: Vec<f32> = Vec::new();
+        for i in 0..n {
+            let (x1, y1) = poly[i];
+            let (x2, y2) = poly[(i + 1) % n];
+            if (y1 <= sy) != (y2 <= sy) {
+                let t = (sy - y1) / (y2 - y1);
+                xs.push(x1 + t * (x2 - x1));
+            }
+        }
+        xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let mut x = 0u32;
+        let mut inside = false;
+        let mut k = 0usize;
+        while x < w {
+            let sx = x as f32 + 0.5;
+            while k < xs.len() && xs[k] < sx {
+                k += 1;
+                inside = !inside;
+            }
+            // k now points at the next crossing > sx; `inside` is current state
+            if !inside {
+                out.get_pixel_mut(x, y).0[3] = 0;
+            }
+            x += 1;
+        }
+    }
+    out
 }

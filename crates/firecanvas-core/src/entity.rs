@@ -128,6 +128,49 @@ impl Entity {
         Rect::new(self.anchor, self.size)
     }
 
+    // ---- table payload helpers ----
+    /// (rows, cols) of a Table entity; (0, 0) otherwise.
+    pub fn table_shape(&self) -> (usize, usize) {
+        if self.kind != EntityKind::Table {
+            return (0, 0);
+        }
+        (
+            self.data.get("rows").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
+            self.data.get("cols").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
+        )
+    }
+
+    /// Row-major cell strings of a Table entity.
+    pub fn table_cells(&self) -> Vec<String> {
+        self.data
+            .get("cells")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().map(|c| c.as_str().unwrap_or("").to_string()).collect())
+            .unwrap_or_default()
+    }
+
+    /// Replace the Table payload (rows x cols, row-major cells).
+    pub fn set_table(&mut self, rows: usize, cols: usize, cells: Vec<String>) {
+        self.data = serde_json::json!({
+            "rows": rows,
+            "cols": cols,
+            "cells": cells,
+        });
+    }
+
+    // ---- raster payload helpers (Image / Screenshot) ----
+    /// Base64 of the encoded image bytes, if this entity carries one.
+    pub fn image_b64(&self) -> Option<&str> {
+        if !matches!(self.kind, EntityKind::Image | EntityKind::Screenshot) {
+            return None;
+        }
+        self.data.get("b64").and_then(|v| v.as_str())
+    }
+
+    pub fn set_image(&mut self, name: &str, b64: &str) {
+        self.data = serde_json::json!({ "name": name, "b64": b64 });
+    }
+
     /// Point hit-test in world coordinates.
     pub fn hit_test(&self, p: Point) -> bool {
         match self.kind {

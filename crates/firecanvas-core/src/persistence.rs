@@ -70,4 +70,28 @@ mod tests {
         );
         std::fs::remove_file(&path).ok();
     }
+
+    #[test]
+    fn round_trip_table_and_image() {
+        use base64::Engine as _;
+        let mut doc = Document::new();
+        // table
+        let mut t = Entity::new(doc.allocate_id(), EntityKind::Table, Point::new(0., 0.), Size::new(300., 120.));
+        t.set_table(2, 3, vec!["a".into(), "b".into(), "c".into(), "d".into(), "e".into(), "f".into()]);
+        doc.add(t);
+        // image
+        let mut im = Entity::new(doc.allocate_id(), EntityKind::Image, Point::new(5., 5.), Size::new(16., 16.));
+        im.set_image("dot.png", "iVBORw0KGgoAAAANSUhEUg==");
+        doc.add(im);
+        let path = std::env::temp_dir().join("firecanvas_test_ri.fcx");
+        save_document(&doc, &path).unwrap();
+        let loaded = load_document(&path).unwrap();
+        assert_eq!(loaded.entities.len(), 2);
+        let t2 = loaded.entities.iter().find(|e| e.kind == EntityKind::Table).unwrap();
+        assert_eq!(t2.table_shape(), (2, 3));
+        assert_eq!(t2.table_cells()[4], "e");
+        let im2 = loaded.entities.iter().find(|e| e.kind == EntityKind::Image).unwrap();
+        assert_eq!(im2.image_b64(), Some("iVBORw0KGgoAAAANSUhEUg=="));
+        std::fs::remove_file(&path).ok();
+    }
 }
