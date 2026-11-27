@@ -13,6 +13,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 ## M5 — Tauri skeleton & parity
 
 - [ ] 5.1 Decide front-end framework (Svelte vs React), record in DECISIONS.md
+- [x] 5.1b D-015: UI framework = shadcn/ui (Radix) + Tailwind v4 + TanStack Table; components vendored in ui/src/components (registry-exposable per D-014)
 - [ ] 5.2 Scaffold Tauri app (`src-tauri/`) + `ui/` project; build + launch green
 - [ ] 5.3 Move `src/` and `crates/firecanvas-script` → `legacy/`; workspace builds without them; note gpui/xattr quirk stays scoped to legacy
 - [ ] 5.4 Wire `firecanvas-core` into backend; expose document open/save + entity CRUD as Tauri commands

@@ -7,6 +7,7 @@ SUPERSEDED, pointing to their successor). Newest first.
 
 | ID | Date | Decision | Status |
 |----|------|----------|--------|
+| D-015 | 2025-11-26 | UI component framework: **shadcn/ui (Radix) + Tailwind v4 + TanStack Table** — copy-owned components in `ui/src/components` (best D-014 fit: registry exposes our own source), cmdk for the command palette, dark-first CSS-variable theming shared with component panels + HTML export; Mantine/MUI rejected (foreign components, weaker D-014 / look) | Accepted |
 | D-014 | 2025-11-26 | Component JSX hooks get **the app's own component library**: script JSX serializes to `UiNode {type, props, children}`; webview `ComponentRegistry` maps names → the app's real React components (incl. privileged ones like the Monaco editor), props schema-validated at the boundary; built-in UiTree kinds are just the first registry entries | Accepted |
 | D-013 | 2025-11-26 | Front-end framework: **React + TypeScript + Vite** — most mature Monaco integrations, largest ecosystem/hiring pool, safest for agent handover; Svelte rejected (smaller Monaco story) | Accepted |
 | D-012 | 2025-11-26 | Component templates: `component.create(templateId)` scaffolds fully stubbed scripts (commented hooks, sample + marked-mandatory code); templates in `script-runtime/templates/*.ts` (blank, chart, table, kpi-card, data-panel), user-extensible gallery | Accepted |
