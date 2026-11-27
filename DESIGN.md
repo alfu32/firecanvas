@@ -172,10 +172,11 @@ panel** (PowerBI-visual-style: filter controls, dropdowns, mini-forms…).
 - `onUiChanged(args)` → fires whenever a control in that panel changes
   (`args.changed = { key, value }`, full `args.ui` state also provided);
   returns a fresh UI tree and/or a drawable update.
-- **UI panels are authored in JSX.** Bun transpiles JSX natively, so the
-  script host ships a custom JSX runtime (`firecanvas/jsx-runtime`,
-  configured via `jsxImportSource` in `bunfig.toml`): JSX compiles to the
-  same declarative **`UiTree`** JSON — scripts never touch the DOM, and the
+- **UI panels are authored in JSX, against the app's own component library**
+  (D-014). Bun transpiles JSX natively, so the script host ships a custom JSX
+  runtime (`firecanvas/jsx-runtime`, configured via `jsxImportSource` in
+  `bunfig.toml`). JSX compiles to a **serialized element tree**
+  (`UiNode { type, props, children }`) — scripts never touch the DOM, and the
   host diffs returned trees for change detection like drawables:
 
 ```tsx
@@ -188,10 +189,21 @@ onUiInit(args) {
 }
 ```
 
-- **We provide the renderer**: `ui/src/uirender` maps `UiTree` nodes to
-  webview DOM components (one built-in stylesheet, themable) — this is the
-  "canvas renderer for those components"; it is also what HTML export uses to
-  paint static snapshots.
+- **ComponentRegistry (webview)**: `type` names are resolved by the webview's
+  renderer (`ui/src/uirender`) against a registry mapping names → the app's
+  **actual React components** — the same ones the application UI uses,
+  including privileged ones such as `editor` (the Monaco code editor),
+  `chart`, `table`. The built-in `UiTree` kinds (`panel`, `select`,
+  `slider`, `button`, …) are simply the first registry entries; adding a
+  component to the registry automatically makes it scriptable.
+- **Boundary safety**: every registry entry declares a props schema
+  (JSON Schema, like command args); serialized props are validated before a
+  real component mounts, unknown `type` names are rejected, and only whitelisted
+  components are exposed. Events flow back as `UiEvent { key, component, value }`.
+- **We provide the renderer**: `ui/src/uirender` reconciles `UiNode` trees to
+  real React components (one built-in stylesheet, themable) — this is the
+  "canvas renderer for those components"; HTML export uses the same renderer
+  for static snapshots.
 - The webview renders `UiTree` in a per-component panel (inspector section /
   floating panel per entity); control events travel UI → backend → RPC
   `UiEvent` → worker → `onUiChanged`.

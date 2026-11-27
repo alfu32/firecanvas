@@ -31,8 +31,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 - [ ] 6.3 Worker-per-script-class lifecycle; `onCreate`/`onUpdate`; body/prototype semantics (v1 parity)
 - [ ] 6.4 Drawable-returning hooks: `canvas.*` builders return `Drawable`; host-side structural diff → repaint skip + dirty flags
 - [ ] 6.5 Timers (`setInterval`/`setTimeout` in workers) + per-tick interrupt budget; runaway-loop kill
-- [ ] 6.6 Component UI hooks: `onUiInit`/`onUiChanged`; `firecanvas/jsx-runtime` (bunfig `jsxImportSource`); UiTree schema (serde + TS types)
-- [ ] 6.7 `ui/src/uirender`: UiTree → themed DOM components; panel placement (inspector/overlay/modal); `UiEvent` round-trip
+- [ ] 6.6 Component UI hooks: `onUiInit`/`onUiChanged`; `firecanvas/jsx-runtime` (bunfig `jsxImportSource`); `UiNode {type, props, children}` serialization (D-014); UiTree serde + TS types
+- [ ] 6.7 `ui/src/uirender`: ComponentRegistry (name → real React component, props schema-validated; includes privileged `editor`/Monaco) reconciling UiNode trees; panel placement (inspector/overlay/modal); `UiEvent` round-trip
 - [ ] 6.8 Component templates: `script-runtime/templates/*.ts` (blank, chart, table, kpi-card, data-panel) with commented/sample/mandatory stubs; `component.create(templateId)` command + gallery UI
 - [ ] 6.9 Per-entity error badges; worker crash recovery (process survives)
 
