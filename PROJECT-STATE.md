@@ -9,34 +9,54 @@ first, then the code. Architecture & milestone definitions live in
 
 ## Status snapshot
 
-- **Phase:** design v2 complete, **no v2 code written yet**.
-- **Current milestone:** none in progress — next is **M5.1** (Tauri scaffold +
-  legacy archive + registry/icon-sheet skeleton).
-- **v1 code (GPUI + QuickJS):** complete through milestone 4, builds green
-  (`cargo test`), kept functional until M5.1 archives it to `legacy/`.
-- **Last updated:** 2025-11-26 (design v2 + v2 additions committed:
-  `b2442e1`, `70f5fc0`, `bf82e38`).
+- **Phase:** M5 core complete (scaffold, backend commands, registry, icons,
+  viewport with interaction contract, uirender/Monaco registry). Remaining
+  M5: 5.8 (move/resize/rotate + hit-test), 5.9 (selection visuals), 5.10
+  (inspector editing + .fcx end-to-end), 5.11 (keybinding table).
+- **M6 script side complete** (`script-runtime/`, 74 tests green); M6
+  remaining: Rust-side RPC in src-tauri + sidecar spawn/supervision (6.1,
+  6.2-Rust), db bridge (9.8), `component.create` command + gallery (6.8 UI).
+- **M9 crate complete** (drivers pg/mysql/mariadb/sqlite/mssql/h2, oracle
+  stub); remaining: script bridge + keyring.
+- **v1 code:** archived in `legacy/` (detached workspace), `cargo check`
+  green there.
+- **Last updated:** 2025-11-26 (session 2 close; last commit `5b439bc`).
+
+## Verification commands
+
+- Root: `cargo test` (core + src-tauri backend: 20 tests)
+- UI: `cd ui && bun run build`
+- Script host: `cd script-runtime && bun test` (74 tests)
+- Legacy (only if touched): `cd legacy && cargo check`
+- Run the app: `bunx @tauri-apps/cli dev` **from the workspace root** (from
+  `ui/` the CLI can't find `../src-tauri`; plain `bunx tauri` resolves a stale
+  npm package)
 
 ## In progress / half-done
 
-Nothing. Clean tree at commit `bf82e38`. No WIP branches.
-
-## Next up (resume point)
-
-M5.1: `cargo tauri init` scaffold, `ui/` front-end project (TS + Svelte or
-React — **undecided, decide at M5 start**, record in DECISIONS.md), move
-`src/` + `crates/firecanvas-script` → `legacy/`, wire `firecanvas-core`,
-define command-registry skeleton + first icon sheet.
+Nothing mid-flight; all three orchestration lanes completed and integrated.
+Next wave: M5.8–5.11 (selection UX + inspector + keybindings), then M6
+Rust-side RPC + sidecar supervision.
 
 ## Known issues / risks
 
-- Oracle connector needs OCI client libs (heaviest dependency, scheduled
-  last in M9). H2 only via its PostgreSQL-wire server mode — no Rust driver.
+- **First interactive UX review pending**: the app launched and ran clean,
+  but a human should eyeball the shell (icons, fonts, panel resizing) —
+  agent verification covered builds/tests only.
+- Oracle connector needs OCI client libs (heaviest dependency; stub +
+  5-step plan in `crates/firecanvas-db/src/drivers/oracle.rs`). H2 only via
+  its PostgreSQL-wire server mode — no Rust driver.
 - `firecanvas.d.ts` (M7) must stay in sync with the sidecar runtime — drift
-  is a bug (see DECISIONS.md D-006..D-012 note).
-- Distribution weight: Bun sidecar binary (~100MB compiled) — acceptable,
-  revisit if it blocks packaging.
-- v1 build quirk (GPUI/xattr/libc pin) applies only to `legacy/` after M5.1.
+  is a bug (DECISIONS.md D-006..D-012 note).
+- Distribution weight: Bun sidecar (compiled, plus `dist/` sources beside
+  the binary — Bun can't spawn Workers from `$bunfs`; see
+  `script-runtime/PROTOCOL.md` for the packaging contract).
+- shadcn 4.x CLI quirks: vendored a classic `react-resizable-panels` v2
+  `resizable.tsx` (v4 API broke with it); revisit at next shadcn sync.
+- v1 build quirk (gpui/xattr/libc pin) applies only to `legacy/`.
+- Bun JSX config lives in `tsconfig.json` (bunfig has no jsx section);
+  workers pre-transpile user source — script error stack lines shift by a
+  2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
 
@@ -52,3 +72,13 @@ define command-registry skeleton + first icon sheet.
   `scaffold` (src-tauri/ + ui/, tasks 5.2/5.4/5.5/5.6 + uirender/Monaco),
   `sidecar` (script-runtime/, M6 script side + 10.1), `db`
   (crates/firecanvas-db/, 9.1–9.7). Integration pending.
+  All three lanes completed and integrated: M9 crate + D-016 (canonical
+  DbDriver/ConnectionDef in core), M6 script side + D-017 (Path.fill,
+  terminate-on-empty, 1000ms budget), M5 scaffold. User feedback round 1
+  fixed: icon+text tool buttons, select tool default, working resizable
+  panel, press-drag-release creation (now DESIGN §4 interaction contract).
+  Committing user chose git identity `alfu32 <ioan.alferaru@gmail.com>` —
+  entire history rewritten (filter-branch via bare clone; repo-local config
+  set; identity-only, no crypto signing). One lesson recorded: commit
+  `06b6e25` went in without a green check (Camera Default E0119) — fixed in
+  `5b439bc`; verification before commit is mandatory.

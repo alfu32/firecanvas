@@ -12,19 +12,19 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 
 ## M5 — Tauri skeleton & parity
 
-- [ ] 5.1 Decide front-end framework (Svelte vs React), record in DECISIONS.md
+- [x] 5.1 Decide front-end framework (Svelte vs React), record in DECISIONS.md (D-013: React)
 - [x] 5.1b D-015: UI framework = shadcn/ui (Radix) + Tailwind v4 + TanStack Table; components vendored in ui/src/components (registry-exposable per D-014)
-- [ ] 5.2 Scaffold Tauri app (`src-tauri/`) + `ui/` project; build + launch green
-- [ ] 5.3 Move `src/` and `crates/firecanvas-script` → `legacy/`; workspace builds without them; note gpui/xattr quirk stays scoped to legacy
-- [ ] 5.4 Wire `firecanvas-core` into backend; expose document open/save + entity CRUD as Tauri commands
-- [ ] 5.5 Command-registry skeleton in backend (`Command{id,title,icon,args,category}`, `commands.list`, `commands.run`, schema validation); first batch of commands registered
-- [ ] 5.6 Icon sheet: `ui/assets/icons.svg` sprite + `Icon` component + icons for the first command batch
-- [ ] 5.7 Canvas viewport: pan/zoom, grid, camera transform, entity painting from core draw data; **press-drag-release creation** (DESIGN §4 interaction contract)
+- [x] 5.2 Scaffold Tauri app (`src-tauri/`) + `ui/` project; build + launch green
+- [x] 5.3 Move `src/` and `crates/firecanvas-script` → `legacy/`; workspace builds without them (verified: legacy `cargo check` green; note gpui/xattr quirk stays scoped to legacy)
+- [x] 5.4 Wire `firecanvas-core` into backend; expose document open/save + entity CRUD as Tauri commands
+- [x] 5.5 Command-registry skeleton in backend (`Command{id,title,icon,args,category}`, `commands.list`, `commands.run`, schema validation); first batch of commands registered
+- [x] 5.6 Icon sheet: `ui/assets/icons.svg` sprite + `Icon` component + icons for the first command batch
+- [x] 5.7 Canvas viewport: pan/zoom, grid, camera transform, entity painting from core draw data; **press-drag-release creation** (DESIGN §4 interaction contract) — move/resize/rotate deferred to 5.8
 - [ ] 5.8 Hit-testing parity (mirror core hit-test); tools: **select (default) + rect/ellipse/line/ink/text**; move/resize/rotate
 - [ ] 5.9 Improved selection visuals: contrast-aware accent outline (dashed/animated), handles, marquee multi-select
 - [ ] 5.10 Inspector basics (fill/stroke/font editing) + `.fcx` open/save end-to-end; **resizable side panel with working drag handle**
 - [ ] 5.11 Keybinding table bound to command ids (no bespoke hot-path handlers)
-- [ ] 5.12 Toolbar buttons with icon + text label (labels mandatory for tools — user feedback 2025-11-26)
+- [x] 5.12 Toolbar buttons with icon + text label (labels mandatory for tools — user feedback 2025-11-26)
 
 ## M6 — Bun script host
 
