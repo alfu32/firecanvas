@@ -9,7 +9,7 @@
 # at workspace root is harmless and preserves legacy buildability.
 [workspace]
 resolver = "2"
-members = ["crates/*"]
+members = ["crates/*", "src-tauri"]
 
 # xattr 0.2.3 fails against libc >= 0.2.19x (ENOATTR removed on Linux);
 # vendored copy maps it to ENODATA (same value, 61). Used by legacy/ only.

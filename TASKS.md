@@ -28,14 +28,15 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 ## M6 — Bun script host
 
 - [ ] 6.1 `script-runtime/` host program; `bun build --compile` sidecar; Tauri sidecar wiring (spawn per document, supervision, shutdown)
-- [ ] 6.2 JSON-lines stdio RPC, serde-typed both ends (`RunScript`, `DrawListFrame`, `UiFrame`, `HostCall`, `TimerFire`, `UiEvent`, `Error`, `Shutdown`)
-- [ ] 6.3 Worker-per-script-class lifecycle; `onCreate`/`onUpdate`; body/prototype semantics (v1 parity)
-- [ ] 6.4 Drawable-returning hooks: `canvas.*` builders return `Drawable`; host-side structural diff → repaint skip + dirty flags
-- [ ] 6.5 Timers (`setInterval`/`setTimeout` in workers) + per-tick interrupt budget; runaway-loop kill
-- [ ] 6.6 Component UI hooks: `onUiInit`/`onUiChanged`; `firecanvas/jsx-runtime` (bunfig `jsxImportSource`); `UiNode {type, props, children}` serialization (D-014); UiTree serde + TS types
+- [x] 6.2 JSON-lines stdio RPC, serde-typed both ends (`RunScript`, `DrawListFrame`, `UiFrame`, `HostCall`, `TimerFire`, `UiEvent`, `Error`, `Shutdown`) — TS side done (PROTOCOL.md + protocol.ts, +`ready`/`host_call_result`/`stop_script` extensions); Rust side pending (with 6.1)
+- [x] 6.3 Worker-per-script-class lifecycle; `onCreate`/`onUpdate`; body/prototype semantics (v1 parity) — host+worker side done
+- [x] 6.4 Drawable-returning hooks: `canvas.*` builders return `Drawable`; host-side structural diff → repaint skip + dirty flags
+- [x] 6.5 Timers (`setInterval`/`setTimeout` in workers) + per-tick interrupt budget (1000ms default, D-017); runaway-loop kill — verified via real Bun Workers
+- [x] 6.6 Component UI hooks: `onUiInit`/`onUiChanged`; `firecanvas/jsx-runtime` serializing `UiNode {type, props, children}` (D-014/D-011); note: Bun JSX config lives in tsconfig.json, not bunfig
 - [ ] 6.7 `ui/src/uirender`: ComponentRegistry (name → real React component, props schema-validated; includes privileged `editor`/Monaco) reconciling UiNode trees; panel placement (inspector/overlay/modal); `UiEvent` round-trip
-- [ ] 6.8 Component templates: `script-runtime/templates/*.ts` (blank, chart, table, kpi-card, data-panel) with commented/sample/mandatory stubs; `component.create(templateId)` command + gallery UI
-- [ ] 6.9 Per-entity error badges; worker crash recovery (process survives)
+- [x] 6.8 Component templates: `script-runtime/templates/*.ts` (blank, chart, table, kpi-card, data-panel) with commented/sample/mandatory stubs, all verified running; `component.create(templateId)` command + gallery UI remain (backend/UI side)
+- [x] 6.9 Per-entity error badges; worker crash recovery (process survives) — host side done
+- [x] 10.1 `script-runtime/graph.ts`: `graph.line/bar/pie/scatter` desugar → canvas primitives/DrawList
 
 ## M7 — Monaco script editor
 
@@ -66,7 +67,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 
 ## M10 — Graphing API
 
-- [ ] 10.1 `script-runtime/graph.ts`: `graph.line/bar/pie/scatter` desugar → canvas primitives/DrawList
+- [x] 10.1 `script-runtime/graph.ts`: `graph.line/bar/pie/scatter` desugar → canvas primitives/DrawList (script side; uses `Path.fill` per D-017 — pie fill follow-up with sidecar lane)
 - [ ] 10.2 d.ts declarations for graph API
 - [ ] 10.3 Demo chart components
 

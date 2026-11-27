@@ -331,8 +331,11 @@ impl Raster {
                         .collect();
                     self.stroke_poly(&pts, color_or(*stroke, e), (*stroke_width).max(1.0), false);
                 }
-                DrawCmd::Path { points, color, width, close } => {
+                DrawCmd::Path { points, color, width, close, fill } => {
                     let pts: Vec<(f32, f32)> = points.iter().map(|p| (a.x + p[0], a.y + p[1])).collect();
+                    if let Some(f) = fill {
+                        self.fill_polygon(&pts, *f);
+                    }
                     self.stroke_poly(&pts, color_or(*color, e), (*width).max(1.0), *close);
                 }
                 DrawCmd::Text { x, y, content, size, color, weight, family } => {
@@ -719,18 +722,30 @@ fn svg_draw_list(e: &Entity, dl: &DrawList) -> String {
                     stroke_width.max(1.0)
                 );
             }
-            DrawCmd::Path { points, color, width, close } => {
+            DrawCmd::Path { points, color, width, close, fill } => {
                 let pstr: String = points
                     .iter()
                     .map(|p| format!("{:.1},{:.1} ", a.x + p[0], a.y + p[1]))
                     .collect();
-                out += &format!(
-                    "<polyline points=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{:.1}\"{}/>\n",
-                    pstr,
-                    color.map(rgba_css).unwrap_or_else(|| "none".into()),
-                    width.max(1.0),
-                    if *close { " stroke-linejoin=\"round\"" } else { "" }
-                );
+                // Filled closed paths render as <polygon> (D-017); open or
+                // stroke-only paths stay <polyline fill="none">.
+                if *close && fill.is_some() {
+                    out += &format!(
+                        "<polygon points=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{:.1}\" stroke-linejoin=\"round\"/>\n",
+                        pstr,
+                        fill.map(rgba_css).unwrap_or_else(|| "none".into()),
+                        color.map(rgba_css).unwrap_or_else(|| "none".into()),
+                        width.max(1.0),
+                    );
+                } else {
+                    out += &format!(
+                        "<polyline points=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{:.1}\"{}/>\n",
+                        pstr,
+                        color.map(rgba_css).unwrap_or_else(|| "none".into()),
+                        width.max(1.0),
+                        if *close { " stroke-linejoin=\"round\"" } else { "" }
+                    );
+                }
             }
             DrawCmd::Text { x, y, content, size, color, weight, family } => {
                 out += &format!(

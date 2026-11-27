@@ -40,6 +40,11 @@ pub enum DrawCmd {
         color: Option<Rgba>,
         width: f32,
         close: bool,
+        /// Fill color for closed paths (pie slices, area charts — D-017).
+        /// `None` = stroke-only, the v1 behavior; serde default keeps
+        /// old `.fcx` documents and RPC frames valid.
+        #[serde(default)]
+        fill: Option<Rgba>,
     },
     Text {
         x: f32,
