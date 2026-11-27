@@ -31,8 +31,16 @@ TypeScript/JavaScript, edited in a first-class code editor.
   entity, not a live script.
 - Programmable objects: a TypeScript/JavaScript script defines an object class
   with `onCreate(args)` / `onUpdate(args)`, plus timer-driven self-refresh.
+- **Component UI**: scripted objects may also implement `onUiInit` /
+  `onUiChanged` hooks that produce an additional, component-owned UI panel
+  (controls, filters, mini-forms) rendered beside the standard one (§5.1).
 - Rich script API: `canvas` (draw + graph), `http` (fetch), `fs` (gated file
   IO), `db` (connection registry query API).
+- **UI is icon-driven**: one bundled SVG icon sheet; every button references an
+  icon by name (§4.1).
+- **Command registry**: every button/menu action is a thin dispatch over a
+  UI-agnostic command registry — enabling a command panel, MCP tools and
+  agentic/headless invocation of the same actions (§8.1).
 
 ## 2. Workspace layout (new)
 
@@ -92,6 +100,16 @@ enum DbDriver { Postgres, Mysql, Mariadb, Sqlite, Mssql, Oracle, H2 }
 - **Inspector**: properties, per-entity script error badges, connection
   manager (create/test connections, driver pick, keyring-backed secrets).
 
+### 4.1 Icon sheet
+
+- One bundled **SVG sprite sheet** (`ui/assets/icons.svg`, `<symbol id=…>`
+  per icon, ~24px grid, single source of truth); a tiny `Icon` component
+  references entries by name.
+- Every toolbar / inspector / palette button declares `icon: "<name>"` — no
+  text-only buttons; icons get tooltips + optional labels.
+- Command entries in the registry (§8.1) carry the icon name, so button,
+  command panel and MCP-derived listings all render the same icon.
+
 ## 5. Script host (Bun sidecar)
 
 - Distribution: the host is a small TS program compiled with
@@ -101,8 +119,8 @@ enum DbDriver { Postgres, Mysql, Mariadb, Sqlite, Mssql, Oracle, H2 }
   one Bun `Worker` per script class. `onCreate` at placement, `onUpdate` on
   data change, body/prototype semantics as in v1.
 - RPC: JSON lines over stdio, serde-typed both ends:
-  `RunScript`, `DrawListFrame`, `HostCall` (http/fs/db bridged, below),
-  `TimerFire`, `Error`, `Shutdown`.
+  `RunScript`, `DrawListFrame`, `UiFrame`, `HostCall` (http/fs/db bridged,
+  below), `TimerFire`, `UiEvent`, `Error`, `Shutdown`.
 - Timers: `setInterval`/`setTimeout` available inside workers → **script
   authors schedule their own refreshes** (polling a DB, hitting an HTTP feed…).
   No scheduler in the host; timeout/interrupt budget per worker tick
@@ -121,6 +139,36 @@ enum DbDriver { Postgres, Mysql, Mariadb, Sqlite, Mssql, Oracle, H2 }
 - Failure handling: exceptions → per-entity error badge in the UI; worker
   crash → process survives, entity marked failed; script never takes down the
   app.
+
+### 5.1 Component UI hooks (`onUiInit` / `onUiChanged`)
+
+A scripted object may render **two surfaces**: its standard draw surface (the
+`DrawList` anchored to the entity) and an **additional component-owned UI
+panel** (PowerBI-visual-style: filter controls, dropdowns, mini-forms…).
+
+- `onUiInit(args)` → fires once when the component's UI panel first mounts;
+  returns the initial `UiTree`.
+- `onUiChanged(args)` → fires whenever a control in that panel changes
+  (`args.changed = { key, value }`, full `args.ui` state also provided);
+  may return a fresh `UiTree` and/or trigger redraws via `canvas.*`.
+- **`UiTree` is a declarative, serde-serializable schema** (scripts run in the
+  sidecar and never touch the DOM):
+
+```ts
+{ kind: 'panel', children: [
+    { kind: 'select', key: 'region', label: 'Region', options: [...] },
+    { kind: 'slider', key: 'threshold', min: 0, max: 100, value: 40 },
+    { kind: 'button', key: 'refresh', label: 'Refresh', icon: 'refresh' },
+] }
+```
+
+- The webview renders `UiTree` in a per-component panel (inspector section /
+  floating panel per entity); control events travel UI → backend → RPC
+  `UiEvent` → worker → `onUiChanged`.
+- Panel placement modes: `inspector` (default), `overlay` (anchored to the
+  entity on canvas), `modal` — declared by the script.
+- The UI panel is part of the component's state and persisted with `.fcx`
+  (control values, not the tree — the tree is re-derived from the script).
 
 ## 6. Graphing API
 
@@ -160,18 +208,54 @@ through the OS keyring at query time. API returns columnar JSON
 `db.connections.*`, `db.query`, `http.fetch` (script-bridge internal), `fs.*`
 (jailed), `windows.list` (screenshot sources), `capture.*`, `export.*`.
 
+### 8.1 Command registry (UI-agnostic actions)
+
+Every action the app can perform is a **registered command**, not a button
+handler. The registry lives in the Rust backend (single source of truth):
+
+```rust
+struct Command {
+    id: String,            // "entity.delete", "export.png", "selection.selectAll"
+    title: String,         // human label
+    icon: String,          // icon-sheet name (§4.1)
+    args: JsonSchema,      // argument schema (serde-schemars)
+    category: String,      // grouping in the command panel
+}
+```
+
+- **Buttons are thin dispatch**: toolbar/menu/inspector buttons declare
+  `command: "<id>"` and dispatch `commands.run(id, args)` — no bespoke
+  handlers.
+- **Command panel** (⌘/Ctrl+Shift+P palette): lists `commands.list` with
+  fuzzy search, icons, keybinding hints.
+- **Keybindings** are bindings *to command ids* — one table, no parallel
+  hot-path logic.
+- **MCP**: the app exposes an MCP server (launched with `--mcp`, stdio
+  transport) whose tools are derived from the registry: `list_commands`,
+  `run_command(id, args)`, plus a small set of rich typed tools (document
+  get/patch, selection, screenshot) built on the same commands.
+- **Agentic/headless API**: `firecanvas run <id> [--arg value …]` against an
+  open document (or `--headless` load-execute-save) uses the same registry —
+  so agents driving via MCP and scripts driving via CLI get identical
+  semantics and validation (args validated against the command's schema).
+- Command handlers live in the backend; document-mutating commands delegate to
+  `firecanvas-core` operations, keeping core the headless testable layer.
+
 ## 9. Milestones (replaces v1 §6)
 
 1. **M5 — Tauri skeleton & parity**: Tauri app + `ui/` scaffold; reuse
    `firecanvas-core`; pan/zoom canvas, entity creation/editing, inspector
    basics, `.fcx` open/save; improved selection visuals; archive GPUI+QuickJS
-   into `legacy/`.
+   into `legacy/`; icon sheet + command registry wired from day one (all
+   buttons dispatch registry commands).
 2. **M6 — Bun script host**: sidecar compile + supervision, stdio RPC,
    `canvas.*` → DrawList pipeline, `onCreate`/`onUpdate`, timers/interrupts,
-   error badges.
-3. **M7 — Monaco script editor**: `firecanvas.d.ts` API declarations,
-   highlighting/line numbers, suggestions + arg hints, hover docs,
-   goto-def/usages, runtime error markers, TS diagnostics.
+   error badges; **component UI hooks** — `onUiInit`/`onUiChanged`, `UiTree`
+   schema + renderer (panel/overlay/modal), `UiEvent` round-trip.
+3. **M7 — Monaco script editor**: `firecanvas.d.ts` API declarations
+   (including `graph`, `db`, UI hooks), highlighting/line numbers, suggestions
+   + arg hints, hover docs, goto-def/usages, runtime error markers, TS
+   diagnostics.
 4. **M8 — capabilities**: `http.fetch` and `fs.*` bridged + permission prompts;
    connection manager UI.
 5. **M9 — DB connectors**: sqlite/postgres/mysql/mariadb first (sqlx), then
@@ -182,6 +266,10 @@ through the OS keyring at query time. API returns columnar JSON
    dialog; rectangular/circular/freeform capture; screenshot embeds.
 8. **M12 — exports**: port PNG/JPEG/GIF/PDF/HTML to the new renderer (HTML =
    static DrawList snapshots).
+9. **M13 — command panel + automation**: ⌘/Ctrl+Shift+P palette over the
+   registry; keybinding table bound to command ids; `--mcp` MCP server
+   (`list_commands` / `run_command` / typed document tools); headless
+   `firecanvas run <id>` agentic CLI.
 
 ## 10. Legacy notes (v1 appendix)
 
@@ -191,3 +279,7 @@ through the OS keyring at query time. API returns columnar JSON
 - The gpui 0.2.2 / vendored-xattr build quirk applies only to `legacy/`.
 - v1 decisions worth keeping: DrawList as the render currency, interrupt-based
   script timeouts, headless-testable core, per-entity error badges.
+- v2 additions (2025-11-26, user-confirmed): `onUiInit`/`onUiChanged`
+  component-UI hooks via declarative `UiTree` (§5.1); icon sheet for all
+  buttons (§4.1); UI-agnostic command registry serving buttons, command panel,
+  MCP and headless invocation (§8.1).
