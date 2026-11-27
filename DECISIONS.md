@@ -1,0 +1,63 @@
+# FireCanvas — decision log
+
+Every architectural or behavioral decision that shapes the project gets an
+entry here: date, context, decision, consequences. **No decision may live only
+in a conversation.** Superseded decisions are kept, not deleted (marked
+SUPERSEDED, pointing to their successor). Newest first.
+
+| ID | Date | Decision | Status |
+|----|------|----------|--------|
+| D-012 | 2025-11-26 | Component templates: `component.create(templateId)` scaffolds fully stubbed scripts (commented hooks, sample + marked-mandatory code); templates in `script-runtime/templates/*.ts` (blank, chart, table, kpi-card, data-panel), user-extensible gallery | Accepted |
+| D-011 | 2025-11-26 | UI panels authored in **JSX** via custom Bun jsx-runtime (`firecanvas/jsx-runtime`) compiling to the serializable `UiTree`; renderer provided by us (`ui/src/uirender`, also used by HTML export) | Accepted |
+| D-010 | 2025-11-26 | Hooks **return** drawables/trees instead of painting directly (`onCreate`/`onUpdate` → `Drawable[]`/`{draw, ui}`); host diffs returned frames for content-change detection (repaint skip, dirty flags, export snapshots); `canvas.*` kept as builders that return nodes | Accepted |
+| D-009 | 2025-11-26 | **UI-agnostic command registry** in the Rust backend (`Command{id,title,icon,args-schema,category}`); buttons/keybindings/palette/MCP/CLI all dispatch the same commands; MCP server via `--mcp`; headless `firecanvas run <id>` | Accepted |
+| D-008 | 2025-11-26 | Icon-driven UI: one bundled SVG sprite sheet, buttons reference icons by name, registry entries carry icon names | Accepted |
+| D-007 | 2025-11-26 | Component UI hooks `onUiInit`/`onUiChanged` produce a declarative `UiTree` rendered as a component-owned panel (inspector / overlay / modal); control values persist in `.fcx`, tree re-derived from script | Accepted |
+| D-006 | 2025-11-26 | DB access is an **imperative script API** (`db.query`); refresh scheduling is NOT bundled — script authors self-schedule via timers | Accepted |
+| D-005 | 2025-11-26 | Script runtime: **Bun sidecar only** (TS primary, JS accepted); compiled standalone via `bun build --compile`; one host process per document, one Worker per script class; JSON-lines RPC over stdio | Accepted |
+| D-004 | 2025-11-26 | UI stack: **Tauri** replaces GPUI (webview front-end with Monaco); `firecanvas-core` retained; GPUI app + QuickJS engine archived to `legacy/` | Accepted |
+| D-003 | 2025-11-26 | Process: full speed — architecture doc + core canvas shell first (v1 milestone plan in DESIGN.md §6, now §9) | Accepted |
+| D-002 | 2025-11-26 | Project lives at `~/Development/firecanvas`; this folder is the single home of project + conversation context | Accepted |
+| D-001 | 2025-11-26 | v1 scripting engine: rquickjs (QuickJS) instead of Apple JSC — SUPERSEDED by D-005 (Bun sidecar) | Superseded |
+
+## Decision record format
+
+For any *new* decision, append a detailed entry below (and a row above):
+
+```
+### D-0XX — <title> (<date>)
+- **Context:** why this came up
+- **Decision:** what we chose
+- **Alternatives rejected:** what else was considered and why not
+- **Consequences:** what this commits us to / what it forbids
+```
+
+### D-004 — Tauri pivot (2025-11-26)
+- **Context:** v2 feature list (Monaco-grade editor, TS scripting, DB
+  connectors, PowerBI direction). No editor widget exists in the GPUI
+  ecosystem; QuickJS cannot run TS natively.
+- **Decision:** rewrite UI on Tauri; reuse `firecanvas-core` in the Rust
+  backend; archive `src/` (GPUI) and `firecanvas-script` (QuickJS) to
+  `legacy/` without deleting (git history keeps everything).
+- **Alternatives rejected:** stay-GPUI (hand-rolled editor = months, lowest
+  payoff); GPUI + embedded wry hybrid (split-brain, two UI toolkits).
+- **Consequences:** amends the founding "rust, gpui" enounce (user-approved);
+  HTML export becomes static DrawList snapshots (scripts are host-only).
+
+### D-005 — Bun sidecar (2025-11-26)
+- **Context:** TS scripting, rich built-in APIs, JSX authoring.
+- **Decision:** one compiled Bun sidecar binary per app; per-document host
+  process; per-script-class Worker; JSON-lines stdio RPC; per-tick interrupt
+  budget (v1's timeout idea, kept).
+- **Alternatives rejected:** QuickJS-only (no TS/JSX, bridge everything);
+  both-engines-behind-one-API (more work; revisit only if headless script
+  execution in HTML export ever becomes a requirement).
+- **Consequences:** scripts are host-only (see D-004 consequence); capability
+  gating must be enforced in the Rust bridge, not the engine.
+
+### D-006..D-012 — v2 feature decisions (2025-11-26)
+Recorded in summary above; full rationale in the conversation of 2025-11-26
+and in DESIGN.md §5/§5.1/§8.1. Key shared consequence: **the script API
+surface (`canvas`, `graph`, `http`, `db`, `fs`, JSX/UiTree) must be specified
+once in `firecanvas.d.ts` (M7) and kept in sync with the sidecar runtime —
+d.ts drift is a bug.**

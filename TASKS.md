@@ -1,0 +1,89 @@
+# FireCanvas — task tracker
+
+Granular, always-current task list. DESIGN.md §9 defines the *what* of each
+milestone; this file tracks the *state of each task*. Rules:
+- Mark `[x]` only when the task is done **and verified** (build/test/run).
+- Add newly discovered tasks under the right milestone, never as chat-only
+  notes.
+- One milestone `in progress` at a time; record the active one in
+  PROJECT-STATE.md.
+
+Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
+
+## M5 — Tauri skeleton & parity
+
+- [ ] 5.1 Decide front-end framework (Svelte vs React), record in DECISIONS.md
+- [ ] 5.2 Scaffold Tauri app (`src-tauri/`) + `ui/` project; build + launch green
+- [ ] 5.3 Move `src/` and `crates/firecanvas-script` → `legacy/`; workspace builds without them; note gpui/xattr quirk stays scoped to legacy
+- [ ] 5.4 Wire `firecanvas-core` into backend; expose document open/save + entity CRUD as Tauri commands
+- [ ] 5.5 Command-registry skeleton in backend (`Command{id,title,icon,args,category}`, `commands.list`, `commands.run`, schema validation); first batch of commands registered
+- [ ] 5.6 Icon sheet: `ui/assets/icons.svg` sprite + `Icon` component + icons for the first command batch
+- [ ] 5.7 Canvas viewport: pan/zoom, grid, camera transform, entity painting from core draw data
+- [ ] 5.8 Hit-testing parity (mirror core hit-test); tools: rect/ellipse/line/ink/text; move/resize/rotate
+- [ ] 5.9 Improved selection visuals: contrast-aware accent outline (dashed/animated), handles, marquee multi-select
+- [ ] 5.10 Inspector basics (fill/stroke/font editing) + `.fcx` open/save end-to-end
+- [ ] 5.11 Keybinding table bound to command ids (no bespoke hot-path handlers)
+
+## M6 — Bun script host
+
+- [ ] 6.1 `script-runtime/` host program; `bun build --compile` sidecar; Tauri sidecar wiring (spawn per document, supervision, shutdown)
+- [ ] 6.2 JSON-lines stdio RPC, serde-typed both ends (`RunScript`, `DrawListFrame`, `UiFrame`, `HostCall`, `TimerFire`, `UiEvent`, `Error`, `Shutdown`)
+- [ ] 6.3 Worker-per-script-class lifecycle; `onCreate`/`onUpdate`; body/prototype semantics (v1 parity)
+- [ ] 6.4 Drawable-returning hooks: `canvas.*` builders return `Drawable`; host-side structural diff → repaint skip + dirty flags
+- [ ] 6.5 Timers (`setInterval`/`setTimeout` in workers) + per-tick interrupt budget; runaway-loop kill
+- [ ] 6.6 Component UI hooks: `onUiInit`/`onUiChanged`; `firecanvas/jsx-runtime` (bunfig `jsxImportSource`); UiTree schema (serde + TS types)
+- [ ] 6.7 `ui/src/uirender`: UiTree → themed DOM components; panel placement (inspector/overlay/modal); `UiEvent` round-trip
+- [ ] 6.8 Component templates: `script-runtime/templates/*.ts` (blank, chart, table, kpi-card, data-panel) with commented/sample/mandatory stubs; `component.create(templateId)` command + gallery UI
+- [ ] 6.9 Per-entity error badges; worker crash recovery (process survives)
+
+## M7 — Monaco script editor
+
+- [ ] 7.1 `firecanvas.d.ts`: full injected API surface (`canvas`, `graph`, `http`, `db`, `fs`, hooks, UiTree JSX types, payload types) — single source, kept in sync
+- [ ] 7.2 Monaco integration in inspector: TS/JS highlighting, line numbers, minimap
+- [ ] 7.3 Suggestions + argument hints from d.ts; hover signatures + doc comments
+- [ ] 7.4 Goto-def / find-usages (TS worker; API tokens resolve into d.ts)
+- [ ] 7.5 Live TS diagnostics + sidecar runtime errors as editor markers
+- [ ] 7.6 Instance-data field suggestions (types of `args.data`)
+
+## M8 — Capabilities & connection manager
+
+- [ ] 8.1 `http.fetch` bridged through Rust (logged, capability-gated); permission prompt UX
+- [ ] 8.2 `fs.*` jailed to configured workspace roots + prompts
+- [ ] 8.3 Connection manager UI: create/test/delete connections, driver pick, keyring-backed secrets (never in `.fcx`)
+
+## M9 — DB connectors (`crates/firecanvas-db`)
+
+- [ ] 9.1 Crate scaffold: unified call-site API, `{columns, rows}` JSON result type, keyring secret resolution
+- [ ] 9.2 SQLite (sqlx)
+- [ ] 9.3 Postgres (sqlx)
+- [ ] 9.4 MySQL + MariaDB (sqlx, mysql protocol)
+- [ ] 9.5 MSSQL (tiberius)
+- [ ] 9.6 H2 (PostgreSQL wire protocol in server mode; document limitations)
+- [ ] 9.7 Oracle (`oracle` crate + OCI client libs; heaviest — last)
+- [ ] 9.8 `db.query/exec` end-to-end in scripts (RPC bridge + capability grant per connection)
+- [ ] 9.9 Data-bound demo component (self-scheduled refresh via timers)
+
+## M10 — Graphing API
+
+- [ ] 10.1 `script-runtime/graph.ts`: `graph.line/bar/pie/scatter` desugar → canvas primitives/DrawList
+- [ ] 10.2 d.ts declarations for graph API
+- [ ] 10.3 Demo chart components
+
+## M11 — Window picker & captures
+
+- [ ] 11.1 Backend window enumeration (X11/Wayland portals); `windows.list` command
+- [ ] 11.2 Picker dialog (list/grid, titles) from the screenshot tool
+- [ ] 11.3 Rectangular / circular / freeform capture; screenshot embed entities
+
+## M12 — Exports
+
+- [ ] 12.1 PNG/JPEG/GIF raster export via new renderer
+- [ ] 12.2 PDF (vector)
+- [ ] 12.3 HTML self-contained viewer (static DrawList snapshots + uirender for panels)
+
+## M13 — Command panel + automation
+
+- [ ] 13.1 ⌘/Ctrl+Shift+P command palette (fuzzy search, icons, categories)
+- [ ] 13.2 Keybinding editor bound to command ids
+- [ ] 13.3 `--mcp` MCP server: `list_commands`, `run_command`, typed document tools
+- [ ] 13.4 Headless `firecanvas run <id> [--arg …]` CLI (incl. script dump for headless testing)

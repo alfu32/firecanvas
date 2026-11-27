@@ -1,40 +1,63 @@
 # FireCanvas — project notes for coding agents
 
-Read `REQUIREMENTS.md` (the user's original enounce + founding decisions) and
-`DESIGN.md` (architecture) before working.
+Read `REQUIREMENTS.md` (original enounce + founding decisions + v2 addendum),
+`DESIGN.md` (architecture, v2), `DECISIONS.md` (decision log), and
+`PROJECT-STATE.md` (live status) before working. **`PROJECT-STATE.md` is the
+source of truth for "where are we right now" — never start work without
+reading it, never end a session without updating it.**
 
 ## Workspace
 
-- `src/` — the GPUI application (root crate `firecanvas`)
-- `crates/firecanvas-core` — domain model, geometry, `.fcx` persistence (no GPUI dep)
-- `crates/firecanvas-script` — QuickJS embedding, `canvas` drawing API, `DrawList`
-- Engine: `gpui 0.2.2` from crates.io; scripting: `rquickjs` 0.9 (QuickJS)
-- Toolchain: Rust 1.99 / Cargo 1.99.1, Ubuntu (x11/wayland machine)
+```
+crates/firecanvas-core     domain model, geometry, hit-testing, .fcx serialization
+crates/firecanvas-db       DB connectors (created in M9)
+src-tauri/                 Tauri backend (created in M5.2)
+ui/                        Webview front-end: canvas renderer, inspector, Monaco, picker (M5.2+)
+script-runtime/            Bun script host: sidecar, jsx-runtime, graph, templates (M6+)
+legacy/                    v1 GPUI app + QuickJS engine (archived in M5.3; builds NOT maintained)
+```
 
-## State (updated 2025-11-26, after milestone 1+2 implementation session)
+Until M5.2 exists, the v1 layout applies: `src/` (GPUI app), `crates/`.
+Toolchain: Rust 1.99 / Cargo 1.99.1, Bun (sidecar), Ubuntu (x11/wayland).
 
-Done:
-- DESIGN.md, REQUIREMENTS.md
-- `firecanvas-core`: builds + round-trip test passes (`cargo test` green)
-- `firecanvas-script`: builds + 4 tests pass (canvas API, exceptions, prototype
-  traits, infinite-loop timeout via 250ms interrupt budget)
-- `firecanvas` app (src/): builds and launches; textfield.rs (single/multi-line
-  editor w/ IME), canvas.rs (pan/zoom drawing surface, grid, tools, scripted
-  draw-list painting), state.rs (Editor/Tool/Drag state machine + script engine
-  wiring), main.rs (AppView: toolbar, canvas, inspector, statusbar, keybindings)
-- Build quirk: gpui 0.2.2 pulls xattr 0.2.3 which fails against libc >=0.2.190
-  (ENOATTR gone on Linux). Fix in place: vendored patched xattr at vendor/xattr
-  + `[patch.crates-io]` in root Cargo.toml; libc pinned 0.2.190. Don't remove.
+## Maintenance discipline (mandatory — enables handover at any moment)
 
-Known gaps / next candidates (milestone guidance in DESIGN.md §6):
-- Text entities paint but wrapping (`wrap_width`) is ignored (single line only)
-- Image / Table / Screenshot kinds paint placeholder outlines only
-- Script engine boots per entity; onUpdate fires on move/ink/apply; no periodic
-  invalidation (animated scripts need a redraw loop)
-- Marquee/rubber-band multi-select not implemented; hit-test is topmost only
-- Inspector style editing: fill/stroke hex + stroke width only; font family =
-  text content default "sans"; colors validated leniently
+This project is periodically handed to a different agent (e.g. Claude) **with
+no memory of past conversations**. Everything that matters must be in the
+repo, never only in chat. Concretely:
 
-Conventions: milestones tracked in DESIGN.md §6; do not add features ahead of
-milestone without user confirmation. The user wants the conversation/project
-relationship to stay tied to this folder.
+1. **Session close-out checklist** — a session is not "done" until, in this
+   order:
+   - `TASKS.md`: mark completed tasks `[x]`, set the next one `[~]`, add any
+     newly discovered tasks (under the right milestone, never chat-only).
+   - `PROJECT-STATE.md`: refresh status snapshot, "in progress / half-done"
+     (say exactly what is half-done and how to resume), known issues, session
+     log entry (date + what happened + last commit).
+   - `DECISIONS.md`: any decision taken in conversation (architecture,
+     behavior, convention, rejection of an alternative) gets an entry — new
+     row + detailed record for the important ones.
+   - `DESIGN.md`: update if the architecture, APIs, or milestone definitions
+     changed. Design docs describe **current** reality, not history
+     (history lives in git log + DECISIONS.md).
+   - Commit docs with (or immediately after) the code they describe. A commit
+     that changes behavior without doc updates is an incomplete commit.
+2. **Mid-session handover safety:** never leave WIP undescribed. If you stop
+   mid-task, PROJECT-STATE.md's "in progress" section must let a stranger
+   resume: what's done, what's left, which files, what verification fails.
+3. **Verification:** record how to verify in TASKS/PROJECT-STATE and actually
+   run it (`cargo test` per crate; `cargo tauri dev`; `bun test` for
+   script-runtime once it exists). Claim nothing ran if it didn't.
+4. **Conventions:** milestones in DESIGN.md §9; do not add features ahead of
+   the agreed milestones without user confirmation; UI-agnostic commands go
+   through the registry (§8.1) — buttons are thin dispatch; icons from the
+   sprite sheet only; secrets never in `.fcx`.
+5. **The user wants the conversation/project relationship tied to this
+   folder.** Keep all notes here.
+
+## Build quirks / pinned deps
+
+- v1 (legacy, after M5.3): gpui 0.2.2 pulls xattr 0.2.3 which fails against
+  libc >= 0.2.190. Fix in place: vendored patched xattr at `vendor/xattr` +
+  `[patch.crates-io]` in root Cargo.toml; libc pinned 0.2.190. Don't remove —
+  legacy must stay buildable until explicitly retired.
+- Oracle connector (M9) requires OCI client libs at build/runtime.
