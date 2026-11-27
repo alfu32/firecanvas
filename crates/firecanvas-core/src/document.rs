@@ -12,7 +12,7 @@ pub struct Document {
     pub camera: Camera,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Camera {
     pub pan_x: f32,
     pub pan_y: f32,
@@ -21,7 +21,7 @@ pub struct Camera {
 
 impl Default for Camera {
     /// Identity camera: zoom 1.0 (the derived `Default` would yield zoom 0,
-    /// an invalid camera — see `sanitize`-style consumers; D-016-era fix).
+    /// an invalid camera; zoom 0 broke v2 consumers before this fix).
     fn default() -> Self {
         Self::new()
     }
