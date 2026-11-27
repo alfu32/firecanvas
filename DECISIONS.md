@@ -7,6 +7,7 @@ SUPERSEDED, pointing to their successor). Newest first.
 
 | ID | Date | Decision | Status |
 |----|------|----------|--------|
+| D-013 | 2025-11-26 | Front-end framework: **React + TypeScript + Vite** — most mature Monaco integrations, largest ecosystem/hiring pool, safest for agent handover; Svelte rejected (smaller Monaco story) | Accepted |
 | D-012 | 2025-11-26 | Component templates: `component.create(templateId)` scaffolds fully stubbed scripts (commented hooks, sample + marked-mandatory code); templates in `script-runtime/templates/*.ts` (blank, chart, table, kpi-card, data-panel), user-extensible gallery | Accepted |
 | D-011 | 2025-11-26 | UI panels authored in **JSX** via custom Bun jsx-runtime (`firecanvas/jsx-runtime`) compiling to the serializable `UiTree`; renderer provided by us (`ui/src/uirender`, also used by HTML export) | Accepted |
 | D-010 | 2025-11-26 | Hooks **return** drawables/trees instead of painting directly (`onCreate`/`onUpdate` → `Drawable[]`/`{draw, ui}`); host diffs returned frames for content-change detection (repaint skip, dirty flags, export snapshots); `canvas.*` kept as builders that return nodes | Accepted |

@@ -1,0 +1,11 @@
+# LEGACY — FireCanvas v1 (GPUI app + QuickJS engine). Detached workspace:
+# builds independently from the v2 Tauri workspace at repo root.
+# Requires the vendored xattr patch (see ../vendor/xattr). Not maintained;
+# kept buildable until explicitly retired.
+
+[workspace]
+resolver = "2"
+members = ["app", "firecanvas-script"]
+
+[patch.crates-io]
+xattr = { path = "../vendor/xattr" }
