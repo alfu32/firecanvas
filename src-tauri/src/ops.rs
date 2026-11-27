@@ -1,0 +1,324 @@
+//! Document/entity operations — the single mutation layer over
+//! `firecanvas-core`. Both the typed Tauri commands and the command-registry
+//! handlers call these, so semantics never fork.
+
+use std::path::Path;
+
+use serde_json::json;
+
+use firecanvas_core::{
+    load_document, save_document as save_document_file, Camera, Document, Entity, EntityKind,
+    EntityId, Point, Size, TextData,
+};
+
+use crate::state::{AppState, EntityPatch, ViewportSize};
+
+/// Zoom clamp (M5 sanity bound; UI may offer looser limits later).
+const ZOOM_MIN: f32 = 0.05;
+const ZOOM_MAX: f32 = 64.0;
+
+/// Sanitize a camera coming from a fresh/loaded document:
+/// `Document::new()` (core) leaves `Camera::default()` (zoom 0.0), and a
+/// corrupt `.fcx` could carry zoom ≤ 0 — both would poison zoom math.
+fn sanitize_camera(doc: &mut Document) {
+    if doc.camera.zoom <= 0.0 || !doc.camera.zoom.is_finite() {
+        doc.camera.zoom = 1.0;
+    }
+}
+
+// ---------------------------------------------------------------- documents
+
+/// Replace the open document with a fresh, empty one.
+pub fn new_document(state: &AppState) {
+    let mut doc = Document::new();
+    sanitize_camera(&mut doc);
+    *state.doc.lock().expect("document mutex poisoned") = doc;
+    *state.file_path.lock().expect("path mutex poisoned") = None;
+    state.selection.lock().expect("selection mutex poisoned").clear();
+}
+
+/// Load a `.fcx` file into the open document (core persistence).
+pub fn open_document(state: &AppState, path: &Path) -> Result<(), String> {
+    let mut loaded = load_document(path)
+        .map_err(|e| format!("failed to open {}: {e}", path.display()))?;
+    sanitize_camera(&mut loaded);
+    *state.doc.lock().expect("document mutex poisoned") = loaded;
+    *state.file_path.lock().expect("path mutex poisoned") = Some(path.to_path_buf());
+    state.selection.lock().expect("selection mutex poisoned").clear();
+    Ok(())
+}
+
+/// Save the open document. With `path: None`, saves back to the file it was
+/// opened from (error if there is none — the caller should ask for a path).
+pub fn save_document(state: &AppState, path: Option<&Path>) -> Result<String, String> {
+    let target = match path {
+        Some(p) => p.to_path_buf(),
+        None => state
+            .file_path
+            .lock()
+            .expect("path mutex poisoned")
+            .clone()
+            .ok_or_else(|| "no path given and document was never saved".to_string())?,
+    };
+    let doc = state.doc.lock().expect("document mutex poisoned");
+    save_document_file(&doc, &target)
+        .map_err(|e| format!("failed to save {}: {e}", target.display()))?;
+    drop(doc);
+    *state.file_path.lock().expect("path mutex poisoned") = Some(target.clone());
+    Ok(target.display().to_string())
+}
+
+// ----------------------------------------------------------------- entities
+
+/// Parse the wire name of an entity kind (subset creatable in M5).
+pub fn parse_entity_kind(kind: &str) -> Result<EntityKind, String> {
+    match kind {
+        "rect" => Ok(EntityKind::Rect),
+        "ellipse" => Ok(EntityKind::Ellipse),
+        "line" => Ok(EntityKind::Line),
+        "ink" => Ok(EntityKind::Ink),
+        "text" => Ok(EntityKind::Text),
+        other => Err(format!("unsupported entity kind: {other}")),
+    }
+}
+
+/// Create an entity of `kind` at world position (`x`, `y`) sized `w` × `h`.
+/// For `line`/`ink`, `points` (world coords) define the geometry; for `text`,
+/// `text` is the initial content.
+pub fn create_entity(
+    state: &AppState,
+    kind: &str,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    text: Option<String>,
+    points: Option<Vec<[f32; 2]>>,
+) -> Result<EntityId, String> {
+    let kind = parse_entity_kind(kind)?;
+    let mut doc = state.doc.lock().expect("document mutex poisoned");
+
+    let mut entity = Entity::new(0, kind, Point::new(x, y), Size::new(w.max(1.0), h.max(1.0)));
+    match kind {
+        EntityKind::Line | EntityKind::Ink => {
+            let pts = points
+                .ok_or_else(|| format!("{kind:?} entities require points"))?;
+            if pts.is_empty() {
+                return Err("line/ink entities require at least one point".into());
+            }
+            // Bounding box drives `anchor`/`size`; data holds raw points.
+            let mut min = pts[0];
+            let mut max = pts[0];
+            for p in &pts {
+                min[0] = min[0].min(p[0]);
+                min[1] = min[1].min(p[1]);
+                max[0] = max[0].max(p[0]);
+                max[1] = max[1].max(p[1]);
+            }
+            entity.anchor = Point::new(min[0], min[1]);
+            entity.size = Size::new((max[0] - min[0]).max(1.0), (max[1] - min[1]).max(1.0));
+            entity.data = json!(pts);
+        }
+        EntityKind::Text => {
+            entity.text = Some(TextData {
+                content: text.unwrap_or_else(|| "Text".into()),
+                wrap_width: 0.0,
+            });
+            if w <= 1.0 || h <= 1.0 {
+                entity.size = Size::new(160.0, 40.0);
+            }
+        }
+        _ => {}
+    }
+
+    let id = doc.add(entity);
+    Ok(id)
+}
+
+/// Apply a (partial) patch to one entity.
+pub fn update_entity(state: &AppState, id: EntityId, patch: &EntityPatch) -> Result<(), String> {
+    let mut doc = state.doc.lock().expect("document mutex poisoned");
+    let entity = doc
+        .get_mut(id)
+        .ok_or_else(|| format!("no entity with id {id}"))?;
+
+    if let Some(x) = patch.x {
+        entity.anchor.x = x;
+    }
+    if let Some(y) = patch.y {
+        entity.anchor.y = y;
+    }
+    if let Some(w) = patch.w {
+        entity.size.width = w;
+    }
+    if let Some(h) = patch.h {
+        entity.size.height = h;
+    }
+    if let Some(rot) = patch.rotation_deg {
+        entity.rotation_deg = rot;
+    }
+    if let Some(fill) = &patch.fill {
+        entity.style.fill = *fill;
+    }
+    if let Some(stroke) = &patch.stroke {
+        entity.style.stroke = *stroke;
+    }
+    if let Some(sw) = patch.stroke_width {
+        entity.style.stroke_width = sw;
+    }
+    if let Some(op) = patch.opacity {
+        entity.style.opacity = op.clamp(0.0, 1.0);
+    }
+    if let Some(fs) = patch.font_size {
+        entity.style.font_size = fs;
+    }
+    if let Some(text) = &patch.text {
+        match entity.text.as_mut() {
+            Some(t) => t.content = text.clone(),
+            None => entity.text = Some(TextData { content: text.clone(), wrap_width: 0.0 }),
+        }
+    }
+    Ok(())
+}
+
+/// Delete an entity; returns whether it existed.
+pub fn delete_entity(state: &AppState, id: EntityId) -> Result<bool, String> {
+    let mut doc = state.doc.lock().expect("document mutex poisoned");
+    let removed = doc.remove(id).is_some();
+    if removed {
+        let mut sel = state.selection.lock().expect("selection mutex poisoned");
+        sel.retain(|s| *s != id);
+    }
+    Ok(removed)
+}
+
+// ---------------------------------------------------------------- selection
+
+/// Replace the selection with `ids` (unknown ids are dropped).
+pub fn set_selection(state: &AppState, ids: Vec<EntityId>) {
+    let doc = state.doc.lock().expect("document mutex poisoned");
+    let known: Vec<EntityId> = ids.into_iter().filter(|id| doc.get(*id).is_some()).collect();
+    drop(doc);
+    *state.selection.lock().expect("selection mutex poisoned") = known;
+}
+
+// ------------------------------------------------------------------ camera
+
+/// Store the camera + viewport size as reported by the front-end.
+pub fn set_camera(state: &AppState, camera: Camera, viewport: Option<ViewportSize>) {
+    state.doc.lock().expect("document mutex poisoned").camera = camera;
+    if let Some(vp) = viewport {
+        *state.viewport.lock().expect("viewport mutex poisoned") = vp;
+    }
+}
+
+/// Multiply zoom by `factor`, keeping the world point under the viewport
+/// center stationary. Camera semantics (core): `screen = (world + pan) * zoom`.
+pub fn zoom_by(state: &AppState, factor: f32) -> f32 {
+    let mut doc = state.doc.lock().expect("document mutex poisoned");
+    let vp = *state.viewport.lock().expect("viewport mutex poisoned");
+    let cx = vp.width / 2.0;
+    let cy = vp.height / 2.0;
+    let zoom2 = (doc.camera.zoom * factor).clamp(ZOOM_MIN, ZOOM_MAX);
+
+    // world under center: w = c / zoom - pan  ⇒  pan' = c / zoom2 - w
+    let wx = cx / doc.camera.zoom - doc.camera.pan_x;
+    let wy = cy / doc.camera.zoom - doc.camera.pan_y;
+    doc.camera.pan_x = cx / zoom2 - wx;
+    doc.camera.pan_y = cy / zoom2 - wy;
+    doc.camera.zoom = zoom2;
+    zoom2
+}
+
+/// Reset zoom to 100% and pan to origin.
+pub fn zoom_reset(state: &AppState) {
+    let mut doc = state.doc.lock().expect("document mutex poisoned");
+    doc.camera.zoom = 1.0;
+    doc.camera.pan_x = 0.0;
+    doc.camera.pan_y = 0.0;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::AppState;
+
+    #[test]
+    fn create_update_delete_roundtrip() {
+        let state = AppState::new();
+        let id = create_entity(&state, "rect", 10.0, 20.0, 100.0, 50.0, None, None).unwrap();
+        {
+            let doc = state.doc.lock().unwrap();
+            assert_eq!(doc.entities.len(), 1);
+            assert_eq!(doc.entities[0].anchor, Point::new(10.0, 20.0));
+        }
+        update_entity(
+            &state,
+            id,
+            &EntityPatch {
+                x: Some(0.0),
+                fill: Some(Some([255, 0, 0, 255])),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        {
+            let doc = state.doc.lock().unwrap();
+            assert_eq!(doc.entities[0].anchor.x, 0.0);
+            assert_eq!(doc.entities[0].style.fill, Some([255, 0, 0, 255]));
+        }
+        assert!(delete_entity(&state, id).unwrap());
+        assert!(!delete_entity(&state, id).unwrap());
+    }
+
+    #[test]
+    fn create_line_and_text() {
+        let state = AppState::new();
+        let id = create_entity(
+            &state,
+            "line",
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            None,
+            Some(vec![[10.0, 10.0], [50.0, 40.0]]),
+        )
+        .unwrap();
+        {
+            let doc = state.doc.lock().unwrap();
+            let e = doc.get(id).unwrap();
+            assert_eq!(e.kind, EntityKind::Line);
+            assert_eq!(e.anchor, Point::new(10.0, 10.0));
+        }
+        create_entity(&state, "text", 0.0, 0.0, 0.0, 0.0, Some("hi".into()), None).unwrap();
+        let doc = state.doc.lock().unwrap();
+        assert_eq!(doc.entities.len(), 2);
+    }
+
+    #[test]
+    fn zoom_keeps_center_fixed() {
+        let state = AppState::new();
+        // world point visible at the center before zooming:
+        let before = state.camera();
+        let wx = 640.0 / before.zoom - before.pan_x;
+        let z = zoom_by(&state, 2.0);
+        assert!((z - 2.0).abs() < 1e-6);
+        let after = state.camera();
+        let wx2 = 640.0 / after.zoom - after.pan_x;
+        assert!((wx - wx2).abs() < 1e-3);
+    }
+
+    #[test]
+    fn save_open_roundtrip_via_ops() {
+        let state = AppState::new();
+        create_entity(&state, "ellipse", 1.0, 2.0, 30.0, 20.0, None, None).unwrap();
+        let path = std::env::temp_dir().join("firecanvas_ops_test.fcx");
+        save_document(&state, Some(&path)).unwrap();
+        new_document(&state);
+        assert!(state.doc.lock().unwrap().entities.is_empty());
+        open_document(&state, &path).unwrap();
+        assert_eq!(state.doc.lock().unwrap().entities.len(), 1);
+        std::fs::remove_file(&path).ok();
+    }
+}

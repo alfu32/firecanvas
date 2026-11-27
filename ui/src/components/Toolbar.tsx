@@ -1,0 +1,184 @@
+/**
+ * Toolbar — thin dispatch only (DESIGN.md §8.1): file/view buttons declare a
+ * command id and call `runCommand` (the registry). Tool buttons (select,
+ * rect, …) set the active tool — the actual entity creation is dispatched
+ * through the registry (`entity.create.*`) by the canvas on commit.
+ *
+ * Interaction contract (DESIGN.md §4, user feedback 2025-11-26):
+ * - every button shows icon + text label (labels mandatory for tools, D-008);
+ * - an explicit **select tool** is always present and is the default tool.
+ */
+
+import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
+
+import { Icon, type IconName } from "@/components/Icon";
+import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { runCommand } from "@/ipc";
+import type { Snapshot } from "@/types";
+
+/** Canvas tools; "select" is the default (DESIGN.md §4). */
+export type Tool = "select" | "rect" | "ellipse" | "line" | "ink" | "text";
+
+export const DEFAULT_TOOL: Tool = "select";
+
+const TOOL_ICONS: Record<Tool, IconName> = {
+  select: "cursor",
+  rect: "rect",
+  ellipse: "ellipse",
+  line: "line",
+  ink: "ink",
+  text: "text",
+};
+
+const TOOL_TITLES: Record<Tool, string> = {
+  select: "Select",
+  rect: "Rectangle",
+  ellipse: "Ellipse",
+  line: "Line",
+  ink: "Ink",
+  text: "Text",
+};
+
+const TOOLS: Tool[] = ["select", "rect", "ellipse", "line", "ink", "text"];
+
+interface ToolbarProps {
+  snapshot: Snapshot | null;
+  tool: Tool;
+  onToolChange: (tool: Tool) => void;
+  onCommandRun: () => void;
+}
+
+export function Toolbar({ snapshot, tool, onToolChange, onCommandRun }: ToolbarProps) {
+  const dispatch = async (id: string, args?: unknown) => {
+    try {
+      await runCommand(id, args);
+      onCommandRun();
+    } catch (err) {
+      console.error(`command ${id} failed:`, err);
+    }
+  };
+
+  return (
+    <div className="flex h-12 items-center gap-1 overflow-x-auto border-b bg-background px-2">
+      {/* ---- document: registry dispatch ---- */}
+      <ToolbarGroup>
+        <CommandButton
+          icon="new"
+          label="New"
+          title="New document (document.new)"
+          onClick={() => void dispatch("document.new")}
+        />
+        <CommandButton
+          icon="open"
+          label="Open"
+          title="Open document (document.open)"
+          onClick={async () => {
+            const path = await openFileDialog({
+              multiple: false,
+              filters: [{ name: "FireCanvas document", extensions: ["fcx"] }],
+            });
+            if (path) void dispatch("document.open", { path });
+          }}
+        />
+        <CommandButton
+          icon="save"
+          label="Save"
+          title="Save document (document.save)"
+          onClick={async () => {
+            // Save to the current file without a dialog; a fresh document
+            // asks for one first (UI concern; same registry command either way).
+            if (snapshot?.path) {
+              void dispatch("document.save", {});
+              return;
+            }
+            const path = await saveFileDialog({
+              filters: [{ name: "FireCanvas document", extensions: ["fcx"] }],
+              defaultPath: "untitled.fcx",
+            });
+            if (path) void dispatch("document.save", { path });
+          }}
+        />
+      </ToolbarGroup>
+
+      {/* ---- tools: local tool state; creation dispatches entity.create.* ---- */}
+      <ToolbarGroup>
+        {TOOLS.map((t) => (
+          <CommandButton
+            key={t}
+            icon={TOOL_ICONS[t]}
+            label={TOOL_TITLES[t]}
+            title={
+              t === "select"
+                ? "Select tool — click entities to select, drag empty space to pan"
+                : `${TOOL_TITLES[t]} tool — press, drag, release (click = default size at press point)`
+            }
+            active={tool === t}
+            onClick={() => onToolChange(t)}
+          />
+        ))}
+      </ToolbarGroup>
+
+      {/* ---- view: registry dispatch ---- */}
+      <ToolbarGroup>
+        <CommandButton icon="zoom-in" label="Zoom in" title="Zoom in (zoom.in)" onClick={() => void dispatch("zoom.in")} />
+        <CommandButton icon="zoom-out" label="Zoom out" title="Zoom out (zoom.out)" onClick={() => void dispatch("zoom.out")} />
+        <CommandButton icon="refresh" label="Reset" title="Reset zoom (zoom.reset)" onClick={() => void dispatch("zoom.reset")} />
+      </ToolbarGroup>
+
+      <div className="ml-auto pl-2">
+        <CommandButton
+          icon="command"
+          label="Commands"
+          title="Command panel (⌘/Ctrl+Shift+P)"
+          onClick={() => window.dispatchEvent(new CustomEvent("firecanvas:command-panel"))}
+        />
+      </div>
+    </div>
+  );
+}
+
+function ToolbarGroup({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-1 border-r border-border pr-1.5 last:border-r-0 [&:not(:last-child)]:mr-1.5">
+      {children}
+    </div>
+  );
+}
+
+function CommandButton({
+  icon,
+  label,
+  title,
+  active,
+  onClick,
+}: {
+  icon: IconName;
+  label: string;
+  title: string;
+  active?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant={active ? "secondary" : "ghost"}
+          size="sm"
+          aria-label={title}
+          aria-pressed={active}
+          onClick={onClick}
+          className="gap-1.5 px-2"
+        >
+          <Icon name={icon} size={16} />
+          <span className="text-xs">{label}</span>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{title}</TooltipContent>
+    </Tooltip>
+  );
+}

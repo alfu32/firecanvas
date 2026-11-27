@@ -19,6 +19,14 @@ pub struct Camera {
     pub zoom: f32,
 }
 
+impl Default for Camera {
+    /// Identity camera: zoom 1.0 (the derived `Default` would yield zoom 0,
+    /// an invalid camera — see `sanitize`-style consumers; D-016-era fix).
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Camera {
     pub fn new() -> Self {
         Self {
