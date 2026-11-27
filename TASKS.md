@@ -54,14 +54,14 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 
 ## M9 — DB connectors (`crates/firecanvas-db`)
 
-- [ ] 9.1 Crate scaffold: unified call-site API, `{columns, rows}` JSON result type, keyring secret resolution
-- [ ] 9.2 SQLite (sqlx)
-- [ ] 9.3 Postgres (sqlx)
-- [ ] 9.4 MySQL + MariaDB (sqlx, mysql protocol)
-- [ ] 9.5 MSSQL (tiberius)
-- [ ] 9.6 H2 (PostgreSQL wire protocol in server mode; document limitations)
-- [ ] 9.7 Oracle (`oracle` crate + OCI client libs; heaviest — last)
-- [ ] 9.8 `db.query/exec` end-to-end in scripts (RPC bridge + capability grant per connection)
+- [x] 9.1 Crate scaffold: unified call-site API, `{columns, rows}` JSON result type, keyring secret resolution
+- [x] 9.2 SQLite (sqlx)
+- [x] 9.3 Postgres (sqlx)
+- [x] 9.4 MySQL + MariaDB (sqlx, mysql protocol)
+- [x] 9.5 MSSQL (tiberius)
+- [x] 9.6 H2 (PostgreSQL wire protocol in server mode; document limitations)
+- [x] 9.7 Oracle (stub: clear NotImplemented + 5-step OCI plan; heavy `oracle` crate deferred — needs system OCI libs)
+- [~] 9.8 `db.query/exec` end-to-end in scripts (RPC bridge + capability grant per connection)
 - [ ] 9.9 Data-bound demo component (self-scheduled refresh via timers)
 
 ## M10 — Graphing API

@@ -43,3 +43,12 @@ define command-registry skeleton + first icon sheet.
 - **2025-11-26 (session 1):** v1 milestones 1–4 implemented (see git log
   `fb85ac0..4f11a4a`). Later same day: v2 analysis, decision D-004..D-012,
   DESIGN.md rewritten to v2, REQUIREMENTS.md addendum, TASKS.md created.
+- **2025-11-26 (session 2, orchestration):** M5.3 executed (v1 → `legacy/`,
+  detached self-contained workspace, verified `cargo check` green); v2 virtual
+  workspace; D-013 (React), D-015 (shadcn/ui + Tailwind v4 + TanStack Table),
+  D-014 refined (ComponentRegistry). Git identity rewritten for ALL history →
+  `alfu32 <ioan.alferaru@gmail.com>` (repo-local config; identity-only, no
+  crypto signing per user choice). Three parallel lanes spawned:
+  `scaffold` (src-tauri/ + ui/, tasks 5.2/5.4/5.5/5.6 + uirender/Monaco),
+  `sidecar` (script-runtime/, M6 script side + 10.1), `db`
+  (crates/firecanvas-db/, 9.1–9.7). Integration pending.

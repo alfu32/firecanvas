@@ -1,6 +1,7 @@
 //! FireCanvas core domain model: geometry, entities, document, `.fcx` persistence.
 //! No UI dependencies.
 
+pub mod connections;
 pub mod document;
 pub mod export;
 pub mod draw_list;
@@ -8,6 +9,7 @@ pub mod entity;
 pub mod geometry;
 pub mod persistence;
 
+pub use connections::{ConnectionDef, DbDriver};
 pub use document::{Camera, Document};
 pub use draw_list::{DrawCmd, DrawList};
 pub use entity::{Entity, EntityKind, Rgba, ScriptData, Style, TextData};
