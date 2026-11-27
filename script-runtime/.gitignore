@@ -1,0 +1,4 @@
+# runtime artifacts (hot-loaded script modules, compiled sidecar, test output)
+.work/
+dist/
+junit.xml

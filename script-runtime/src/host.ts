@@ -1,0 +1,621 @@
+//! Host entry — the Bun sidecar process (D-005).
+//!
+//! One host process per open document. Reads JSON lines from stdin (backend →
+//! host), dispatches to per-script-class Bun Workers, writes replies to stdout
+//! (host → backend). The exact contract is `PROTOCOL.md` / `protocol.ts`.
+//!
+//! Responsibilities:
+//!  - worker lifecycle: one Worker per script class (deduplicated by class
+//!    key); source changes replace the worker;
+//!  - hook dispatch + **per-tick interrupt budget**: a watchdog terminates a
+//!    worker whose dispatched hook does not complete within the budget —
+//!    `worker.terminate()` is host-side, so even a synchronous `while(true)`
+//!    in user code is killed (the v1 interrupt-handler idea, D-005);
+//!  - D-010 change detection: returned draw/UI frames are structurally diffed
+//!    (diff.ts); identical frames are never emitted;
+//!  - capability bridging: worker `host_call`s are forwarded to the backend
+//!    and results routed back;
+//!  - failure isolation: script errors and worker crashes become `error`
+//!    messages (per-entity badges); the host process survives.
+
+import { diffFrame } from "./diff.ts";
+import { pathToFileURL } from "node:url";
+import { dirname } from "node:path";
+import {
+  parseMessage,
+  serializeMessage,
+  normalizeHookResult,
+  type BackendMessage,
+  type DrawCmd,
+  type ErrorMessage,
+  type HostMessage,
+  type UiNode,
+  type UiPlacement,
+} from "./protocol.ts";
+import type { UiEventMsg, RunScriptMsg } from "./protocol.ts";
+
+const DEFAULT_BUDGET_MS = 1000;
+
+/** Per-instance (per-entity) state tracked by the host. */
+interface ScriptInstance {
+  scriptId: string;
+  classKey: string;
+  /** Latest hook payload, reused for refresh/timer dispatches. */
+  width: number;
+  height: number;
+  data: unknown;
+  init: unknown;
+  self: unknown;
+  /** Latest UI state reported by the backend (args.ui for onUiChanged). */
+  ui: unknown;
+  /** Last emitted frames (prev side of the diff); undefined = none yet. */
+  prevDraw?: DrawCmd[] | null;
+  prevUi?: UiNode | null;
+  drawRevision: number;
+  uiRevision: number;
+  placement: UiPlacement;
+  failed: boolean;
+  /** onUiInit fires once, after the first successful onCreate (panel mount). */
+  uiInitSent: boolean;
+}
+
+interface WorkerHandle {
+  worker: Worker;
+  classKey: string;
+  sourceHash: string | null;
+  placement: UiPlacement;
+  /** seq → watchdog timer + terminated flag (suppresses spurious exit errors) */
+  pending: Map<number, ReturnType<typeof setTimeout>>;
+  /** true once the worker's module finished loading (hook queue flushes then). */
+  ready: boolean;
+  /** Hook messages queued before the worker finished loading its module. */
+  queue: Record<string, unknown>[];
+  loadError: string | null;
+  terminating: boolean;
+}
+
+export interface HostOptions {
+  /** Outbound sink (defaults to stdout lines when run as a process). */
+  send?: (msg: HostMessage) => void;
+  /** Per-tick interrupt budget in ms (env: FC_BUDGET_MS). */
+  budgetMs?: number;
+  /** Worker bootstrap module (overridable for tests). */
+  workerUrl?: string | URL;
+  /** Directory for hot-loaded script modules (default: ../.work). */
+  workDir?: string;
+  /** Called after a `shutdown` message finished cleanup (process entry exits). */
+  onShutdown?: () => void;
+}
+
+let seqCounter = 0;
+let callCounter = 0;
+
+export class ScriptHost {
+  private send: (msg: HostMessage) => void;
+  private readonly budgetMs: number;
+  private readonly workerUrl: string | URL;
+  private readonly workDir: string;
+  private readonly workers = new Map<string, WorkerHandle>();
+  private readonly instances = new Map<string, ScriptInstance>();
+  private readonly callWaiters = new Map<string, (reply: { ok: boolean; result?: unknown; error?: string }) => void>();
+  private readonly lastSource = new Map<string, string>();
+  private readonly onShutdown?: () => void;
+  private stopped = false;
+
+  constructor(opts: HostOptions = {}) {
+    this.send = opts.send ?? defaultSend;
+    this.onShutdown = opts.onShutdown;
+    this.budgetMs = opts.budgetMs ?? numEnv("FC_BUDGET_MS") ?? DEFAULT_BUDGET_MS;
+    // Compiled sidecar (bun build --compile): `import.meta.url` points into
+    // Bun's virtual FS ($bunfs) and Workers cannot be spawned from there —
+    // resolve the worker bootstrap + hot-load dir relative to the executable
+    // instead. The build script ships src/ + node_modules/ next to the binary.
+    const isCompiled = import.meta.url.includes("/$bunfs/");
+    const exeDir = `${pathToFileURL(dirname(process.execPath)).href}/`;
+    this.workerUrl =
+      opts.workerUrl ?? (isCompiled ? new URL("src/worker.ts", exeDir) : new URL("./worker.ts", import.meta.url));
+    // Canonical path — a literal "/src/../.work" breaks Bun's dynamic import()
+    // in workers under concurrency (resolver bug, verified on Bun 1.4.5);
+    // new URL() normalizes the ".." away.
+    this.workDir =
+      opts.workDir ??
+      (isCompiled
+        ? decodeURIComponent(new URL(".work", exeDir).pathname).replace(/\/$/, "")
+        : new URL("../.work", import.meta.url).pathname.replace(/\/$/, ""));
+  }
+
+  // -- inbound (backend → host) --------------------------------------------
+
+  /** Handle one parsed backend message. Never throws to the caller. */
+  handleMessage(msg: BackendMessage): void {
+    try {
+      switch (msg.type) {
+        case "run_script":
+          this.onRunScript(msg);
+          break;
+        case "ui_event":
+          this.onUiEvent(msg);
+          break;
+        case "timer_fire":
+          this.onTimerFire(msg.scriptId, msg.timerId);
+          break;
+        case "host_call_result": {
+          const waiter = this.callWaiters.get(msg.id);
+          if (waiter) {
+            this.callWaiters.delete(msg.id);
+            waiter({ ok: msg.ok, result: msg.result, error: msg.error });
+          }
+          break;
+        }
+        case "stop_script":
+          this.onStopScript(msg.scriptId);
+          break;
+        case "shutdown":
+          void this.shutdown().then(() => this.onShutdown?.());
+          break;
+      }
+    } catch (e) {
+      this.error({ kind: "host", message: `host internal error: ${(e as Error).message}` });
+    }
+  }
+
+  /** Convenience: parse + handle one raw JSON line. */
+  handleLine(line: string): void {
+    let msg: BackendMessage;
+    try {
+      msg = parseMessage(line);
+    } catch (e) {
+      this.error({ kind: "protocol", message: (e as Error).message });
+      return;
+    }
+    this.handleMessage(msg);
+  }
+
+  // -- run_script ------------------------------------------------------------
+
+  private onRunScript(msg: RunScriptMsg): void {
+    if (msg.source !== undefined) {
+      // Remember the class source so a crashed worker can be respawned by a
+      // source-less re-dispatch (crash recovery, TASKS 6.9).
+      this.lastSource.set(msg.classKey, msg.source);
+    }
+    const sourceHash = msg.source !== undefined ? String(Bun.hash(msg.source)) : null;
+    if (this.instances.get(msg.scriptId)?.classKey !== msg.classKey && this.instances.has(msg.scriptId)) {
+      // Re-addressed to a different class: treat as instance replacement.
+      this.dropInstance(this.instances.get(msg.scriptId)!, "replaced");
+    }
+
+    const handle = this.ensureWorker(msg.classKey, msg.source ?? undefined, sourceHash);
+    if (handle === null) return; // load error already reported
+
+    // Re-read: ensureWorker may have replaced the worker (source change or
+    // crash recovery), which drops this class's instances — those instances
+    // then remount with a fresh onCreate below.
+    let inst = this.instances.get(msg.scriptId);
+
+    if (!inst) {
+      inst = {
+        scriptId: msg.scriptId,
+        classKey: msg.classKey,
+        width: msg.width,
+        height: msg.height,
+        data: msg.data,
+        init: msg.init,
+        self: msg.self,
+        ui: null,
+        drawRevision: 0,
+        uiRevision: 0,
+        placement: handle.placement,
+        failed: false,
+        uiInitSent: false,
+      };
+      this.instances.set(msg.scriptId, inst);
+      // First placement → onCreate.
+      this.dispatch(handle, inst, "onCreate");
+    } else {
+      // Repeat run_script for a known instance = data/geometry refresh.
+      inst.width = msg.width;
+      inst.height = msg.height;
+      inst.data = msg.data;
+      inst.init = msg.init;
+      inst.self = msg.self;
+      if (inst.failed) inst.failed = false;
+      this.dispatch(handle, inst, "onUpdate");
+    }
+  }
+
+  // -- ui_event / timer_fire / stop ------------------------------------------
+
+  private onUiEvent(msg: UiEventMsg): void {
+    const inst = this.instances.get(msg.scriptId);
+    if (!inst) {
+      this.error({ scriptId: msg.scriptId, kind: "script", message: `ui_event for unknown script ${msg.scriptId}` });
+      return;
+    }
+    inst.ui = msg.ui ?? null;
+    const handle = this.workers.get(inst.classKey);
+    if (!handle) return;
+    this.dispatch(handle, inst, "onUiChanged", { changed: { key: msg.key, value: msg.value } });
+  }
+
+  private onTimerFire(scriptId: string, _timerId: string): void {
+    const inst = this.instances.get(scriptId);
+    const handle = inst && this.workers.get(inst.classKey);
+    if (!inst || !handle) return;
+    // Script-driven timers are native; host-driven ticks prefer onTimer
+    // (PROTOCOL.md §6), falling back to the regular update hook.
+    const hook = this.workerHasHook(handle, "onTimer") ? "onTimer" : "onUpdate";
+    this.dispatch(handle, inst, hook);
+  }
+
+  private workerHasHook(handle: WorkerHandle, _hook: string): boolean {
+    // The worker resolves onTimer → onUpdate fallback itself; presence is
+    // decided there (loaded class introspection). Host always delegates.
+    return true;
+  }
+
+  private onStopScript(scriptId: string): void {
+    const inst = this.instances.get(scriptId);
+    if (!inst) return;
+    const handle = this.workers.get(inst.classKey);
+    if (handle?.ready) {
+      this.workerSend(handle, { kind: "stop_instance", instanceId: scriptId });
+    }
+    this.instances.delete(scriptId);
+    // Terminate-on-empty (D-017b): a class with no placed instances holds no
+    // state worth keeping — the worker is terminated and re-booted from the
+    // source cache on re-placement.
+    this.terminateIfEmpty(inst.classKey);
+  }
+
+  // -- workers ----------------------------------------------------------------
+
+  private ensureWorker(classKey: string, source: string | undefined, sourceHash: string | null): WorkerHandle | null {
+    const existing = this.workers.get(classKey);
+    if (existing) {
+      if (existing.loadError) {
+        this.removeWorker(classKey);
+      } else if (sourceHash !== null && existing.sourceHash !== sourceHash) {
+        // Source changed: replace the worker wholesale (removeWorker drops the
+        // class's instances; they remount with onCreate after the respawn).
+        this.removeWorker(classKey);
+      } else {
+        return existing;
+      }
+    }
+    // Crash recovery: fall back to the class's last known source.
+    return this.spawnWorker(classKey, source ?? this.lastSource.get(classKey), sourceHash);
+  }
+
+  private spawnWorker(classKey: string, source: string | undefined, sourceHash: string | null): WorkerHandle | null {
+    if (this.stopped) return null;
+    if (source === undefined) {
+      this.error({
+        kind: "script",
+        message: `run_script for class ${classKey} has no source and no live worker`,
+      });
+      return null;
+    }
+    const worker = new Worker(this.workerUrl, { name: classKey });
+    const handle: WorkerHandle = {
+      worker,
+      classKey,
+      sourceHash,
+      placement: "inspector",
+      pending: new Map(),
+      ready: false,
+      queue: [],
+      loadError: null,
+      terminating: false,
+    };
+    this.workers.set(classKey, handle);
+
+    worker.addEventListener("message", (ev: MessageEvent) => {
+      this.onWorkerMessage(handle, ev.data as Record<string, unknown>);
+    });
+    worker.addEventListener("error", (ev: ErrorEvent) => {
+      if (handle.terminating) return;
+      this.error({
+        kind: "worker_crash",
+        message: `worker ${classKey} crashed: ${ev.message}`,
+      });
+      handle.loadError = ev.message;
+      this.removeWorker(classKey);
+    });
+    worker.addEventListener("exit", () => {
+      if (!this.stopped && !handle.terminating && this.workers.get(classKey) === handle) {
+        this.error({ kind: "worker_crash", message: `worker ${classKey} exited unexpectedly` });
+        this.removeWorker(classKey);
+      }
+    });
+
+    // Post init directly (NOT via workerSend): the hook queue only flushes on
+    // "loaded", which is produced by processing init — sending init through
+    // the queue would deadlock the worker.
+    handle.worker.postMessage({ kind: "init", classKey, source, workDir: this.workDir });
+    return handle;
+  }
+
+  private onWorkerMessage(handle: WorkerHandle, data: Record<string, unknown>): void {
+    switch (data.kind) {
+      case "ready":
+        // Worker boot only; hooks stay queued until the module is `loaded`.
+        break;
+      case "loaded": {
+        handle.ready = true;
+        handle.placement = ((data.placement as UiPlacement) ?? "inspector") as UiPlacement;
+        for (const [, inst] of this.instances) {
+          if (inst.classKey === handle.classKey) inst.placement = handle.placement;
+        }
+        const queue = handle.queue;
+        handle.queue = [];
+        for (const m of queue) handle.worker.postMessage(m);
+        break;
+      }
+      case "load_error":
+        handle.loadError = String(data.error ?? "unknown load error");
+        this.error({
+          kind: "script",
+          message: `failed to load script class ${handle.classKey}: ${handle.loadError}`,
+        });
+        this.removeWorker(handle.classKey);
+        break;
+      case "hook_result":
+        this.clearWatchdog(handle, Number(data.seq));
+        if (data.ok === true) {
+          this.applyHookResult(handle, {
+            instanceId: String((data as { instanceId?: string }).instanceId ?? ""),
+            hook: (data.hook as string) ?? "onUpdate",
+            draw: (data.draw ?? null) as DrawCmd[] | null,
+            ui: (data.ui ?? null) as UiNode | null,
+          });
+        } else {
+          this.error({
+            kind: "script",
+            message: String(data.error ?? "script hook failed"),
+          });
+        }
+        break;
+      case "refresh": {
+        const inst = this.instances.get(String(data.instanceId));
+        if (inst) {
+          const h = this.workers.get(inst.classKey);
+          if (h) this.dispatch(h, inst, "onUpdate");
+        }
+        break;
+      }
+      case "host_call": {
+        const id = String(data.id);
+        this.callWaiters.set(id, (reply) => {
+          handle.worker.postMessage({
+            kind: "host_call_result",
+            id,
+            ok: reply.ok,
+            result: reply.result,
+            error: reply.error,
+          });
+        });
+        this.send({
+          type: "host_call",
+          id,
+          // Instance attribution is best-effort (the worker tags host calls
+          // made during one of its hook dispatches; classKey otherwise).
+          scriptId: (data.instanceId as string | null) ?? handle.classKey,
+          capability: data.capability as "http" | "db" | "fs",
+          method: String(data.method),
+          params: (data.params ?? {}) as Record<string, unknown>,
+        });
+        break;
+      }
+    }
+  }
+
+  // -- D-010 diff + emission ---------------------------------------------------
+
+  private applyHookResult(
+    handle: WorkerHandle,
+    result: { instanceId: string; hook: string; draw: DrawCmd[] | null; ui: UiNode | null },
+  ): void {
+    const inst = this.instances.get(result.instanceId);
+    if (!inst) return; // instance was stopped while the hook ran
+    const out: HostMessage[] = [];
+    if (result.draw !== null) {
+      const verdict = diffFrame<DrawCmd[]>(inst.prevDraw ?? undefined, result.draw);
+      inst.prevDraw = verdict.next;
+      if (verdict.emit) {
+        inst.drawRevision += 1;
+        out.push({
+          type: "draw_list_frame",
+          scriptId: inst.scriptId,
+          revision: inst.drawRevision,
+          frame: verdict.next,
+          changed: verdict.changed,
+        });
+      }
+    }
+    if (result.ui !== null) {
+      const verdict = diffFrame(inst.prevUi, result.ui);
+      inst.prevUi = verdict.next;
+      if (verdict.emit) {
+        inst.uiRevision += 1;
+        out.push({
+          type: "ui_frame",
+          scriptId: inst.scriptId,
+          revision: inst.uiRevision,
+          ui: verdict.next,
+          placement: inst.placement,
+          changed: verdict.changed,
+        });
+      }
+    }
+    for (const m of out) this.send(m);
+
+    // Component-UI mount (DESIGN.md §5.1): onUiInit fires exactly once, after
+    // the first successful onCreate — the panel mounts with the entity. The
+    // backend mounts the panel when the first ui_frame for the script arrives.
+    if (result.hook === "onCreate" && !inst.uiInitSent) {
+      inst.uiInitSent = true;
+      this.dispatch(handle, inst, "onUiInit");
+    }
+  }
+
+  // -- dispatch + watchdog -------------------------------------------------------
+
+  private dispatch(
+    handle: WorkerHandle,
+    inst: ScriptInstance,
+    hook: "onCreate" | "onUpdate" | "onUiInit" | "onUiChanged" | "onTimer",
+    extra: Record<string, unknown> = {},
+  ): void {
+    if (this.stopped) return;
+    const seq = ++seqCounter;
+    const message = {
+      kind: "hook",
+      seq,
+      instanceId: inst.scriptId,
+      hook,
+      width: inst.width,
+      height: inst.height,
+      data: inst.data,
+      init: inst.init,
+      self: inst.self,
+      ...extra,
+    };
+    const timer = setTimeout(() => {
+      // Runaway-loop kill: terminate() works even mid-synchronous-loop.
+      handle.pending.clear();
+      this.error({
+        scriptId: inst.scriptId,
+        kind: "timeout",
+        message: `script ${inst.scriptId} exceeded the ${this.budgetMs}ms per-tick budget in ${hook}; worker terminated`,
+      });
+      this.removeWorker(handle.classKey);
+      const failed = this.instances.get(inst.scriptId);
+      if (failed) failed.failed = true;
+    }, this.budgetMs);
+    handle.pending.set(seq, timer);
+    this.workerSend(handle, message);
+  }
+
+  private clearWatchdog(handle: WorkerHandle, seq: number): void {
+    const t = handle.pending.get(seq);
+    if (t) {
+      clearTimeout(t);
+      handle.pending.delete(seq);
+    }
+  }
+
+  private workerSend(handle: WorkerHandle, msg: Record<string, unknown>): void {
+    if (handle.ready) handle.worker.postMessage(msg);
+    else handle.queue.push(msg);
+  }
+
+  private removeWorker(classKey: string): void {
+    const handle = this.workers.get(classKey);
+    if (!handle) return;
+    this.workers.delete(classKey);
+    handle.terminating = true;
+    for (const t of handle.pending.values()) clearTimeout(t);
+    handle.pending.clear();
+    handle.worker.terminate();
+    // Instances lived in the terminated worker — they are gone. The backend
+    // re-places them (run_script), which now remounts with onCreate; until
+    // then they surface as failed via the accompanying error message.
+    for (const [id, inst] of this.instances) {
+      if (inst.classKey === classKey) this.instances.delete(id);
+    }
+  }
+
+  private dropInstance(inst: ScriptInstance, _reason: string): void {
+    const handle = this.workers.get(inst.classKey);
+    if (handle?.ready) this.workerSend(handle, { kind: "stop_instance", instanceId: inst.scriptId });
+    this.instances.delete(inst.scriptId);
+    // Terminate-on-empty (D-017b) — same policy as stop_script. When this is
+    // a re-address to a different class the old worker is simply discarded;
+    // the new class's worker is ensured right after.
+    this.terminateIfEmpty(inst.classKey);
+  }
+
+  /** D-017b: terminate a class worker once its last instance is gone. */
+  private terminateIfEmpty(classKey: string): void {
+    for (const inst of this.instances.values()) {
+      if (inst.classKey === classKey) return; // siblings remain
+    }
+    this.removeWorker(classKey);
+  }
+
+  // -- errors / shutdown -----------------------------------------------------------
+
+  private error(e: Omit<ErrorMessage, "type">): void {
+    const msg: ErrorMessage = { type: "error", ...e };
+    this.send(msg);
+  }
+
+  /** Terminate all workers and flush; used by the `shutdown` message and tests. */
+  async shutdown(): Promise<void> {
+    this.stopped = true;
+    for (const [key] of this.workers) {
+      this.removeWorker(key);
+    }
+    for (const w of this.callWaiters.values()) w({ ok: false, error: "host shutdown" });
+    this.callWaiters.clear();
+    this.instances.clear();
+  }
+
+  /** Test/inspection helper. */
+  instanceCount(): number {
+    return this.instances.size;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Process entry (only when run as the sidecar binary, not when imported)
+// ---------------------------------------------------------------------------
+
+function defaultSend(msg: HostMessage): void {
+  process.stdout.write(`${serializeMessage(msg)}\n`);
+}
+
+function numEnv(name: string): number | undefined {
+  const v = process.env[name];
+  if (v === undefined || v === "") return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+const isMain = (() => {
+  try {
+    return import.meta.main === true;
+  } catch {
+    return false;
+  }
+})();
+
+if (isMain) {
+  const host = new ScriptHost({ onShutdown: () => process.exit(0) });
+  // Boot greeting: lets the backend verify the sidecar came up.
+  host["send"]({ type: "ready", version: 1 });
+
+  const decoder = new TextDecoder();
+  let buffer = "";
+  void (async () => {
+    for await (const chunk of Bun.stdin.stream()) {
+      buffer += decoder.decode(chunk as Uint8Array, { stream: true });
+      let nl: number;
+      while ((nl = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (line !== "") host.handleLine(line);
+      }
+    }
+  })();
+
+  process.on("SIGTERM", () => {
+    void host.shutdown().then(() => process.exit(0));
+  });
+  process.on("SIGINT", () => {
+    void host.shutdown().then(() => process.exit(0));
+  });
+}
+
+export { normalizeHookResult };

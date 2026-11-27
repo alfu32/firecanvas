@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "firecanvas",
+  },
+  "include": ["src", "tests", "globals.d.ts", "node_modules/firecanvas"],
+  "// note": "templates/ is excluded: template files are scaffold TEXT (read + shipped by component.create and transpiled as tsx by the worker) — D-012 fixes their extension at .ts, which a TS compiler parses as non-JSX. They are exercised at runtime by tests/e2e.test.ts instead.",
+}

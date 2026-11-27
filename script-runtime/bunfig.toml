@@ -1,0 +1,16 @@
+# FireCanvas script host — Bun configuration.
+#
+# NOTE on JSX: Bun reads `jsx` / `jsxImportSource` from tsconfig.json, NOT from
+# bunfig.toml (verified against Bun 1.4.5 — bunfig has no jsx section). The
+# authoritative JSX configuration therefore lives in ./tsconfig.json
+# (`jsx: "react-jsx"`, `jsxImportSource: "firecanvas"`, per DESIGN.md §5.1 /
+# D-011). This file carries the Bun-side settings that DO exist here.
+
+# Tests: run everything under tests/, load .test.ts / .test.tsx files.
+[test]
+root = "./tests"
+preload = []
+
+# Keep `bun test` output quiet but useful in CI logs.
+[test.reporter]
+junit = "junit.xml"

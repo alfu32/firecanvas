@@ -1,0 +1,17 @@
+{
+  "name": "firecanvas-script-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FireCanvas Bun script host sidecar: stdio JSON-lines RPC, per-class workers, canvas/graph builders, JSX runtime for component UI (DESIGN.md §5).",
+  "type": "module",
+  "bin": {
+    "firecanvas-script-host": "./src/host.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "build": "bun build --compile src/host.ts --outfile firecanvas-script-host"
+  },
+  "engines": {
+    "bun": ">=1.4.5"
+  }
+}
