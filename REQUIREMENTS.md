@@ -36,6 +36,13 @@ founding conversation are listed after it.
    single home of the project and its conversation context.
 3. **Process:** full speed — architecture doc + core canvas shell first
    (milestone plan in `DESIGN.md` §6).
+4. **(2025-11-26, v2 pivot — user-confirmed)** UI stack moves from GPUI to
+   **Tauri** (Rust backend + webview front-end with Monaco); scripting moves
+   from QuickJS to a **Bun sidecar** (TypeScript primary, JavaScript accepted);
+   DB access is an imperative script API with **no bundled refresh scheduling**
+   — script authors schedule their own refresh. `firecanvas-core` is retained;
+   the GPUI app and QuickJS engine are archived under `legacy/`. See
+   `DESIGN.md` v2 and §9 milestones 5–12.
 
 ## Milestone 1 scope (agreed)
 

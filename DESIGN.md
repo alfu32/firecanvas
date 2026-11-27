@@ -1,120 +1,193 @@
-# FireCanvas — design document
+# FireCanvas — design document (v2, Tauri era)
 
-Infinite sketching canvas in Rust + GPUI, cross-platform (Linux, macOS, Windows),
-with programmable objects driven by an embedded JavaScript engine (QuickJS via `rquickjs`).
+Infinite sketching canvas with **data-connected programmable objects** — a
+PowerBI-like direction: visuals bound to live data sources, scriptable in
+TypeScript/JavaScript, edited in a first-class code editor.
+
+**2025-11-26 amendment (founding decisions updated, user-confirmed):**
+- UI stack: **Tauri** (Rust backend + webview front-end) replaces GPUI.
+- Scripting: **Bun sidecar** replaces QuickJS/rquickjs. TypeScript is the
+  primary scripting language; JavaScript accepted.
+- DB access is an **imperative API for script authors**; refresh scheduling is
+  **not bundled with the DB layer** — whoever authors an object schedules its
+  own refresh (timers/loops in the script).
+- The GPUI app (`src/`, legacy) and `firecanvas-script` (QuickJS) are archived;
+  `firecanvas-core` is retained and reused in the Rust backend.
 
 ## 1. Product scope
 
-- Infinite canvas: pan (drag / space+drag / trackpad), zoom (scroll, pinch), arbitrary
-  translation of the camera across an unbounded 2D world.
-- Entities: rectangle, ellipse, line, freehand ink (path), text box, image, table,
+- Infinite canvas: pan/zoom across an unbounded 2D world.
+- Entities: rectangle, ellipse, line, freehand ink, text box, image, table,
   scripted object, screenshot embed.
-- Every entity is modifyable: move, resize, rotate; style = fill, stroke (color + width),
-  font family/size/weight for text; z-order.
-- Screenshots: rectangular, circular (clipped), freeform region; sources: full desktop,
-  single window (via OS compositor / portal APIs), user selection drag on a source surface.
-- Persistence: native format `*.fcx` (JSON, gzip-optional, versioned) — a faithful dump of
-  the document model including scripts.
-- Export: PNG / JPEG / GIF (rasterize offscreen), PDF (vector), HTML (self-contained viewer).
-- Programmable objects: a user script defines a class of objects; instances run
-  `onCreate(args)` once and `onUpdate(args)` whenever the underlying data changes.
+- Every entity modifyable: move / resize / rotate; fill, stroke, font, opacity;
+  z-order.
+- Screenshots: rectangular / circular / freeform, from desktop, **a user-picked
+  window (picker dialog)**, or drag-selection on a source surface.
+- Persistence: `*.fcx` (JSON, versioned) — document model + scripts.
+  Connection definitions (names/drivers/hosts) are stored in the document;
+  **secrets live in the OS keyring / local config, never in `.fcx`**.
+- Export: PNG / JPEG / GIF / PDF / HTML. With host-only scripting (Bun),
+  HTML export embeds the **last rendered DrawList snapshot** per scripted
+  entity, not a live script.
+- Programmable objects: a TypeScript/JavaScript script defines an object class
+  with `onCreate(args)` / `onUpdate(args)`, plus timer-driven self-refresh.
+- Rich script API: `canvas` (draw + graph), `http` (fetch), `fs` (gated file
+  IO), `db` (connection registry query API).
 
-## 2. Workspace layout
+## 2. Workspace layout (new)
 
 ```
-crates/firecanvas-core     domain model, geometry, hit-testing, .fcx serialization
-crates/firecanvas-script   QuickJS embedding, JS object model, canvas display-list API
-src/                       the GPUI application (workspace root crate `firecanvas`)
+crates/firecanvas-core     domain model, geometry, hit-testing, .fcx (kept, no deps on UI)
+crates/firecanvas-db       NEW: connection registry + drivers (sqlx, tiberius, oracle, H2-pgwire)
+src-tauri/                 Tauri backend: commands, script-host supervision, fs/http gating,
+                           window enumeration, rendering data prep, export
+ui/                        Webview front-end (TypeScript + Svelte or React)
+  ui/src/canvas            canvas viewport renderer (Canvas2D/PixiJS), tools, handles, marquee
+  ui/src/inspector         property editor, connection manager, Monaco script editor
+script-runtime/           Bun script host (ships as a compiled sidecar binary, see §5)
+legacy/                   archived GPUI app (src/) + QuickJS engine (firecanvas-script)
 ```
 
-The app depends on core + script. Core does not depend on GPUI; script does not
-depend on GPUI. This keeps the model testable headless and the renderer swappable.
+Dependency rule unchanged: core depends on nothing UI-related; the backend
+depends on core + db; the UI talks to the backend only through Tauri commands
+and events; the script host talks to the backend only over its stdio RPC.
 
-## 3. Data model (`firecanvas-core`)
+## 3. Data model (`firecanvas-core`, largely kept)
+
+As in v1 (EntityId, Entity, Document, camera transform), plus:
 
 ```rust
-EntityId = u64
-
-struct Entity {
-    id: EntityId,
-    kind: EntityKind,        // Rect | Ellipse | Line | Ink | Text | Image | Table | Scripted | Screenshot
-    anchor: Point,           // world coords of the object anchor (top-left)
-    size: Size,
-    rotation: Deg,
-    style: Style,            // fill, stroke, stroke_width, opacity, font_*
-    text: Option<TextData>,  // content + runs when kind == Text
-    script: Option<ScriptData>, // source, init args, instance data
-    data: serde_json::Value, // per-kind payload (ink points, table cells, image bytes ref)
-}
-
-struct Document {
-    version: u32,            // format version
-    next_id: EntityId,
-    entities: Vec<Entity>,   // paint order == vector order (z-order)
-    camera: Camera,          // saved viewport
-}
+struct ConnectionRef { name: String, driver: DbDriver }  // in Document.connections[]
+enum DbDriver { Postgres, Mysql, Mariadb, Sqlite, Mssql, Oracle, H2 }
 ```
 
-`.fcx` file = JSON `{ "magic": "firecanvas", "version": 1, "document": ... }`.
+- `ScriptData` gains `language: Ts | Js` (execution identical; TS is transpiled
+  by Bun natively — the flag is metadata for the editor).
+- `DrawList` stays the serde-friendly currency between script, backend and
+  renderer; the graphing API desugars into plain DrawList commands (§6).
 
-Camera: `{ pan: (f32,f32), zoom: f32 }`; transform screen↔world is
-`screen = (world + pan_offset) * zoom` inverted.
+## 4. Front-end (Tauri webview)
 
-## 4. Scripted objects (`firecanvas-script`)
+- **Canvas viewport**: HTML canvas (Canvas2D first; PixiJS/WebGL only if
+  profiling demands). Camera transform, grid, entity painting from
+  core-generated draw data, hit-testing mirrored from `firecanvas-core`.
+- **Selection UX**: selected entities get a high-contrast accent outline
+  (dashed, animated), corner + edge resize handles, rotate handle, and a
+  z-order badge — visually distinct from any entity fill/stroke (contrast-aware
+  color; never style-derived).
+- **Window select**: toolbar "screenshot" tool opens a **picker window** fed by
+  a backend command enumerating windows (X11 / Wayland portals, matching v1
+  plans); list/grid with titles, click to pick, then region selection.
+- **Monaco script editor** (for scripted entities):
+  - line numbers, TS/JS syntax highlighting, minimap, brackets — built-in;
+  - a hand-written `firecanvas.d.ts` declares the full injected API surface
+    (`canvas`, `graph`, `http`, `db`, `fs`, hooks, payload types) →
+    **intelligent tokens**: suggestions, argument hints, hover signatures +
+    doc comments;
+  - goto-definition / find-usages via Monaco's TypeScript worker for user
+    code; API tokens resolve into `firecanvas.d.ts`;
+  - live diagnostics (TS compile in the editor worker) + script runtime errors
+    from the sidecar surfaced as editor markers;
+  - object-field suggestions from TS types of instance data.
+- **Inspector**: properties, per-entity script error badges, connection
+  manager (create/test connections, driver pick, keyring-backed secrets).
 
-- Engine: `rquickjs` (QuickJS), one `Runtime` per document, sandboxed: no std modules
-  exposed beyond what we allow; time budget enforced via interrupt handler.
-- A script source defines one object class. Evaluation model:
+## 5. Script host (Bun sidecar)
 
+- Distribution: the host is a small TS program compiled with
+  `bun build --compile` into a **standalone binary** shipped as a Tauri
+  sidecar — no Bun runtime required on the user's machine.
+- Lifecycle: backend spawns **one host process per open document**; host boots
+  one Bun `Worker` per script class. `onCreate` at placement, `onUpdate` on
+  data change, body/prototype semantics as in v1.
+- RPC: JSON lines over stdio, serde-typed both ends:
+  `RunScript`, `DrawListFrame`, `HostCall` (http/fs/db bridged, below),
+  `TimerFire`, `Error`, `Shutdown`.
+- Timers: `setInterval`/`setTimeout` available inside workers → **script
+  authors schedule their own refreshes** (polling a DB, hitting an HTTP feed…).
+  No scheduler in the host; timeout/interrupt budget per worker tick
+  (as in v1's interrupt handler) kills runaway loops.
+- Host-bridged capabilities (implemented in Rust, callable from scripts):
+  - `http.fetch(url, init)` — Rust-side client so requests are logged and
+    capability-gated; workers do not get raw network.
+  - `db.query(connection, sql, params)` / `db.exec(...)` — proxied to
+    `firecanvas-db` (§7). Connection access is granted per-script at connect
+    time (capability prompt), Excel-macro trust model: user-authored scripts,
+    user-granted capabilities.
+  - `fs.*` — restricted to configured workspace roots; paths jailed.
+- `canvas.*` API: same shape as v1 (`line/rect/circle/path/text/clear`), plus
+  `graph` (§6). Every frame returns a `DrawList` shipped to the backend, which
+  hands it to the front-end for painting anchored to the instance.
+- Failure handling: exceptions → per-entity error badge in the UI; worker
+  crash → process survives, entity marked failed; script never takes down the
+  app.
+
+## 6. Graphing API
+
+Script-side module (runs in the worker, no backend involvement):
+
+```ts
+graph.line(series, { xKey, yKey, axes, legend })
+graph.bar(series, { xKey, yKeys, stacked, axes })
+graph.pie(values, { labelKey, valueKey })
+graph.scatter(points, { xKey, yKey, sizeKey? })
 ```
-script body            → executed once at class initialisation.
-                         May define consts/helpers and attach "traits" onto the
-                         object prototype: shared by every instance of the class.
-                         Must end by leaving (or returning) a class object with
-                         optional hooks.
-hook onCreate(args)    → called once, when an instance is placed on the canvas.
-hook onUpdate(args)    → called whenever instance data (position, size, style,
-                         user payload) changes.
-```
 
-- `args` always contains `canvas` — a drawing API whose coordinates are **relative to
-  the instance anchor**. Exposed methods (all return a fresh display-list frame):
+Each call desugars into `canvas.*` primitives (axes ticks, gridlines, labels,
+marks) → plain `DrawList`. Implementation lives in `script-runtime/graph.ts`,
+so any future engine renders charts identically.
 
-```
-canvas.line(x1,y1,x2,y2, {color,width})
-canvas.rect(x,y,w,h, {fill,stroke,strokeWidth,radius})
-canvas.circle(cx,cy,r, {fill,stroke,strokeWidth})
-canvas.path([[x,y],...], {color,width,close})
-canvas.text(x,y,str, {size,color,weight,family,align})
-canvas.clear()
-```
+## 7. Database connectors (`crates/firecanvas-db`)
 
-- The engine turns those calls into a `DrawList` (a serde-friendly vector of commands).
-  The GPUI renderer paints `DrawList` translated by the instance anchor and camera.
-- Instance state a script can keep in closure locals; `onUpdate` gets fresh data in `args.data`.
-- Failure handling: script exceptions surface in the inspector as a per-entity error badge;
-  a broken script never takes down the app (interrupt + timeout + exception capture).
+Driver mapping (Rust, one call-site API regardless of engine):
 
-## 5. Application (GPUI)
+| Driver | Crate | Note |
+|---|---|---|
+| Postgres | `sqlx` | |
+| MySQL / MariaDB | `sqlx` | mysql protocol covers both |
+| SQLite | `sqlx` | local file paths |
+| MSSQL | `tiberius` | sqlx dropped MSSQL; tiberius is maintained |
+| Oracle | `oracle` crate | requires OCI client libs at build/runtime; heaviest dependency — schedule last |
+| H2 | via **PostgreSQL wire protocol** (H2 server mode) | Java DB, no Rust driver; PG-compat mode only; document limitations |
 
-- Single window, three regions: toolbar (tool buttons), canvas viewport, right-side
-  inspector (selection properties + script editor for scripted objects).
-- Canvas rendering: one `canvas()` element paints entities in world order with the
-  camera transform; text entities painted via GPUI text layout pipeline.
-- Interaction state machine: idle → (tool-dependent) ephemeral draw/select drag → commit.
-- Undo/redo: command stack of inverse `Document` mutations (later milestone).
+Registry: connections stored by name in the document; credentials resolved
+through the OS keyring at query time. API returns columnar JSON
+(`{ columns, rows }`).
 
-## 6. Milestones
+## 8. Backend command surface (Tauri)
 
-1. **Shell** — GPUI window, pan/zoom infinite canvas, rect/ellipse/line/ink/text creation,
-   selection + move, inspector with editable fill/stroke/font, `.fcx` save/load.  ← current
-2. Scripted objects + `onCreate`/`onUpdate` + inspector script editor.
-3. Images, tables, screenshots (X11/Wayland portals behind a cross-platform abstraction).
-4. Export (PNG/JPEG/PDF/HTML/GIF), undo/redo, copy/paste, grid snapping.
+`document.open/save`, `entity.*` CRUD, `selection.set`, `script.run/stop`,
+`db.connections.*`, `db.query`, `http.fetch` (script-bridge internal), `fs.*`
+(jailed), `windows.list` (screenshot sources), `capture.*`, `export.*`.
 
-## 7. Dependency notes
+## 9. Milestones (replaces v1 §6)
 
-- `gpui 0.2.x` — Zed's GPU UI framework (crates.io).
-- `rquickjs` — QuickJS engine, sandboxable, no external runtime.
-- `serde / serde_json` — `.fcx` native format.
-- Screenshot and export backends arrive in milestones 3–4.
+1. **M5 — Tauri skeleton & parity**: Tauri app + `ui/` scaffold; reuse
+   `firecanvas-core`; pan/zoom canvas, entity creation/editing, inspector
+   basics, `.fcx` open/save; improved selection visuals; archive GPUI+QuickJS
+   into `legacy/`.
+2. **M6 — Bun script host**: sidecar compile + supervision, stdio RPC,
+   `canvas.*` → DrawList pipeline, `onCreate`/`onUpdate`, timers/interrupts,
+   error badges.
+3. **M7 — Monaco script editor**: `firecanvas.d.ts` API declarations,
+   highlighting/line numbers, suggestions + arg hints, hover docs,
+   goto-def/usages, runtime error markers, TS diagnostics.
+4. **M8 — capabilities**: `http.fetch` and `fs.*` bridged + permission prompts;
+   connection manager UI.
+5. **M9 — DB connectors**: sqlite/postgres/mysql/mariadb first (sqlx), then
+   mssql (tiberius), then H2 (PG-wire), then Oracle (OCI). `db.query` end-to-end
+   in scripts; data-bound demo object (self-scheduled refresh via timers).
+6. **M10 — graphing API**: `graph.*` desugar module + demo chart objects.
+7. **M11 — window picker & captures**: backend window enumeration + picker
+   dialog; rectangular/circular/freeform capture; screenshot embeds.
+8. **M12 — exports**: port PNG/JPEG/GIF/PDF/HTML to the new renderer (HTML =
+   static DrawList snapshots).
+
+## 10. Legacy notes (v1 appendix)
+
+- v1 (GPUI + rquickjs) is complete through milestone 4 (exports); its code
+  moves to `legacy/` and stops building in the workspace root. Git history
+  preserves everything; nothing is deleted.
+- The gpui 0.2.2 / vendored-xattr build quirk applies only to `legacy/`.
+- v1 decisions worth keeping: DrawList as the render currency, interrupt-based
+  script timeouts, headless-testable core, per-entity error badges.
