@@ -118,6 +118,18 @@ enum DbDriver { Postgres, Mysql, Mariadb, Sqlite, Mssql, Oracle, H2 }
 - Lifecycle: backend spawns **one host process per open document**; host boots
   one Bun `Worker` per script class. `onCreate` at placement, `onUpdate` on
   data change, body/prototype semantics as in v1.
+- **Hooks return drawables, they do not paint directly.** `onCreate`/`onUpdate`
+  return a drawable value (`Drawable | Drawable[]`, or `{ draw, ui }` when they
+  also update the panel); the host ships it as a `DrawListFrame`. Consequences:
+  - **content-change detection**: the host diffs the returned drawable against
+    the previous frame (structural, not by-reference) → identical output skips
+    repaint and marks the entity clean; changes drive dirty flags, `.fcx`
+    snapshotting, and export refreshes;
+  - the draw surface stays a pure function of instance data — testable
+    headless (`firecanvas run` can execute a script and dump its drawable);
+  - the imperative `canvas.*` builders remain available as a convenience
+    (`canvas.rect(...)` *returns* a `Drawable`; hooks return what they built
+    or `canvas.done()`), but nothing renders until a hook returns.
 - RPC: JSON lines over stdio, serde-typed both ends:
   `RunScript`, `DrawListFrame`, `UiFrame`, `HostCall` (http/fs/db bridged,
   below), `TimerFire`, `UiEvent`, `Error`, `Shutdown`.
@@ -134,8 +146,17 @@ enum DbDriver { Postgres, Mysql, Mariadb, Sqlite, Mssql, Oracle, H2 }
     user-granted capabilities.
   - `fs.*` — restricted to configured workspace roots; paths jailed.
 - `canvas.*` API: same shape as v1 (`line/rect/circle/path/text/clear`), plus
-  `graph` (§6). Every frame returns a `DrawList` shipped to the backend, which
-  hands it to the front-end for painting anchored to the instance.
+  `graph` (§6) — reframed as **builders that return `Drawable` nodes** (see
+  lifecycle above); the backend receives the returned frame and hands it to
+  the front-end for painting anchored to the instance.
+- **Component templates / stub filling**: `component.create(templateId)`
+  (also a registry command, §8.1) scaffolds a scripted entity with a **fully
+  stubbed script** — every supported hook present, commented (`// called
+  whenever …`), with sample code where it teaches and *marked mandatory code*
+  where the script will not work without it. Built-in templates: `blank`,
+  `chart`, `table`, `kpi-card`, `data-panel` (db-backed). Templates live in
+  `script-runtime/templates/*.ts`, are user-inspectable, and double as
+  runnable documentation; user-defined templates can be added to the gallery.
 - Failure handling: exceptions → per-entity error badge in the UI; worker
   crash → process survives, entity marked failed; script never takes down the
   app.
@@ -147,21 +168,30 @@ A scripted object may render **two surfaces**: its standard draw surface (the
 panel** (PowerBI-visual-style: filter controls, dropdowns, mini-forms…).
 
 - `onUiInit(args)` → fires once when the component's UI panel first mounts;
-  returns the initial `UiTree`.
+  returns the initial UI tree.
 - `onUiChanged(args)` → fires whenever a control in that panel changes
   (`args.changed = { key, value }`, full `args.ui` state also provided);
-  may return a fresh `UiTree` and/or trigger redraws via `canvas.*`.
-- **`UiTree` is a declarative, serde-serializable schema** (scripts run in the
-  sidecar and never touch the DOM):
+  returns a fresh UI tree and/or a drawable update.
+- **UI panels are authored in JSX.** Bun transpiles JSX natively, so the
+  script host ships a custom JSX runtime (`firecanvas/jsx-runtime`,
+  configured via `jsxImportSource` in `bunfig.toml`): JSX compiles to the
+  same declarative **`UiTree`** JSON — scripts never touch the DOM, and the
+  host diffs returned trees for change detection like drawables:
 
-```ts
-{ kind: 'panel', children: [
-    { kind: 'select', key: 'region', label: 'Region', options: [...] },
-    { kind: 'slider', key: 'threshold', min: 0, max: 100, value: 40 },
-    { kind: 'button', key: 'refresh', label: 'Refresh', icon: 'refresh' },
-] }
+```tsx
+onUiInit(args) {
+  return <panel>
+    <select key="region" label="Region" options={args.data.regions} />
+    <slider key="threshold" min={0} max={100} value={40} />
+    <button key="refresh" label="Refresh" icon="refresh" />
+  </panel>;
+}
 ```
 
+- **We provide the renderer**: `ui/src/uirender` maps `UiTree` nodes to
+  webview DOM components (one built-in stylesheet, themable) — this is the
+  "canvas renderer for those components"; it is also what HTML export uses to
+  paint static snapshots.
 - The webview renders `UiTree` in a per-component panel (inspector section /
   floating panel per entity); control events travel UI → backend → RPC
   `UiEvent` → worker → `onUiChanged`.
@@ -249,9 +279,11 @@ struct Command {
    into `legacy/`; icon sheet + command registry wired from day one (all
    buttons dispatch registry commands).
 2. **M6 — Bun script host**: sidecar compile + supervision, stdio RPC,
-   `canvas.*` → DrawList pipeline, `onCreate`/`onUpdate`, timers/interrupts,
-   error badges; **component UI hooks** — `onUiInit`/`onUiChanged`, `UiTree`
-   schema + renderer (panel/overlay/modal), `UiEvent` round-trip.
+   drawable-returning hooks (`onCreate`/`onUpdate` return drawables; host-side
+   diff/change detection), `canvas.*` builders, timers/interrupts, error
+   badges; **component UI hooks** — `onUiInit`/`onUiChanged`, JSX runtime
+   (`firecanvas/jsx-runtime`) + `UiTree` + webview renderer, `UiEvent`
+   round-trip; component templates with commented/mandatory stubs.
 3. **M7 — Monaco script editor**: `firecanvas.d.ts` API declarations
    (including `graph`, `db`, UI hooks), highlighting/line numbers, suggestions
    + arg hints, hover docs, goto-def/usages, runtime error markers, TS
@@ -280,6 +312,9 @@ struct Command {
 - v1 decisions worth keeping: DrawList as the render currency, interrupt-based
   script timeouts, headless-testable core, per-entity error badges.
 - v2 additions (2025-11-26, user-confirmed): `onUiInit`/`onUiChanged`
-  component-UI hooks via declarative `UiTree` (§5.1); icon sheet for all
-  buttons (§4.1); UI-agnostic command registry serving buttons, command panel,
-  MCP and headless invocation (§8.1).
+  component-UI hooks, authored in **JSX** via a custom Bun jsx-runtime and
+  rendered by our own webview `UiTree` renderer (§5.1); hooks **return**
+  drawables/trees (never paint directly) so the host can diff content changes
+  (§5); component templates fill in commented/sample/mandatory stubs
+  (§5); icon sheet for all buttons (§4.1); UI-agnostic command registry
+  serving buttons, command panel, MCP and headless invocation (§8.1).
