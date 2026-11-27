@@ -76,6 +76,19 @@ enum DbDriver { Postgres, Mysql, Mariadb, Sqlite, Mssql, Oracle, H2 }
 
 ## 4. Front-end (Tauri webview)
 
+**Interaction contract (v1 parity — binding):**
+- Entity creation tools are **press → drag → release**: the pointer press
+  plants the first corner/point, dragging sizes/shapes the entity live,
+  release commits it (click without drag creates a default-size entity at
+  the press point, not at the origin).
+- The toolbar always contains an explicit **select tool** (arrow); it is the
+  default tool.
+- Toolbar buttons show **icon + text label** (icon from the sheet, D-008);
+  tooltips optional, labels mandatory for tools.
+- Side panels (inspector etc.) are **resizable via a working drag handle**
+  (shadcn Resizable or equivalent), persisted per session.
+- Selection visuals per §4 selection UX (contrast outline, handles, marquee).
+
 - **Canvas viewport**: HTML canvas (Canvas2D first; PixiJS/WebGL only if
   profiling demands). Camera transform, grid, entity painting from
   core-generated draw data, hit-testing mirrored from `firecanvas-core`.

@@ -19,11 +19,12 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 - [ ] 5.4 Wire `firecanvas-core` into backend; expose document open/save + entity CRUD as Tauri commands
 - [ ] 5.5 Command-registry skeleton in backend (`Command{id,title,icon,args,category}`, `commands.list`, `commands.run`, schema validation); first batch of commands registered
 - [ ] 5.6 Icon sheet: `ui/assets/icons.svg` sprite + `Icon` component + icons for the first command batch
-- [ ] 5.7 Canvas viewport: pan/zoom, grid, camera transform, entity painting from core draw data
-- [ ] 5.8 Hit-testing parity (mirror core hit-test); tools: rect/ellipse/line/ink/text; move/resize/rotate
+- [ ] 5.7 Canvas viewport: pan/zoom, grid, camera transform, entity painting from core draw data; **press-drag-release creation** (DESIGN §4 interaction contract)
+- [ ] 5.8 Hit-testing parity (mirror core hit-test); tools: **select (default) + rect/ellipse/line/ink/text**; move/resize/rotate
 - [ ] 5.9 Improved selection visuals: contrast-aware accent outline (dashed/animated), handles, marquee multi-select
-- [ ] 5.10 Inspector basics (fill/stroke/font editing) + `.fcx` open/save end-to-end
+- [ ] 5.10 Inspector basics (fill/stroke/font editing) + `.fcx` open/save end-to-end; **resizable side panel with working drag handle**
 - [ ] 5.11 Keybinding table bound to command ids (no bespoke hot-path handlers)
+- [ ] 5.12 Toolbar buttons with icon + text label (labels mandatory for tools — user feedback 2025-11-26)
 
 ## M6 — Bun script host
 
