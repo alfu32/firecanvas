@@ -177,7 +177,7 @@ jobs:
         with:
           path: dist/release
           merge-multiple: true
-      - name: Flatten + checksum (Craft convention: one SHA256SUMS.txt)
+      - name: "Flatten + checksum (Craft convention: one SHA256SUMS.txt)"
         working-directory: dist/release
         run: |
           # Artifacts land in per-os subdirs after merge; flatten.
