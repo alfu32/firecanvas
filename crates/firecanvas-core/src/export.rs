@@ -88,9 +88,9 @@ impl Raster {
             min_x = min_x.min(p.0); min_y = min_y.min(p.1);
             max_x = max_x.max(p.0); max_y = max_y.max(p.1);
         }
-        min_x = min_x.max(self.x0);
+        // Row range clamped to the buffer; the x-range is bounded per-row
+        // inside the pixel loop below (clamping min_x/max_x here is dead).
         min_y = min_y.max(self.y0);
-        max_x = max_x.min(self.x0 + self.buf.width() as f32 / self.scale);
         max_y = max_y.min(self.y0 + self.buf.height() as f32 / self.scale);
         let n = pts.len();
         for py in (min_y as i32).max(0)..=((max_y.ceil() as i32).min(self.buf.height() as i32) - 1) {
@@ -189,12 +189,6 @@ impl Raster {
                 *self.buf.get_pixel_mut(tx as u32, ty as u32) = *p;
             }
         }
-    }
-
-    fn entity_image_bytes(e: &Entity) -> Option<image::RgbaImage> {
-        let b64 = e.image_b64()?;
-        let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
-        image::load_from_memory(&bytes).map(|i| i.to_rgba8()).ok()
     }
 
     fn text_with(&mut self, content: &str, x: f32, y: f32, fsize: f32, color: [u8; 4], family: &str, weight: u16, wrap_w: f32) {
