@@ -1011,7 +1011,7 @@ mod tests {
 
         scripted_entity(&env, 2, "class K {}");
         // a plain rect (not scripted) is rejected
-        let mut r = firecanvas_core::Entity::new(
+        let r = firecanvas_core::Entity::new(
             0,
             EntityKind::Rect,
             firecanvas_core::Point::new(0.0, 0.0),

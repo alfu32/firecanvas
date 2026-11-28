@@ -455,6 +455,12 @@ struct Command {
     hotspot set), script `args.properties`/`args.hotspots` + change hooks,
     prototype browser UI, three-panel prototype editor (code/preview/drawing
     canvas), instance properties panel integration, hotspot canvas dragging.
+11. **M15 — distribution & stores** (D-023/D-024): script-host packaging
+    (bundle resource + user-cache materialization), tag-triggered release
+    CI mirroring the ArtCraft Crafting-Apps matrix (Linux x64+arm64
+    AppImage/deb/rpm/tar.gz, macOS universal DMG, Windows x64 MSI/NSIS,
+    SHA256SUMS), AppStream metainfo (AppGlider visibility), snapcraft.yaml,
+    store listing kit (`packaging/store/`).
 
 ## 10. Legacy notes (v1 appendix)
 

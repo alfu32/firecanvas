@@ -40,7 +40,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 - [x] 6.9 Per-entity error badges; worker crash recovery (process survives) — host side done
 - [x] 10.1 `script-runtime/graph.ts`: `graph.line/bar/pie/scatter` desugar → canvas primitives/DrawList
 
-- [ ] 6.11 Packaging: register `script-runtime/dist/firecanvas-script-host` as Tauri `externalBin` (D-021) + `tauri build --debug` smoke test
+- [x] 6.11 Packaging: `script-runtime/dist/` ships as a Tauri bundle **resource** (D-023 supersedes D-021's externalBin — externalBin can't ship the support tree); launcher materializes it into the user cache (`packaged-cache` flavor, writable `.work`, Windows `.exe` name handled); `tauri build --bundles deb` verified locally; `.github/workflows/release.yml` (tag `v*` → tauri-action installers, 3-OS matrix)
 - [x] 6.12 UI paints scripted entities: drawables from snapshot `script_frames` + `script-frames` event; UiTree panels per entity (uirender); error badges visible
 
 ## M7 — Monaco script editor
@@ -108,3 +108,13 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 - [x] 14.8 "Prototype from selection" toolbar button + flow
 - [x] 14.9 Backend gap: `EntityPatch` gained `font_weight` + `text_color` (inspector font-weight editor enabled)
 - [ ] 14.10 Dedupe prototype-mutation re-dispatch: affected instances currently run `onUpdate` twice per prototype-op mutation — once via the explicit `run_script` (with `changed`) and once via the generic `document_changed` broadcast (host-side plain re-dispatch to all instances). Pick a fix: host-side suppression of the plain dispatch for instances just changed-tagged-dispatched, or backend-side (don't broadcast for ops that explicitly re-dispatch all affected). Also covers `model.set_hotspot` cross-entity moves.
+- [ ] 14.11 Inspector UX wart (seen in release screenshot): PrototypeProperties shows the stale "proto-core backend lane owns prototype data" empty-state text for a NON-prototype scripted entity — differentiate "backend unavailable" vs "entity has no prototype" states.
+
+## M15 — Distribution & stores (D-023/D-024, user-directed)
+
+- [x] 15.1 Script-host packaging: `script-runtime/dist/` ships as Tauri bundle resource; launcher `packaged-cache` flavor (user-cache materialization, writable `.work`); Windows `.exe` sidecar name; verified — `tauri build --bundles deb` produces `usr/lib/FireCanvas/dist/` tree + launcher e2e spawns materialized host (`ready`)
+- [x] 15.2 Release CI (`.github/workflows/release.yml`): ArtCraft Crafting-Apps matrix mirror — Linux x86_64 + aarch64 (AppImage/deb/rpm + portable tar.gz via `packaging/linux/package.sh`), macOS universal DMG, Windows x64 MSI/NSIS, tag `v*` trigger, SHA256SUMS.txt + GitHub Release. NOT yet run in CI — first tag push is the live verification.
+- [x] 15.3 `packaging/` dir: `env.sh` (Craft VERSION/BUILD_DATE/BUILD_SHA convention), `linux/package.sh` (tarball verified locally), AppStream metainfo `io.github.alfu32.firecanvas.metainfo.xml` (appstreamcli: only network-dependent screenshot warning pre-push; license decision pending 15.6)
+- [ ] 15.4 Snap: `snapcraft.yaml` (core24 + gnome extension, source build w/ bun install) — UNVERIFIED (needs a snapcraft build locally or via the CI `snap` job, `continue-on-error` until proven); snap name placeholder pending user's registered name (`packaging/store/snapcraft-listing.md`)
+- [x] 15.5 Store publishing kit: `packaging/store/` (README checklist, canonical `description.md`, durable `release-notes.md`, snapcraft + msstore listings with `TODO(msstore-identity)`/`TODO(store-identity)` placeholders, real screenshot capture)
+- [ ] 15.6 Open decisions: project license (metainfo currently `LicenseRef-Proprietary`); MS Store identity values; snap name; code-signing certs (optional later); richer screenshots (prototype editor, dark theme) after M11.

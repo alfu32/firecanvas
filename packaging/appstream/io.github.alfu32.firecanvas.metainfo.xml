@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metainfo — required for AppImage visibility in AppGlider and
+     other Linux app stores (Craft-launcher conventions). Screenshots are
+     referenced from the repository; they must exist on the release branch.
+     Validate with: appstreamcli validate packaging/appstream/*.metainfo.xml -->
+<component type="desktop-application">
+  <id>io.github.alfu32.firecanvas</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-Proprietary</project_license>
+  <!-- TODO(decision): pick a real license before public store publication
+     (TASKS 15.6). LicenseRef-Proprietary until the user decides. -->
+
+  <name>FireCanvas</name>
+  <summary>Infinite sketching canvas with programmable, data-connected objects</summary>
+
+  <description>
+    <p>
+      FireCanvas is an infinite sketching canvas where every object can be a
+      live, scripted, data-connected component — a PowerBI-like canvas for
+      your own drawings, dashboards and annotations.
+    </p>
+    <ul>
+      <li>Infinite canvas: freehand ink, shapes, text, tables, images and screenshots</li>
+      <li>Scripted components in TypeScript/JavaScript running in an embedded Bun runtime — hooks return drawables and JSX panels, the host diffs content changes</li>
+      <li>Component-UI round trip: script panels render real app components (including the Monaco editor) and report control changes back to the script</li>
+      <li>Object prototypes with declared properties (instance- or prototype-scoped) and draggable hotspots</li>
+      <li>Model access from scripts: query entities and apply punctual changes to other objects, with cascade guards</li>
+      <li>Rich built-in canvas, graphing and (rolling out) database APIs: PostgreSQL, MySQL/MariaDB, SQLite, MSSQL, H2, Oracle</li>
+      <li>Documents saved as .fcx (open JSON); export to PNG, JPEG, GIF, PDF and self-contained HTML</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.alfu32.firecanvas.desktop</launchable>
+
+  <url type="homepage">https://github.com/alfu32/firecanvas</url>
+  <url type="bugtracker">https://github.com/alfu32/firecanvas/issues</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/alfu32/firecanvas/master/packaging/store/screenshots/firecanvas-main-canvas.png</image>
+      <caption>Scripted components on the infinite canvas with the inspector and component UI panel</caption>
+    </screenshot>
+  </screenshots>
+
+  <developer_name translatable="no">alfu32</developer_name>
+
+  <categories>
+    <category>Graphics</category>
+    <category>Development</category>
+    <category>Office</category>
+  </categories>
+
+  <releases>
+    <release version="0.1.0" date="2026-11-28">
+      <url type="details">https://github.com/alfu32/firecanvas/releases/tag/v0.1.0</url>
+      <description>
+        <p>First tagged release: Tauri UI shell, Bun script host with JSX component UI, model access, object prototypes and hotspots, DB connection definitions, HTML/PNG/JPEG/GIF/PDF export.</p>
+      </description>
+    </release>
+  </releases>
+
+  <content_rating type="oars-1.1" />
+
+  <update_contact>ioan.alferaru@gmail.com</update_contact>
+</component>

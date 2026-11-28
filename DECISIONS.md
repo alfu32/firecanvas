@@ -7,6 +7,8 @@ SUPERSEDED, pointing to their successor). Newest first.
 
 | ID | Date | Decision | Status |
 |----|------|----------|--------|
+| D-024 | 2026-11-28 | **Distribution: mirror the ArtCraft Crafting-Apps release shape in-repo** (user-directed; `uses:` of storytold/craft-common-actions rejected — cross-org dependency + a Tauri/Bun app does not fit their cargo/packaging conventions). Tag `v*` push → matrix: Linux x86_64+aarch64 (AppImage/deb/rpm + Craft-named portable tar.gz), macOS universal DMG (unsigned, user-accepted), Windows x64 MSI/NSIS (unsigned); release job assembles `SHA256SUMS.txt` and publishes the GitHub Release. AppGlider visibility via Craft conventions (AppStream metainfo + predictable asset names + checksums). Snap + MS Store listings prepared (`packaging/store/`); MS identity confirmed (`K3D0.firecanvas`, Store `9PGFMM75XLSG`, Win32/MSI submission route); snap name pending; project license undecided (`LicenseRef-Proprietary` meanwhile) | Accepted |
+| D-023 | 2026-11-28 | **Script-host packaging (TASKS 6.11)**: `script-runtime/dist/` (compiled sidecar + `src/` + `node_modules/` shim + tsconfig) ships as a Tauri bundle **resource** (`bundle.resources` map → `dist/`); NOT `externalBin` (cannot ship the support tree). The launcher materializes the bundled dist into `<cacheDir>/firecanvas/host/dist` and spawns it from there (`packaged-cache` flavor) — install locations are read-only (AppImage squashfs, `/usr/lib`, Program Files) and the host writes its hot-load `.work` beside its own executable. Cache refreshes when the bundled binary is newer. Test hooks: `FC_BUNDLED_DIST_DIR` (synthetic bundled dist). Windows sidecar name is `firecanvas-script-host.exe` (`host_bin_name()`) | Accepted |
 | D-022 | 2025-11-26 | M14 integration bindings (prototype lanes, wave 3): (a) `prototype.delete` **deletes its instances** (detach would orphan Scripted entities; flip-later if user disagrees); (b) **Prototype-scope property set clears every instance's override** of that key (otherwise instance values would win resolution and silently swallow propagation); (c) `create_from_selection` **re-anchors** drawing entities to prototype-local coords (bounding-box origin) and renumbers them 0..n (drawing entities are prototype-internal); (d) `model.set_hotspot` (script-initiated) re-dispatches the moved-to instance with `changed={hotspot:key}` only on **cross-entity** moves — self-moves get no re-dispatch (script already knows; same-tick self-echo suppressed anyway). Known wart: affected instances currently also receive the generic `document_changed` plain re-dispatch → `onUpdate` runs twice per prototype-op mutation (TASKS 14.10) | Accepted |
 | D-021 | 2025-11-26 | Script-host lifecycle clarifications (host-bridge Q1–Q3): `selection.set` is NOT a document mutation → no `document_changed`; `document.new/open` do NOT emit synthetic external changes (host restart + full re-dispatch is the contract); the compiled script host ships as a **Tauri `externalBin` resource** (TASKS 6.11), not path-relative resolution | Accepted |
 | D-019 | 2025-11-26 | **Object prototypes** are first-class document citizens (script + base drawing + declared properties + hotspot definitions; DESIGN §5.3). Base drawing = entity list (editable in the editor canvas), not a DrawList snapshot. Properties are dual-scope (Instance | Prototype — prototype edits propagate to all instances). Hotspots dual-mode (reference point prototype-local; current point memorized per instance or shared). Hotspot moves fire `onUpdate` | Accepted |
@@ -97,3 +99,25 @@ d.ts drift is a bug.**
   tracks the dedupe). Prototype editor preview is a local render; a
   `prototype.preview` backend op (live script execution in preview) is an
   open enhancement, not yet specced.
+
+### D-023/D-024 — Packaging & release/distribution (2026-11-28)
+- **Context:** user wants a real binary/installer story: standalone app
+  (everything built in), tag-triggered releases mirroring the ArtCraft
+  Crafting-Apps shape, AppGlider visibility (Craft conventions), Snap + MS
+  Store publishing texts + screenshots.
+- **Decision:** see table rows. Key mechanics: `bundle.resources` ships
+  `script-runtime/dist/`; the launcher materializes it into the user cache
+  (`packaged-cache` flavor) so read-only install locations work and the
+  hot-load `.work` dir stays writable; release CI is tag-triggered, builds
+  the full matrix, and a final job publishes the GitHub Release with
+  `SHA256SUMS.txt`.
+- **Alternatives rejected:** Tauri `externalBin` (single-file only — cannot
+  ship the dist support tree the compiled host needs beside itself);
+  reusing `storytold/craft-common-actions` release.yml (cross-org
+  dependency, cargo/packaging conventions mismatch).
+- **Consequences:** first tag push is the live CI verification (15.2 marked
+  done on local-deb + tarball evidence, CI run pending); snapcraft.yaml is
+  experimental (15.4 unverified, CI job `continue-on-error`); MS Store
+  submission is manual via Partner Center using the built MSI (Win32 route,
+  identity `K3D0.firecanvas`); macOS/Windows remain unsigned until certs
+  exist.

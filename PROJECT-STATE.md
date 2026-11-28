@@ -10,14 +10,17 @@ first, then the code. Architecture & milestone definitions live in
 ## Status snapshot
 
 - **Phase:** M5 complete. M6 **complete** (incl. 6.8 gallery UI + 6.12
-  scripted-entity painting from wave 3); leftovers: 6.11 packaging
-  (externalBin), 9.8 db/http/fs bridge executor (M8/M9 backend).
-  M9 crate done (bridge part of 9.8 next). **M14 (object prototypes &
-  hotspots) implemented and integrated** — 14.1–14.8 done; 14.10 (re-dispatch
-  dedupe) open.
-- **Last updated:** 2025-11-26 (wave 3 integrated: three parallel lanes
-  `proto-core`/`proto-ui`/`proto-script`, coordinator reconciled contracts +
-  implemented `model.set_hotspot` backend op; commit `af3a2e6`+).
+  scripted-entity painting from wave 3). M9 crate done (bridge part of 9.8
+  next). **M14 (object prototypes & hotspots) implemented and integrated**
+  — 14.1–14.8 done; 14.10 (re-dispatch dedupe) + 14.11 (inspector empty-state
+  text) open. **M15 (distribution) started per user direction**: packaging
+  (D-023) done + verified; release CI matrix mirroring ArtCraft (D-024)
+  written, live verification = first tag push; store kit + screenshot ready.
+- **Remote:** `origin = github.com/alfu32/firecanvas` (created 2026-11-28);
+  release flow: bump `src-tauri/tauri.conf.json` version → tag `vX.Y.Z` →
+  push master + tag → CI builds + publishes (see `packaging/store/README.md`).
+- **Last updated:** 2026-11-28 (packaging + release CI + store kit; MS Store
+  identity confirmed; commit `9065307`+).
 
 ## Verification commands
 
@@ -42,12 +45,12 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
-Nothing mid-flight; wave 3 (M14) integrated and verified. Next up, in rough
-priority order: **6.11** (externalBin packaging + `tauri build --debug`
-smoke), **9.8** (db/http/fs host-call executor in src-tauri — currently
-NotImplemented stubs), **M7** (firecanvas.d.ts + Monaco editor intelligence —
-must mirror PROTOCOL.md, drift = bug), **14.10** (prototype re-dispatch
-dedupe). Interactive UX review of M14 by the user still pending.
+Nothing mid-flight. Open (priority order): **first tag push** (`v0.1.0`) =
+live CI verification of the release matrix (15.2); **9.8** (db/http/fs
+host-call executor), **M7** (firecanvas.d.ts + Monaco intelligence),
+**14.10/14.11** (prototype re-dispatch dedupe + inspector empty-state text),
+**15.4** (snap build unverified), **15.6** (license + snap-name decisions).
+Interactive UX review of M14 by the user still pending.
 
 ## Known issues / risks
 
@@ -78,6 +81,21 @@ dedupe). Interactive UX review of M14 by the user still pending.
 
 ## Session log (newest first)
 
+- **2026-11-28 (session 5 — release/distribution):** remote created
+  (`origin = github.com/alfu32/firecanvas`). D-023: script-host packaging —
+  `script-runtime/dist` ships as a Tauri bundle resource; launcher gains
+  `packaged-cache` flavor (user-cache materialization for writable `.work`;
+  verified: deb contains the tree, launcher e2e spawns the materialized
+  host); Windows `.exe` sidecar name handled; `tauri build --bundles deb`
+  green (also fixed: before* commands run at repo root → `bun run --cwd ui`,
+  bundle identifier `io.github.alfu32.firecanvas`). D-024: release CI
+  (`.github/workflows/release.yml`) mirroring the ArtCraft Crafting-Apps
+  matrix (linux x64+arm64 AppImage/deb/rpm/tar.gz, mac universal DMG, win
+  x64 MSI/NSIS, SHA256SUMS, tag-triggered); `packaging/` (env.sh, linux
+  package.sh — tarball verified locally, AppStream metainfo, store kit with
+  real screenshot from the running release binary; MS Store identity
+  `K3D0.firecanvas` confirmed by user; snapcraft.yaml experimental/unverified).
+  Session-log dates corrected to 2026 (prior entries were mislabeled 2025).
 - **2025-11-26 (session 4, orchestration — wave 3):** M14 object prototypes &
   hotspots implemented by three parallel lanes and integrated. `proto-core`:
   core model (`Prototype`/`PrototypeProperty`/`HotspotDef`/`PrototypeRef`,

@@ -2,11 +2,11 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "FireCanvas",
   "version": "0.1.0",
-  "identifier": "dev.firecanvas.app",
+  "identifier": "io.github.alfu32.firecanvas",
   "build": {
-    "beforeDevCommand": "cd ../ui && bun run dev",
+    "beforeDevCommand": "bun run --cwd ui dev",
     "devUrl": "http://localhost:5173",
-    "beforeBuildCommand": "cd ../ui && bun run build",
+    "beforeBuildCommand": "bun run --cwd ui build",
     "frontendDist": "../ui/dist"
   },
   "app": {
@@ -32,6 +32,9 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "resources": {
+      "../script-runtime/dist/": "dist/"
+    }
   }
 }

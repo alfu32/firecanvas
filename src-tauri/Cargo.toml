@@ -29,6 +29,8 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri = { version = "2", features = [] }
 # Native open/save dialogs (used by document.open/save when no path is given).
 tauri-plugin-dialog = "2"
+# User cache dir for the packaged script-host materialization (D-023).
+dirs = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # JSON Schema for command args (DESIGN.md §8.1).

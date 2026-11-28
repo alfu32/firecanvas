@@ -1,0 +1,62 @@
+# FireCanvas — store & release publishing kit
+
+Everything needed to publish FireCanvas beyond GitHub Releases. The CI
+release pipeline (`.github/workflows/release.yml`) produces the artifacts;
+this directory holds the human/store-facing material and the manual steps.
+
+```
+packaging/
+├── env.sh                      shared release env (VERSION/BUILD_DATE/BUILD_SHA — Craft convention)
+├── linux/package.sh            portable tar.gz in Craft naming <app>-<version>-linux-<arch>.tar.gz
+├── appstream/                  AppStream metainfo (AppGlider / Linux app store visibility)
+│   └── io.github.alfu32.firecanvas.metainfo.xml
+├── store/
+│   ├── README.md               this file — the publishing checklist
+│   ├── description.md          canonical store description (title/summary/long text/features)
+│   ├── release-notes.md        durable release notes used by the CI release job
+│   ├── snapcraft-listing.md    Snap Store listing fields + screenshots requirements
+│   ├── msstore-listing.md      Microsoft Store listing fields + submission checklist
+│   └── screenshots/            real captures from the running app
+└── (snapcraft.yaml lives at the repository root — snapcraft requires it)
+```
+
+## Checklist — cutting a release
+
+1. Bump `version` in `src-tauri/tauri.conf.json` (single source; CI reads it).
+2. Update the `<releases>` entry in
+   `packaging/appstream/io.github.alfu32.firecanvas.metainfo.xml`.
+3. Update `packaging/store/release-notes.md` if this release needs more than
+   the standing text.
+4. Commit, tag `vX.Y.Z`, push master + the tag → the release workflow builds
+   the matrix and publishes the GitHub Release with `SHA256SUMS.txt`.
+
+## Checklist — Snap Store (manual, needs the registered snap name)
+
+- [ ] Register the snap name (`snapcraft register <name>`) — user provides it.
+- [ ] `snapcraft upload <name>_*.snap --release=stable` (artifact from CI snap job).
+- [ ] Fill the listing fields from `packaging/store/snapcraft-listing.md`
+      (summary, description, categories, screenshots from `screenshots/`).
+
+## Checklist — Microsoft Store (manual; identity confirmed 2026-11-28)
+
+- [x] Reserve the app name in Partner Center — identity recorded in
+      `msstore-listing.md` (`K3D0.firecanvas`, Store ID `9PGFMM75XLSG`).
+- [ ] Create a submission → upload the CI-built `.msi` (Win32/MSI route) or
+      repackage as MSIX.
+- [ ] Fill the listing from `packaging/store/msstore-listing.md`
+      (description, screenshots 1366×768+, categories, age rating).
+
+## Checklist — AppGlider (Craft conventions)
+
+- [ ] AppStream metainfo present + valid (`appstreamcli validate`).
+- [ ] AppImage per release + `SHA256SUMS.txt` (CI does both).
+- [ ] Predictable asset names (`<app>-<version>-<os>-<arch>` for tarballs,
+      Tauri's `<App>_<version>_<arch>` for bundles).
+
+## Screenshots
+
+`screenshots/firecanvas-main-canvas.png` is a real capture of the running
+app (1360×860, scripted KPI card + data table + inspector). When M11 window
+picking and more demo documents land, add richer captures (prototype editor,
+dark theme, script editor with Monaco) and reference them in the metainfo +
+store listings.

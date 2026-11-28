@@ -1,0 +1,220 @@
+# Release pipeline — mirrors the ArtCraft Crafting-Apps release shape
+# (storytold/craft-common-actions release.yml) adapted to FireCanvas's
+# Tauri + Bun-sidecar build:
+#
+#   Linux   x86_64 + aarch64 : AppImage, .deb, .rpm (Tauri bundler) and a
+#                              portable .tar.gz (packaging/linux/package.sh,
+#                              Craft tarball naming <app>-<version>-linux-<arch>.tar.gz)
+#   macOS   universal        : .dmg (unsigned — right-click → Open on first launch)
+#   Windows x64              : .msi + NSIS setup .exe (unsigned)
+#   Release job              : SHA256SUMS.txt over every artifact → GitHub Release
+#
+# Conventions shared with the Craft suite (AppGlider / ArtCraft Launcher
+# visibility): predictable asset names, SHA-256 checksum file, releases cut
+# from version tags `v*`.
+#
+# Contract with the app (D-023): `script-runtime/dist/` (compiled Bun sidecar
+# + support tree) ships as a Tauri bundle resource; the launcher materializes
+# it into the user cache at runtime — the sidecar MUST be built before
+# `tauri build`. build.sh works on all three OSes (bash ships with git on the
+# Windows runner).
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version override for a test run (empty: src-tauri/tauri.conf.json)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            v=$(jq -r .version src-tauri/tauri.conf.json)
+            echo "version=$v" >> "$GITHUB_OUTPUT"
+          fi
+
+  linux-x64:
+    name: Linux x86_64
+    needs: version
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - name: System dependencies (Tauri webkit/gtk stack)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev libgdk-pixbuf-2.0-dev libwebkit2gtk-4.1-dev \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Build script-host sidecar (bundle resource)
+        run: cd script-runtime && bash build.sh
+      - name: Build app (AppImage, deb, rpm)
+        run: cd src-tauri && bunx @tauri-apps/cli build --bundles appimage,deb,rpm
+      - name: Portable tar.gz (Craft naming)
+        run: bash packaging/linux/package.sh \
+              --bin target/release/firecanvas \
+              --dist script-runtime/dist \
+              --version "${{ needs.version.outputs.version }}" \
+              --arch x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-x86_64
+          path: |
+            dist/release/*.tar.gz
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+          if-no-files-found: error
+
+  linux-arm64:
+    name: Linux aarch64
+    needs: version
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - name: System dependencies (Tauri webkit/gtk stack)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev libgdk-pixbuf-2.0-dev libwebkit2gtk-4.1-dev \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Build script-host sidecar (bundle resource)
+        run: cd script-runtime && bash build.sh
+      - name: Build app (AppImage, deb, rpm)
+        run: cd src-tauri && bunx @tauri-apps/cli build --bundles appimage,deb,rpm
+      - name: Portable tar.gz (Craft naming)
+        run: bash packaging/linux/package.sh \
+              --bin target/release/firecanvas \
+              --dist script-runtime/dist \
+              --version "${{ needs.version.outputs.version }}" \
+              --arch aarch64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-aarch64
+          path: |
+            dist/release/*.tar.gz
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+          if-no-files-found: error
+
+  macos:
+    name: macOS universal
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: swatinem/rust-cache@v2
+      - name: Build script-host sidecar (bundle resource)
+        run: cd script-runtime && bash build.sh
+      - name: Build universal app (.dmg)
+        run: cd src-tauri && bunx @tauri-apps/cli build --target universal-apple-darwin --bundles dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-universal
+          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  windows:
+    name: Windows x64
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - name: Build script-host sidecar (bundle resource)
+        shell: bash
+        run: cd script-runtime && bash build.sh
+      - name: Build app (msi + nsis)
+        run: cd src-tauri; bunx @tauri-apps/cli build --bundles msi,nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x64
+          path: |
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+
+  release:
+    name: Draft release + SHA256SUMS
+    needs: [version, linux-x64, linux-arm64, macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist/release
+          merge-multiple: true
+      - name: Flatten + checksum (Craft convention: one SHA256SUMS.txt)
+        working-directory: dist/release
+        run: |
+          # Artifacts land in per-os subdirs after merge; flatten.
+          find . -mindepth 2 -type f -exec mv {} . \;
+          find . -mindepth 1 -type d -empty -delete
+          sha256sum * > SHA256SUMS.txt
+          # The checksum file must not hash itself.
+          grep -v SHA256SUMS SHA256SUMS.txt > s && mv s SHA256SUMS.txt
+          ls -la
+      - name: Create / update the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "FireCanvas $TAG" --notes-file packaging/store/release-notes.md
+          gh release upload "$TAG" dist/release/* --clobber
+        # Notes: packaging/store/release-notes.md holds the durable listing
+        # text; per-version notes can be appended by editing it before tagging.
+
+  # ------------------------------------------------------------------
+  # Store packaging (optional, non-blocking): builds the .snap for the
+  # Snap Store. Publishing (snapcraft push + listing) stays manual — see
+  # packaging/store/README.md. The MS Store accepts the MSI built above;
+  # its submission is manual too (identity placeholders in the checklist).
+  snap:
+    name: Snap package
+    needs: version
+    runs-on: ubuntu-24.04
+    continue-on-error: true  # experimental pipeline (TASKS 15.4) — don't block releases
+    steps:
+      - uses: actions/checkout@v4
+      - uses: snapcore/action-build@v1
+        id: snapcraft
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-snap
+          path: ${{ steps.snapcraft.outputs.snap }}
+          if-no-files-found: error
