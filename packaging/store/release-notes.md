@@ -9,28 +9,23 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.2.0)
+## In this release (v0.3.0)
 
-- New workspace: ribbon, searchable tool panel, canvas context menu.
-- Scripted objects declare their interface (`$TEXT`, `$NUMBER`, `$LIST`,
-  `$HOTSPOT`, `$INPUT`, `$OUTPUT`, `$REFRESH`, `$CONSTRUCTION`), shared by all
-  instances or per instance; the same can be edited in the prototype editor.
-- Built-in object library, drawn by clicking: shapes, arrows, diagram shapes.
-- Dashboards: web, file and database sources; table, bar, line, pie, gauge
-  and value widgets; slots linked on the canvas; live refresh.
-- Scripts ask before using the network, files or a database.
-- Window selection: left to right encloses, right to left also crosses.
-- Script editor completion and type help for the injected API.
-- Fixes: selection highlight and properties, live dragging, context menu,
-  scripted objects painting, pasting into the script editor.
-- Documents: `.fcx` format v3 (older documents open and are upgraded).
+- Undo and redo (Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y); a drag, a click
+  construction or deleting a selection is one step.
+- Resize and rotate handles on objects; rotated objects draw rotated, text
+  included.
+- Text is edited on the canvas by double-clicking it.
+- Double-clicking a script-drawn object opens its editor.
+- Fixes: shapes and objects can be selected together; scripts run once per
+  edit; objects and scripted components can no longer share an id; two running
+  copies of the app no longer disturb each other's script host.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs` and `db` APIs only; a script can reach the runtime's own
 file and process APIs. Open only documents whose scripts you trust.
 
-**Not available yet:** undo / redo, screen capture, and exports from the new
-interface.
+**Not available yet:** screen capture, and exports from the new interface.
 
 ## Install
 
