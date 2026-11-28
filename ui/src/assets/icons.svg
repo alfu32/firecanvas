@@ -462,6 +462,12 @@ component (ui/src/components/Icon.tsx) references entries by name:
       </g>
     </symbol>
 
+    <symbol id="icon-export" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6M12 15V3M7.500 7.500 12 3l4.500 4.500" />
+      </g>
+    </symbol>
+
     <symbol id="icon-cursor" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M5.5 3.5 19 11.2l-6.6 1.6-3.1 6.2z" />

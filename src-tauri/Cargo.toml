@@ -39,5 +39,6 @@ schemars = "1"
 firecanvas-core = { path = "../crates/firecanvas-core" }
 ureq = "3"
 url = "2"
+base64 = "0.22"
 firecanvas-db = { version = "0.3.0", path = "../crates/firecanvas-db" }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }

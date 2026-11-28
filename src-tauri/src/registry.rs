@@ -424,6 +424,17 @@ pub fn registry() -> &'static [Command] {
                 category: "Document".into(),
                 args: serde_json::json!({}),
             },
+            Command {
+                id: "document.export".into(),
+                title: "Export…".into(),
+                icon: "export".into(),
+                category: "Document".into(),
+                args: serde_json::json!({
+                    "type": "object",
+                    "properties": { "path": { "type": "string" }, "image": { "type": "string" } },
+                    "required": ["path"]
+                }),
+            },
             // ---- entity creation ------------------------------------------
             Command {
                 id: "entity.create.rect".into(),

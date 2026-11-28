@@ -1047,6 +1047,16 @@ fn dispatch_command(
             emit_changed(&app, &id);
             Ok(Value::Null)
         }
+        "document.export" => {
+            #[derive(serde::Deserialize)]
+            struct ExportArgs {
+                path: String,
+                image: Option<String>,
+            }
+            let a: ExportArgs = from_args(args, &id)?;
+            ops::export_document(&state, std::path::Path::new(&a.path), a.image.as_deref())?;
+            Ok(Value::Null)
+        }
         "connection.save" => {
             #[derive(serde::Deserialize)]
             struct SaveArgs {

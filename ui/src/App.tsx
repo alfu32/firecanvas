@@ -24,6 +24,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CanvasView, type ContextMenuRequest } from "@/canvas/CanvasView";
+import { exportDocument } from "@/canvas/exportImage";
 import { CommandPanelDialog, listenForCommandPanel } from "@/components/CommandPanelDialog";
 import { buildActionGroups, DEFAULT_TOOL, shapeIcon, type LibraryEntry, type SelectedInstance, type Tool } from "@/actions";
 import { ContextMenu, type MenuItem } from "@/components/ContextMenu";
@@ -492,6 +493,10 @@ export function App() {
       openComponents: () => setGalleryOpen(true),
       openCommands: () => setPaletteOpen(true),
       openData: () => setDataOpen(true),
+      exportDocument: () => {
+        if (!snapshot) return;
+        void exportDocument(snapshot, prototypes).catch((err) => console.error("export failed:", err));
+      },
       snap,
       toggleSnap,
       theme,

@@ -74,6 +74,8 @@ export interface ActionContext {
   openComponents: () => void;
   openCommands: () => void;
   openData: () => void;
+  /** Ask for a file and export the document to it. */
+  exportDocument: () => void;
   snap: boolean;
   toggleSnap: () => void;
   theme: AppTheme;
@@ -125,6 +127,7 @@ export function buildActionGroups(ctx: ActionContext) {
           });
         },
       },
+      { id: "document.export", label: "Export", icon: "export", title: "Export as PNG, JPEG, GIF, PDF or HTML", run: ctx.exportDocument },
       { id: "document.undo", label: "Undo", icon: "undo", title: "Undo (Ctrl+Z)", disabled: !ctx.canUndo, run: () => ctx.dispatch("document.undo") },
       { id: "document.redo", label: "Redo", icon: "redo", title: "Redo (Ctrl+Shift+Z or Ctrl+Y)", disabled: !ctx.canRedo, run: () => ctx.dispatch("document.redo") },
     ],

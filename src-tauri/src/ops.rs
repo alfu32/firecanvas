@@ -7,7 +7,7 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use firecanvas_core::{
+use firecanvas_core::{export, 
     load_document, save_document as save_document_file, Camera, Document, Entity, EntityKind, InstanceNode,
     EntityId, Point, ScriptData, SelectionTarget, Size, Style, TextData,
 };
@@ -510,6 +510,45 @@ pub fn reorder(state: &AppState, targets: &[SelectionTarget], to_front: bool) {
     let (picked, rest): (Vec<_>, Vec<_>) =
         std::mem::take(&mut doc.instances).into_iter().partition(|n| picked_instance(n.id));
     doc.instances = if to_front { [rest, picked].concat() } else { [picked, rest].concat() };
+}
+
+// ------------------------------------------------------------------ export
+
+/// Write the document to `path`, in the format its extension names. `html` and
+/// `pdf` (vector) are built from the document; `png`, `jpg` and `gif` need
+/// `image`, the base64 PNG the application rendered.
+pub fn export_document(state: &AppState, path: &Path, image: Option<&str>) -> Result<(), String> {
+    use base64::Engine as _;
+    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif") {
+        let image = image.ok_or_else(|| format!("exporting {extension} needs a rendered image"))?;
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(image)
+            .map_err(|e| format!("the rendered image is not base64: {e}"))?;
+        return export::write_raster(&png, path);
+    }
+    let scene = {
+        let doc = state.doc.lock().expect("document mutex poisoned");
+        let mut frames = export::Frames::default();
+        for f in state.script_frames.lock().expect("frames mutex poisoned").values() {
+            let Some(draw) = f.draw.clone() else { continue };
+            match (f.entity_id, f.script_id.parse()) {
+                (Some(id), _) => frames.entities.insert(id, draw),
+                (None, Ok(id)) => frames.instances.insert(id, draw),
+                _ => None,
+            };
+        }
+        export::scene(&doc, &frames)
+    };
+    let bytes = match extension.as_str() {
+        "html" | "htm" => {
+            let title = path.file_stem().and_then(|n| n.to_str()).unwrap_or("FireCanvas");
+            export::html(&scene, title).into_bytes()
+        }
+        "pdf" => export::pdf(&scene),
+        other => return Err(format!("unknown export format '{other}' (png, jpg, gif, pdf, html)")),
+    };
+    std::fs::write(path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 // ------------------------------------------------------------- connections

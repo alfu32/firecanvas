@@ -639,6 +639,16 @@ through the OS keyring at query time. API returns columnar JSON
 `db.connections.*`, `db.query`, `http.fetch` (script-bridge internal), `fs.*`
 (jailed), `windows.list` (screenshot sources), `capture.*`, `export.*`.
 
+### 8.2 Export (M12)
+
+`document.export {path, image?}`; the extension picks the format. PNG, JPEG and
+GIF are painted by the webview's canvas renderer (so they match the screen) and
+re-encoded by `firecanvas-core`. PDF (vector, standard Helvetica; characters
+outside WinAnsi print as `?`) and HTML (inline SVG with zoom and pan) are built
+from the flattened scene in `firecanvas-core/src/export.rs`: entities, object
+drawings and the latest script frames with their transforms. Script component
+panels are not exported.
+
 ### 8.1 Command registry (UI-agnostic actions)
 
 Every action the app can perform is a **registered command**, not a button

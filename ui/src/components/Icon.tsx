@@ -38,6 +38,7 @@ export type IconName =
   | "plus"
   | "eye"
   | "to-front"
+  | "export"
   | "history-begin"
   | "history-end"
   | "shape-table"
