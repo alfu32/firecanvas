@@ -110,20 +110,22 @@ jobs:
         run: cd ui && bun install --frozen-lockfile
       - name: Build script-host sidecar (bundle resource)
         run: cd script-runtime && bash build.sh
-      - name: Build app (AppImage, deb, rpm)
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: '1'  # linuxdeploy without FUSE (arm64)
-          NO_STRIP: 'true'
-        run: cd src-tauri && bunx @tauri-apps/cli build --bundles appimage,deb,rpm
+      - name: Build app (deb, rpm)
+        # No AppImage on aarch64: linuxdeploy's arm64 AppImage plugin fails on
+        # runners (upstream limitation; run 46098421423). x86_64 keeps AppImage.
+        run: cd src-tauri && bunx @tauri-apps/cli build --bundles deb,rpm
       - name: Portable tar.gz (Craft naming)
         run: |
-          bash packaging/linux/package.sh             --bin target/release/firecanvas             --dist script-runtime/dist             --version "${{ needs.version.outputs.version }}"             --arch aarch64
+          bash packaging/linux/package.sh \
+            --bin target/release/firecanvas \
+            --dist script-runtime/dist \
+            --version "${{ needs.version.outputs.version }}" \
+            --arch aarch64
       - uses: actions/upload-artifact@v4
         with:
           name: release-linux-aarch64
           path: |
             dist/release/*.tar.gz
-            target/release/bundle/appimage/*.AppImage
             target/release/bundle/deb/*.deb
             target/release/bundle/rpm/*.rpm
           if-no-files-found: error
