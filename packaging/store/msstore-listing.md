@@ -24,23 +24,20 @@
 - Store ID: `9PGFMM75XLSG`
 - Store deep link / Web Store URL: available after the product is live.
 
-## Submission steps (Win32/MSI route — no repackaging needed)
+## Submission steps (MSIX)
 
-1. Reserve the app name in [Partner Center](https://partner.microsoft.com/dashboard).
-2. Record the identity values above.
-3. Create a submission → upload the CI-built `FireCanvas_<version>_x64_en-US.msi`
-   (Partner Center accepts Win32 MSI/EXE installers and wraps them).
+1. Create a submission in [Partner Center](https://partner.microsoft.com/dashboard).
+2. Upload the release's `FireCanvas_<version>_x64.msix`. Its identity matches
+   the table above (`packaging/windows/AppxManifest.xml`); the package version
+   is `1.(X*1000+Y).Z.0` for release `X.Y.Z`. The Store re-signs it.
+3. Justify the `runFullTrust` capability (desktop application).
 4. Fill the listing fields + screenshots; complete the age-rating
    questionnaire (drawing/tool app — expect Everyone/3+).
 5. Submit for certification (typical review: 1–3 business days).
 
 ## Notes
 
-- The MSI is built unsigned in CI; for the Store this is fine (Microsoft
-  signs on distribution). For direct distribution outside the Store,
-  code-signing with an EV/OV cert is recommended later (TASKS 15.5).
-- No MSIX build step exists yet; if a Store route requires MSIX, use the
-  MSIX Packaging Tool on the NSIS/MSI installer or add
-  `tauri-plugin`-based MSIX in a later task.
+- Outside the Store, packages are signed with the self-signed publisher
+  certificate (D-030, `packaging/windows/README.md`).
 - Age rating content declarations: no user-generated content sharing, no
   online services required; scripts run locally.

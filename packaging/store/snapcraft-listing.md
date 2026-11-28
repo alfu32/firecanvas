@@ -16,10 +16,8 @@
 
 1. `sudo snap install snapcraft --classic` (+ `multipass` or lxd for builds,
    or use the CI snap job's artifact).
-2. Register the name once: `snapcraft register firecanvas`
-   <!-- TODO(store-identity): user provides the registered snap name; if
-        different from `firecanvas`, update `name:` in ./../../snapcraft.yaml
-        and the metainfo launchable. -->
+2. Register the name once: `snapcraft register firecanvas` (the confirmed
+   snap name, matching `name:` in `snapcraft.yaml`).
 3. Upload + release:
    ```bash
    snapcraft upload firecanvas_0.2.0_amd64.snap --release=stable

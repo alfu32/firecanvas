@@ -814,9 +814,11 @@ pub const MAX_TREE_DEPTH: u32 = 64;
 impl Document {
     // ------------------------------------------------------------ allocation
 
+    /// A fresh instance id, also unused by any entity (see
+    /// [`Document::allocate_id`]).
     pub fn allocate_instance_id(&mut self) -> InstanceId {
-        let id = self.next_instance_id;
-        self.next_instance_id += 1;
+        let id = self.next_id.max(self.next_instance_id);
+        self.next_instance_id = id + 1;
         id
     }
 

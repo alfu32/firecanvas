@@ -6,8 +6,7 @@
 # (binary + dist/ beside it — the launcher's "packaged" flavor, D-023).
 # The gnome extension provides the webkit2gtk/gtk3 runtime the binary links.
 #
-# The snap name is a placeholder until the registered name is confirmed —
-# see packaging/store/snapcraft-listing.md (TODO(store-identity)).
+# Snap Store name: firecanvas (confirmed 2026-11-28).
 
 name: firecanvas
 base: core24

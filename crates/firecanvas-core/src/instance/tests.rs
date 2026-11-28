@@ -509,7 +509,7 @@ fn explode_root_instance_bakes_children_recursively() {
     doc.prototypes[0].source = "class A {}".into(); // script → dropped drawable
     doc.add_child_instance(1, 2, [20.0, 0.0]).unwrap();
     let root = doc.add_root_instance(1, [100.0, 50.0]);
-    let next_entity_before = doc.next_id;
+    let next_entity_before = doc.next_id.max(doc.next_instance_id);
 
     let outcome = explode_instance(&mut doc, root).unwrap();
     // Placement removed.

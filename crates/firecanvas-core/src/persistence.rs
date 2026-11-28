@@ -48,6 +48,7 @@ pub fn load_document(path: &Path) -> std::io::Result<Document> {
         assign_migrated_instance_ids(&mut doc);
     }
     repair_instance_ids(&mut doc);
+    separate_script_ids(&mut doc);
     // In-memory version migration: a successfully loaded older document is
     // now a current-version document (new fields are serde-defaulted; the
     // next save writes them). Forward compatibility is serde's job — unknown
@@ -207,9 +208,64 @@ fn repair_instance_ids(doc: &mut Document) {
     }
 }
 
+/// Older documents numbered scripted entities and instances independently, so
+/// two scripts could share an id. Such instances get a fresh one; their links
+/// follow.
+fn separate_script_ids(doc: &mut Document) {
+    let scripted: Vec<u64> = doc
+        .entities
+        .iter()
+        .filter(|e| e.script.is_some())
+        .map(|e| e.id)
+        .collect();
+    for old in scripted {
+        if doc.find_instance(old).is_none() {
+            continue;
+        }
+        let new = doc.allocate_instance_id();
+        if let Some(node) = doc.find_instance_mut(old) {
+            node.id = new;
+        }
+        for link in &mut doc.links {
+            for end in [&mut link.from, &mut link.to] {
+                if end.instance == old {
+                    end.instance = new;
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scripted_entities_and_instances_never_share_an_id() {
+        let mut doc = Document::new();
+        let proto = doc.add_prototype(Default::default());
+        let first = doc.add_root_instance(proto, [0.0, 0.0]);
+        let mut scripted = Entity::new(0, EntityKind::Scripted, Point::new(0.0, 0.0), Size::new(1.0, 1.0));
+        scripted.script = Some(Default::default());
+        let entity = doc.add(scripted);
+        let second = doc.add_root_instance(proto, [0.0, 0.0]);
+        assert!(first != entity && second != entity && first != second);
+
+        // an old document where they collide
+        doc.find_instance_mut(first).unwrap().id = entity;
+        doc.links.push(crate::Link {
+            id: 1,
+            from: crate::SlotRef { instance: entity, slot: "o".into() },
+            to: crate::SlotRef { instance: second, slot: "i".into() },
+        });
+        let path = std::env::temp_dir().join(format!("fc-ids-{}.fcx", std::process::id()));
+        save_document(&doc, &path).unwrap();
+        let loaded = load_document(&path).unwrap();
+        std::fs::remove_file(path).ok();
+        let moved = loaded.instances[0].id;
+        assert_ne!(moved, entity);
+        assert_eq!(loaded.links[0].from.instance, moved);
+    }
     use crate::{
         Entity, EntityKind, HotspotDef, HotspotMode, Point, Prototype,
         PrototypeProperty, PropKind, PropertyScope, Size,

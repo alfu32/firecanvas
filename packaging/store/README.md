@@ -7,6 +7,7 @@ this directory holds the human/store-facing material and the manual steps.
 ```
 packaging/
 ├── env.sh                      shared release env (VERSION/BUILD_DATE/BUILD_SHA — Craft convention)
+├── windows/                    MSIX manifest + packaging, signing script, publisher certificate
 ├── linux/package.sh            portable tar.gz in Craft naming <app>-<version>-linux-<arch>.tar.gz
 ├── appstream/                  AppStream metainfo (AppGlider / Linux app store visibility)
 │   └── io.github.alfu32.firecanvas.metainfo.xml
@@ -22,7 +23,9 @@ packaging/
 
 ## Checklist — cutting a release
 
-1. Bump `version` in `src-tauri/tauri.conf.json` (single source; CI reads it).
+1. Pick the version by semantic versioning (D-030) and bump it in
+   `src-tauri/tauri.conf.json` (CI reads it), the crate and `package.json`
+   versions, `snapcraft.yaml` and `Cargo.lock`.
 2. Update the `<releases>` entry in
    `packaging/appstream/io.github.alfu32.firecanvas.metainfo.xml`.
 3. Update `packaging/store/release-notes.md` if this release needs more than
@@ -30,10 +33,10 @@ packaging/
 4. Commit, tag `vX.Y.Z`, push master + the tag → the release workflow builds
    the matrix and publishes the GitHub Release with `SHA256SUMS.txt`.
 
-## Checklist — Snap Store (manual, needs the registered snap name)
+## Checklist — Snap Store (manual; name `firecanvas`)
 
-- [ ] Register the snap name (`snapcraft register <name>`) — user provides it.
-- [ ] `snapcraft upload <name>_*.snap --release=stable` (artifact from CI snap job).
+- [ ] Register the snap name (`snapcraft register firecanvas`).
+- [ ] `snapcraft upload firecanvas_*.snap --release=stable` (artifact from CI snap job).
 - [ ] Fill the listing fields from `packaging/store/snapcraft-listing.md`
       (summary, description, categories, screenshots from `screenshots/`).
 
@@ -41,8 +44,7 @@ packaging/
 
 - [x] Reserve the app name in Partner Center — identity recorded in
       `msstore-listing.md` (`K3D0.firecanvas`, Store ID `9PGFMM75XLSG`).
-- [ ] Create a submission → upload the CI-built `.msi` (Win32/MSI route) or
-      repackage as MSIX.
+- [ ] Create a submission → upload the release's `.msix`.
 - [ ] Fill the listing from `packaging/store/msstore-listing.md`
       (description, screenshots 1366×768+, categories, age rating).
 

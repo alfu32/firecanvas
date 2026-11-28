@@ -100,9 +100,11 @@ impl Document {
         }
     }
 
+    /// A fresh id, unused by any entity **or** instance: scripts of both are
+    /// addressed by this number.
     pub fn allocate_id(&mut self) -> EntityId {
-        let id = self.next_id;
-        self.next_id += 1;
+        let id = self.next_id.max(self.next_instance_id);
+        self.next_id = id + 1;
         id
     }
 

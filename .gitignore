@@ -1,2 +1,6 @@
 /target
 /dist
+# signing material never belongs in the repository
+*.pfx
+*.pem
+*.key

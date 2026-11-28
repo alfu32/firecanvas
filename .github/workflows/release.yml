@@ -6,7 +6,9 @@
 #                              portable .tar.gz (packaging/linux/package.sh,
 #                              Craft tarball naming <app>-<version>-linux-<arch>.tar.gz)
 #   macOS   universal        : .dmg (unsigned — right-click → Open on first launch)
-#   Windows x64              : .msi + NSIS setup .exe (unsigned)
+#   Windows x64              : .msi, NSIS setup .exe and .msix, signed with the
+#                              publisher certificate (secrets
+#                              WINDOWS_CERT_PFX_BASE64 / _PASSWORD, D-030)
 #   Release job              : SHA256SUMS.txt over every artifact → GitHub Release
 #
 # Conventions shared with the Craft suite (AppGlider / ArtCraft Launcher
@@ -167,17 +169,67 @@ jobs:
       - name: Build script-host sidecar (bundle resource)
         shell: bash
         run: cd script-runtime && bash build.sh
+      - name: Signing certificate
+        # Absent secrets (forks, local runs) give unsigned installers.
+        shell: pwsh
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+        run: |
+          $config = @{ bundle = @{} }
+          if ($env:PFX_BASE64) {
+            $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
+            "FC_PFX=$pfx" >> $env:GITHUB_ENV
+            $script = Join-Path $env:GITHUB_WORKSPACE 'packaging/windows/sign.ps1'
+            $config.bundle.windows = @{ signCommand = @{ cmd = 'powershell'
+              args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '%1') } }
+          } else {
+            Write-Warning 'WINDOWS_CERT_PFX_BASE64 is not set: building unsigned'
+          }
+          $config | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $env:RUNNER_TEMP 'tauri.windows.json')
       - name: Build app (msi + nsis)
+        shell: pwsh
         env:
           # aws-lc (TLS for the database drivers) would otherwise need NASM
           AWS_LC_SYS_PREBUILT_NASM: '1'
-        run: cd src-tauri; bunx @tauri-apps/cli build --bundles msi,nsis
+          FC_PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          cd src-tauri
+          bunx @tauri-apps/cli build --bundles msi,nsis --config (Join-Path $env:RUNNER_TEMP 'tauri.windows.json')
+      - name: Package MSIX
+        shell: pwsh
+        env:
+          FC_PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: ./packaging/windows/msix.ps1 -Version "${{ needs.version.outputs.version }}"
+      - name: Verify signatures and install the MSIX
+        shell: pwsh
+        run: |
+          if (-not $env:FC_PFX) { Write-Warning 'unsigned build: nothing to verify'; exit 0 }
+          $cer = 'packaging/windows/firecanvas-publisher.cer'
+          $expected = (New-Object Security.Cryptography.X509Certificates.X509Certificate2 (Resolve-Path $cer).Path).Thumbprint
+          $files = @(Get-ChildItem target/release/bundle/msi/*.msi, target/release/bundle/nsis/*-setup.exe, dist/release/*.msix)
+          foreach ($f in $files) {
+            $signer = (Get-AuthenticodeSignature $f.FullName).SignerCertificate
+            if ($signer.Thumbprint -ne $expected) { throw "$($f.Name) is not signed with the published certificate" }
+            Write-Host "signed: $($f.Name)"
+          }
+          # the published certificate alone must be enough to install the package
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Add-AppxPackage (Get-ChildItem dist/release/*.msix).FullName
+          if (-not (Get-AppxPackage -Name 'K3D0.firecanvas')) { throw 'the MSIX did not install' }
+          Get-AppxPackage -Name 'K3D0.firecanvas' | Select-Object Name, Version, PackageFamilyName
+      - name: Remove the certificate file
+        if: always()
+        shell: pwsh
+        run: if ($env:FC_PFX) { Remove-Item $env:FC_PFX -Force -ErrorAction SilentlyContinue }
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows-x64
           path: |
             target/release/bundle/msi/*.msi
             target/release/bundle/nsis/*-setup.exe
+            dist/release/*.msix
+            packaging/windows/firecanvas-publisher.cer
           if-no-files-found: error
 
   release:
