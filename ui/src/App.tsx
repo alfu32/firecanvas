@@ -14,23 +14,33 @@
  *   canvas and inspector repaint without a full re-fetch;
  * - **prototype registry** (`usePrototypes`): shared by the canvas (hotspot
  *   handles), the inspector (browser tab + properties) and the toolbar;
- * - **dialogs**: component template gallery (6.8) + prototype editor (14.5).
+ * - **dialogs**: component template gallery (6.8) + prototype editor (14.5);
+ * - **M16 (16.4)**: insert-placement mode (browser double-click → Insert tool
+ *   + canvas wireframe preview) and the edit-context chrome (breadcrumb +
+ *   Close Object), driven by local state until `document.editContext` /
+ *   `prototype.edit.exit` land backend-side (graceful unavailability).
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CanvasView } from "@/canvas/CanvasView";
 import { CommandPanelDialog, listenForCommandPanel } from "@/components/CommandPanelDialog";
 import { DEFAULT_TOOL, type Tool, Toolbar } from "@/components/Toolbar";
+import { EditContextBar } from "@/components/EditContextBar";
 import { Inspector } from "@/components/Inspector";
 import { PrototypeEditorDialog } from "@/components/PrototypeEditorDialog";
 import { TemplateGalleryDialog } from "@/components/TemplateGalleryDialog";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { fetchSnapshot, onDocumentChanged, onScriptFrames, runCommand } from "@/ipc";
-import { createFromSelection, usePrototypes } from "@/prototypes/api";
+import {
+  createFromSelection,
+  enterEditContext as enterEditContextApi,
+  exitEditContext,
+  usePrototypes,
+} from "@/prototypes/api";
 import { handleKeybinding } from "@/keybindings";
-import type { ScriptFrameState, Snapshot } from "@/types";
+import type { PrototypeSummary, ScriptFrameState, Snapshot } from "@/types";
 import { applyTheme, loadTheme, saveTheme, type AppTheme } from "@/theme";
 
 /** localStorage id the resizable layout persists under. */
@@ -69,6 +79,33 @@ export function App() {
   const [theme, setTheme] = useState<AppTheme>(loadTheme);
   const [snap, setSnap] = useState<boolean>(loadSnap);
   const [viewport, setViewport] = useState(DEFAULT_VIEWPORT);
+
+  // ---- M16 (16.4): insert-placement mode — the prototype the Insert tool
+  // places (chosen by double-clicking a row in the Prototypes browser).
+  const [insertProtoId, setInsertProtoId] = useState<number | null>(null);
+
+  // ---- M16 (16.4): edit context (in-place definition editing).
+  // `document.editContext` arrives with the m16-core/m16-backend lanes; until
+  // then the chrome is driven by this LOCAL state. When the backend starts
+  // reporting it, the backend value wins (and a backend null clears us).
+  const [editContextId, setEditContextId] = useState<number | null>(null);
+  const [editExitBusy, setEditExitBusy] = useState(false);
+  const backendEditCtxSeen = useRef(false);
+  const backendEditCtx = snapshot?.document.editContext ?? null;
+  useEffect(() => {
+    if (backendEditCtx != null) {
+      backendEditCtxSeen.current = true;
+      setEditContextId(backendEditCtx);
+    } else if (backendEditCtxSeen.current) {
+      setEditContextId(null);
+    }
+  }, [backendEditCtx]);
+
+  // ---- M16 (16.5): the instance half of the §5.4 SelectionTarget selection.
+  // The snapshot's `selection: number[]` keeps addressing ENTITIES (backend
+  // wire); instance selection is UI state until the backend round-trips
+  // target lists — the canvas + inspector treat the two together.
+  const [selectedInstances, setSelectedInstances] = useState<number[]>([]);
 
   // prototype registry — one shared hook (browser tab, canvas hotspots,
   // toolbar button). Re-sync key: document shape (NOT snapshot identity —
@@ -121,6 +158,38 @@ export function App() {
     return () => unlisten?.();
   }, []);
 
+  // ---- M16 (16.4): Close Object — `prototype.edit.exit` through the
+  // registry, graceful unavailability: until the m16-backend lane registers
+  // the command, the LOCAL edit-context state is still cleared so the chrome
+  // can never wedge the UI.
+  const closeEditContext = useCallback(() => {
+    setEditExitBusy(true);
+    void exitEditContext()
+      .catch((err) => console.error("prototype.edit.exit failed (edit-context lane pending):", err))
+      .finally(() => {
+        setEditExitBusy(false);
+        setEditContextId(null);
+        setSelectedInstances([]);
+        reload();
+      });
+  }, [reload]);
+
+  // ---- M16 (16.5): double-click an instance → enter in-place editing of
+  // its prototype. Optimistic local state (chrome reacts immediately); the
+  // backend snapshot wins once it reports `document.editContext`. Graceful
+  // unavailability: the failed command is logged, the local context stays —
+  // Esc / Close Object always clears it.
+  const enterEditContext = useCallback(
+    (prototypeId: number) => {
+      setEditContextId(prototypeId);
+      setSelectedInstances([]);
+      void enterEditContextApi(prototypeId)
+        .then(reload)
+        .catch((err) => console.error("prototype.edit.enter failed (m16-backend lane pending):", err));
+    },
+    [reload],
+  );
+
   // ---- the ONE key handler: dispatch over the keybinding table (5.11)
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -129,11 +198,21 @@ export function App() {
         !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
       handleKeybinding(ev, {
         selection: (snapshot?.document.entities ?? []).filter((e) => snapshot?.selection.includes(e.id)),
+        instanceSelection: selectedInstances,
         setTool,
         runCommand,
         onChanged: reload,
         openCommandPanel: () => setPaletteOpen(true),
         inTextField,
+        // M16 Escape semantics (§5.4): Esc cancels the active tool (the
+        // table's `tool.escape` → select); with Select ALREADY active, Esc
+        // leaves the edit context (Close Object path).
+        currentTool: tool,
+        onEscapeWhenSelect: () => {
+          if (editContextId == null) return false;
+          closeEditContext();
+          return true;
+        },
       });
     };
     window.addEventListener("keydown", onKeyDown);
@@ -142,7 +221,7 @@ export function App() {
       window.removeEventListener("keydown", onKeyDown);
       stopListening();
     };
-  }, [snapshot, reload]);
+  }, [snapshot, reload, tool, editContextId, closeEditContext, selectedInstances]);
 
   // ---- world point at the viewport center (placement for created entities)
   const placement = useMemo(() => {
@@ -170,6 +249,20 @@ export function App() {
     [prototypes, editorProtoId],
   );
 
+  // ---- M16 (16.4) derived state
+  const insertPrototype = useMemo(
+    () => prototypes.find((p) => p.id === insertProtoId) ?? null,
+    [prototypes, insertProtoId],
+  );
+  const editContextPrototype = useMemo(
+    () => (editContextId != null ? prototypes.find((p) => p.id === editContextId) ?? null : null),
+    [prototypes, editContextId],
+  );
+  const startInsertPlacement = useCallback((p: PrototypeSummary) => {
+    setInsertProtoId(p.id);
+    setTool("insert");
+  }, []);
+
   return (
     <TooltipProvider delayDuration={200}>
       <div className="flex h-screen flex-col">
@@ -185,6 +278,13 @@ export function App() {
           onOpenTemplateGallery={() => setGalleryOpen(true)}
           onPrototypeFromSelection={prototypeFromSelection}
         />
+        {editContextPrototype && (
+          <EditContextBar
+            path={["Root", editContextPrototype.name]}
+            onClose={closeEditContext}
+            busy={editExitBusy}
+          />
+        )}
         <div className="min-h-0 flex-1">
           <ResizablePanelGroup direction="horizontal" autoSaveId={LAYOUT_ID}>
             <ResizablePanel defaultSize={76} minSize={30}>
@@ -193,6 +293,11 @@ export function App() {
                 tool={tool}
                 snap={snap}
                 prototypes={prototypes}
+                insertPrototype={insertPrototype}
+                selectedInstances={selectedInstances}
+                onInstanceSelectionChange={setSelectedInstances}
+                editContextId={editContextId}
+                onEnterEditContext={enterEditContext}
                 onCommandRun={reload}
                 onViewportChange={setViewport}
               />
@@ -204,7 +309,13 @@ export function App() {
                 prototypes={protoApi}
                 placement={placement}
                 onEditPrototype={(p) => setEditorProtoId(p.id)}
+                onInsertPlacement={startInsertPlacement}
                 onCommandRun={reload}
+                selectedInstances={selectedInstances}
+                instances={snapshot?.document.instances}
+                editContextId={editContextId}
+                onEnterEditContext={enterEditContext}
+                onInstanceSelectionChange={setSelectedInstances}
               />
             </ResizablePanel>
           </ResizablePanelGroup>

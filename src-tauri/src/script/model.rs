@@ -182,9 +182,21 @@ fn op_query(params: &Value, env: &dyn HostEnv) -> Result<Value, String> {
 }
 
 fn op_selection(env: &dyn HostEnv) -> Result<Value, String> {
+    // §2.7.2 binding kept: model.selection returns the selected **entity ids**
+    // (instance placements are not entities — M16; a placement-aware script
+    // API is a protocol-lane question, noted in the M16.2 report).
     let mut ids: Vec<u64> = Vec::new();
     env.with_app_state(&mut |state| {
-        ids = state.selection.lock().expect("selection mutex poisoned").clone();
+        ids = state
+            .selection
+            .lock()
+            .expect("selection mutex poisoned")
+            .iter()
+            .filter_map(|t| match t {
+                firecanvas_core::SelectionTarget::Entity { id } => Some(*id),
+                _ => None,
+            })
+            .collect();
     });
     Ok(json!(ids))
 }
@@ -280,12 +292,13 @@ fn notify_mutation(reason: &str, origin: &ChangeOrigin, env: &dyn HostEnv, notif
 }
 
 /// `model.set_hotspot` (DESIGN §5.3 / PROTOCOL §2.12): script-initiated move
-/// of an instance-mode hotspot's current point on a **target** entity —
+/// of an instance-mode hotspot's current point on a **target placement** —
 /// wire `params = { id, key, current: [x, y] }` (tuple = the core
-/// `hotspot_current` serde shape), result `null`. Delegates to the ops layer
+/// `hotspot_values` serde shape), result `null`. `id` addresses an
+/// `InstanceId` (M16 — was an entity id). Delegates to the ops layer
 /// ([`crate::prototypes::hotspot_set`], instance path), so the same
-/// validation applies: `id` must be a prototype instance whose prototype
-/// declares `key` with `HotspotMode::Instance`.
+/// validation applies: `id` must be a placement whose prototype declares
+/// `key` with `HotspotMode::Instance`.
 ///
 /// The changed-trigger re-dispatch (`args.changed = { hotspot: key }`) for a
 /// *cross-entity* move is issued by the supervisor after the host_call
@@ -353,12 +366,12 @@ struct ModelCreateArgs {
 /// changed-trigger re-dispatch.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModelSetHotspotArgs {
-    /// Target entity (prototype instance).
+    /// Target prototype placement (`InstanceId` — M16).
     pub id: u64,
-    /// Hotspot key declared by the entity's prototype (`mode: Instance`).
+    /// Hotspot key declared by the placement's prototype (`mode: Instance`).
     pub key: String,
     /// New current point — `[f32; 2]` tuple, the core
-    /// `hotspot_current: HashMap<String, [f32; 2]>` serde shape.
+    /// `hotspot_values: HashMap<String, [f32; 2]>` serde shape.
     pub current: [f32; 2],
 }
 
@@ -483,7 +496,10 @@ mod tests {
         let env = TestEnv::new();
         seed_rect(&env, 1, 0.0, 0.0, 10.0, 10.0);
         seed_rect(&env, 2, 0.0, 0.0, 10.0, 10.0);
-        ops::set_selection(&env.state, vec![2, 1]);
+        ops::set_selection(
+            &env.state,
+            vec![2, 1].into_iter().map(|id| firecanvas_core::SelectionTarget::Entity { id }).collect(),
+        );
         let n = Notifier::new();
 
         let v = execute("selection", &json!({}), &origin(), &env, &mut n.as_fn()).unwrap();
@@ -624,7 +640,7 @@ mod tests {
     fn delete_removes_and_emits_origin() {
         let env = TestEnv::new();
         seed_rect(&env, 5, 0.0, 0.0, 10.0, 10.0);
-        ops::set_selection(&env.state, vec![5]);
+        ops::set_selection(&env.state, vec![firecanvas_core::SelectionTarget::Entity { id: 5 }]);
         let n = Notifier::new();
 
         let v = execute("delete", &json!({ "id": 5 }), &origin(), &env, &mut n.as_fn()).unwrap();
@@ -658,10 +674,10 @@ mod tests {
 
     // ------------------------------------------------------- set_hotspot (M14)
 
-    /// Prototype + one instance with an Instance-mode hotspot `pointer`
+    /// Prototype + one root instance with an Instance-mode hotspot `pointer`
     /// (reference [5, 0]) and a Prototype-mode hotspot `shared`.
     fn seed_prototype_instance(env: &TestEnv) -> (u64, u64) {
-        use firecanvas_core::{Entity, HotspotDef, HotspotMode, Prototype, PrototypeRef};
+        use firecanvas_core::{Entity, HotspotDef, HotspotMode, Prototype};
         let mut doc = env.state.doc.lock().unwrap();
         let proto = Prototype {
             id: 0,
@@ -675,23 +691,20 @@ mod tests {
                     label: "Pointer".into(),
                     reference: [5.0, 0.0],
                     mode: HotspotMode::Instance,
+                    ..Default::default()
                 },
                 HotspotDef {
                     key: "shared".into(),
                     label: "Shared".into(),
                     reference: [1.0, 1.0],
                     mode: HotspotMode::Prototype,
+                    ..Default::default()
                 },
             ],
+            children: Vec::new(),
         };
         let proto_id = doc.add_prototype(proto);
-        let inst = doc.add(Entity {
-            kind: EntityKind::Scripted,
-            anchor: Point::new(0., 0.),
-            size: Size::new(100., 50.),
-            prototype: Some(PrototypeRef { prototype: proto_id, ..Default::default() }),
-            ..Default::default()
-        });
+        let inst = doc.add_root_instance(proto_id, [0.0, 0.0]);
         (proto_id, inst)
     }
 
@@ -712,7 +725,7 @@ mod tests {
         assert_eq!(v, Value::Null);
         let doc = env.state.doc.lock().unwrap();
         assert_eq!(
-            doc.get(inst).unwrap().prototype.as_ref().unwrap().hotspot_current.get("pointer"),
+            doc.find_instance(inst).unwrap().hotspot_values.get("pointer"),
             Some(&[7.0f32, 3.0])
         );
         assert_eq!(n.calls(), vec![("entity-42".to_string(), 17)]);
@@ -754,7 +767,7 @@ mod tests {
         .is_err());
         // Nothing was written, nothing was notified.
         let doc = env.state.doc.lock().unwrap();
-        assert!(doc.get(inst).unwrap().prototype.as_ref().unwrap().hotspot_current.is_empty());
+        assert!(doc.find_instance(inst).unwrap().hotspot_values.is_empty());
         assert!(n.calls().is_empty());
     }
 
@@ -771,7 +784,8 @@ mod tests {
             &mut n.as_fn(),
         )
         .unwrap_err();
-        assert!(err.contains("not a prototype instance"), "{err}");
+        // A plain rect is not a placement — addressed by instance id.
+        assert!(err.contains("no instance with id"), "{err}");
         assert!(n.calls().is_empty());
     }
 }

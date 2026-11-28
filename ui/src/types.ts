@@ -7,6 +7,11 @@
  * Prototype types (§5.3) mirror the DESIGN.md contract; the `proto-core`
  * backend lane owns the Rust side — fields here are read defensively so the
  * UI degrades gracefully until that lane lands.
+ *
+ * M16 (§5.4, D-025): `InstanceNode`, the extended `HotspotDef` fields and the
+ * `Document.instances` / `Document.editContext` payload additions mirror the
+ * pinned §5.4 wire shapes. They are OPTIONAL in TS until the m16-core /
+ * m16-backend lanes land — every consumer reads them defensively.
  */
 
 import type { UiNode } from "./uirender/types";
@@ -81,6 +86,17 @@ export interface Document {
    * Until then the UI fetches `prototype.list` through the registry instead.
    */
   prototypes?: PrototypeSummary[];
+  /**
+   * M16 (§5.4): root-scene instance placements (tree roots). Optional until
+   * the m16-core lane lands; consumed defensively (16.5 rendering).
+   */
+  instances?: InstanceNode[];
+  /**
+   * M16 (§5.4): in-place definition editing — the prototype currently being
+   * edited in place, or null. Optional until the m16-core lane lands; the
+   * edit-context chrome (16.4) falls back to local UI state.
+   */
+  editContext?: number | null;
 }
 
 /** Snapshot carried per scripted entity (src-tauri/src/state.rs). */
@@ -176,6 +192,34 @@ export interface PrototypeProperty {
   options?: string[];
 }
 
+/**
+ * Hotspot operator kind (M16 §5.4, D-025 core set: MULTIPLY_* rejected —
+ * 3D ops degenerate on a 2D canvas). Operators are derived at resolution
+ * from the immutable definition + the instance's stored `current`.
+ * Wire tags are camelCase per §5.4 (`"move" | "scale" | "rotate" |
+ * "stretch"`); consumers normalize case-defensively.
+ */
+export type HotspotOperation = "Move" | "Scale" | "Rotate" | "Stretch" | "move" | "scale" | "rotate" | "stretch" | string;
+
+/**
+ * Hotspot handle shape (M16 §5.4). Wire tags per §5.4:
+ * `"triangleUp" | "square" | "circle" | "diamond" | "triangleDown"`;
+ * consumers match case-insensitively (unknown strings fall back to the
+ * M14 look).
+ */
+export type HotspotShape =
+  | "TriangleUp"
+  | "Square"
+  | "Circle"
+  | "Diamond"
+  | "TriangleDown"
+  | "triangleUp"
+  | "square"
+  | "circle"
+  | "diamond"
+  | "triangleDown"
+  | string;
+
 /** Prototype-level hotspot definition (DESIGN §5.3). */
 export interface HotspotDef {
   key: string;
@@ -184,6 +228,43 @@ export interface HotspotDef {
   reference: [number, number];
   /** Instance → per-instance current point; Prototype → shared by all. */
   mode: "Instance" | "Prototype" | string;
+  // ---- M16 operator fields (§5.4, D-025) — optional until m16-core lands;
+  // absent ⇒ the renderer uses the M14 fallbacks (§5.3 look).
+  /** Operator this handle drives (default Move). */
+  operation?: HotspotOperation;
+  /** Handle glyph shape (default Square per §5.4; renderer falls back). */
+  shape?: HotspotShape;
+  /** RGBA 0–255 handle color (renderer falls back to the M14 accent). */
+  color?: Rgba;
+  /** Prototype-drawing entities the operator transforms. */
+  attached?: number[];
+}
+
+/**
+ * M16 placement node (§5.4, D-025): an instance of a prototype in a parent
+ * context (root scene, or another prototype's definition). Instances are
+ * NOT entities — identity is `InstanceId`, there is no `Document.entities`
+ * entry. All payload fields except `id` are optional until the m16-core
+ * lane lands (consumers read defensively).
+ */
+export interface InstanceNode {
+  id: number;
+  /** PrototypeId this node places. */
+  prototype: number;
+  /** Placement in the PARENT context's coordinates. */
+  origin?: [number, number] | { x: number; y: number };
+  /** Columns U / V of the 2×2 linear part (defaults [1,0] / [0,1]). */
+  axisU?: [number, number];
+  axisV?: [number, number];
+  /** Instance-scope property values (override prototype defaults, §5.3). */
+  propertyValues?: Record<string, unknown>;
+  /** Instance-mode hotspot current points, PROTOTYPE-LOCAL coords. */
+  hotspotValues?: Record<string, [number, number]>;
+  /**
+   * Nested placements owned by the parent PROTOTYPE's definition (shared by
+   * all its instances); absent at the document root list.
+   */
+  children?: InstanceNode[];
 }
 
 /**
@@ -199,6 +280,16 @@ export interface PrototypeSummary {
   drawing: Entity[];
   properties: PrototypeProperty[];
   hotspots: HotspotDef[];
+  /**
+   * M16 (§5.4): recursive placement count across the whole document
+   * (root scene + nested placements inside other prototypes). Present once
+   * the m16-backend lane lands; the browser shows "—" until then.
+   */
+  occurrences?: number;
+  /** M16 (§5.4): nested placements owned by this definition. */
+  children?: InstanceNode[];
+  /** M16 (§5.4): `external: false` for local prototypes (xrefs deferred). */
+  external?: boolean;
 }
 
 /** `Entity.prototype` (core `PrototypeRef`) — Scripted instances only. */
@@ -208,4 +299,22 @@ export interface PrototypeRef {
   property_values: Record<string, unknown>;
   /** Instance-mode current points, prototype-local coords. */
   hotspot_current: Record<string, [number, number]>;
+}
+
+/**
+ * M16 (§5.4, D-025) selection addressing: selection covers BOTH entities and
+ * instances. Wire shape (core `SelectionTarget`, serde camelCase-tagged):
+ * `{"type":"entity","id":9}` / `{"type":"instance","id":3}`.
+ *
+ * The snapshot's `selection: number[]` stays the backend ENTITY selection;
+ * instance selection lives App-side (`selectedInstances`) until the backend
+ * round-trips target lists — UI code should treat the two together.
+ */
+export type SelectionTarget =
+  | { type: "entity"; id: number }
+  | { type: "instance"; id: number };
+
+/** Build the §5.4 wire shape from its parts. */
+export function selectionTarget(type: "entity" | "instance", id: number): SelectionTarget {
+  return { type, id };
 }

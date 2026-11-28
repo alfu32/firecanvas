@@ -14,10 +14,12 @@
 //!                    stop_script*, document_changed*, shutdown
 //!   Host → Backend : ready*, draw_list_frame, ui_frame, host_call, error
 //!
-//! Prototype & hotspot support (DESIGN.md §5.3, D-019) extends `run_script`
-//! with `prototype` / `properties` / `hotspots` / `changed` — shapes in
-//! `PrototypeInfo` / `HotspotPosition` / `ChangedTrigger`, contract in
-//! PROTOCOL.md §2.12.
+//! Prototype & hotspot support (DESIGN.md §5.4, D-019/D-025) extends
+//! `run_script` with `prototype` / `properties` / `hotspots` / `changed` —
+//! shapes in `PrototypeInfo` / `HotspotPosition` / `ChangedTrigger`, contract
+//! in PROTOCOL.md §2.12. Since M16 (D-025) instances are `InstanceNode`
+//! placements: `scriptId`/`args.id` address an instance, `hotspots[key]`
+//! gains `operation`, and change re-dispatch is computed over the tree.
 //!
 //! Every message is a JSON object with a `"type"` discriminator (serde
 //! `#[serde(tag = "type", rename_all = "snake_case")]` on the Rust side).
@@ -313,7 +315,8 @@ function flattenUi(value: unknown): UiChild[] {
 }
 
 // ---------------------------------------------------------------------------
-// Prototype & hotspot hook-arg types (DESIGN.md §5.3, D-019, PROTOCOL.md §2.12)
+// Prototype, instance & hotspot hook-arg types (DESIGN.md §5.4, D-019/D-025,
+// PROTOCOL.md §2.12)
 // ---------------------------------------------------------------------------
 
 /** `args.prototype` — identity of the prototype this instance instantiates.
@@ -325,19 +328,36 @@ export interface PrototypeInfo {
   name: string;
 }
 
+/** Core `HotspotOperation` (DESIGN.md §5.4, D-025): the operator a hotspot's
+ *  current point drives. Default `"move"` (v2 flat model parity). */
+export type HotspotOperation = "move" | "scale" | "rotate" | "stretch";
+
+export const HOTSPOT_OPERATIONS: readonly HotspotOperation[] = [
+  "move",
+  "scale",
+  "rotate",
+  "stretch",
+];
+
 /**
  * One hotspot's resolved positions, as received by scripts in
  * `args.hotspots[key]`. Both points are in **prototype-local coordinates**
  * (the backend resolves the instance and passes the points through):
  *  - `reference` — the prototype-level reference point (movable only in the
  *    prototype editor);
- *  - `current` — where the hotspot sits now: the instance's memorized point
+ *  - `current` — where the hotspot sits now: the placement's memorized point
  *    (`mode: Instance`, default = `reference` before the first drag) or the
  *    shared point (`mode: Prototype` — always equal to `reference`).
+ *  - `operation` (new in M16/D-025) — the hotspot's declared operator; tells
+ *    the script how to interpret `current` relative to `reference` (see
+ *    PROTOCOL.md §2.12's operator table). Always sent by the v3 backend;
+ *    optional in this type (absent = `"move"`) so v2-era payloads and
+ *    fixtures still validate at the boundary.
  */
 export interface HotspotPosition {
   reference: [number, number];
   current: [number, number];
+  operation?: HotspotOperation | null;
 }
 
 /** `args.properties` — resolved property values: the instance's
@@ -347,6 +367,11 @@ export type PropertiesMap = Record<string, unknown>;
 
 /** `args.hotspots` — resolved positions per hotspot key (§2.12). */
 export type HotspotsMap = Record<string, HotspotPosition>;
+
+/** Structural guard for a wire-level hotspot `operation` (§2.12). */
+export function isHotspotOperation(v: unknown): v is HotspotOperation {
+  return typeof v === "string" && (HOTSPOT_OPERATIONS as readonly string[]).includes(v);
+}
 
 /**
  * `args.changed` re-dispatch trigger for `onUpdate` (DESIGN.md §5.3): when the
@@ -372,14 +397,18 @@ export function isChangedTrigger(v: unknown): v is ChangedTrigger {
   return false;
 }
 
-/** Structural guard for a wire-level hotspot position. */
+/** Structural guard for a wire-level hotspot position (§2.12, v3: `operation`
+ *  validated when present — absent tolerated as `"move"`). */
 export function isHotspotPosition(v: unknown): v is HotspotPosition {
   const pair = (a: unknown): a is [number, number] =>
     Array.isArray(a) && a.length === 2 && typeof a[0] === "number" && typeof a[1] === "number" &&
     Number.isFinite(a[0]) && Number.isFinite(a[1]);
   if (typeof v !== "object" || v === null) return false;
   const o = v as Record<string, unknown>;
-  return "reference" in o && "current" in o && pair(o.reference) && pair(o.current);
+  if (!("reference" in o && "current" in o && pair(o.reference) && pair(o.current))) return false;
+  // M16 (D-025): operation is optional at the boundary (absent = "move" for
+  // v2-era payloads) but must be a valid operator when sent.
+  return o.operation === undefined || o.operation === null || isHotspotOperation(o.operation);
 }
 
 /** Structural guard for a wire-level prototype identity. */
@@ -399,7 +428,11 @@ export type ScriptLanguage = "ts" | "js";
 /** Payload of `run_script`: load (or re-address) a script instance. */
 export interface RunScriptMsg {
   type: "run_script";
-  /** Entity instance id — one instance per placed entity. */
+  /**
+   * Dispatch identity (PROTOCOL.md §2.12, M16/D-025): the `InstanceId`
+   * (string) when the script runs for a prototype instance, the entity id
+   * for plain scripted entities. Surfaced to hooks as `args.id`.
+   */
   scriptId: string;
   /** Script class key (workers are shared per class; see PROTOCOL.md §3). */
   classKey: string;
@@ -627,7 +660,7 @@ export function parseMessage(line: string): BackendMessage {
         for (const [key, pos] of Object.entries(msg.hotspots as Record<string, unknown>)) {
           if (!isHotspotPosition(pos)) {
             throw new ProtocolError(
-              `run_script: hotspots["${key}"] must be { reference: [x, y], current: [x, y] }`,
+              `run_script: hotspots["${key}"] must be { reference: [x, y], current: [x, y], operation? } (operation: move|scale|rotate|stretch)`,
             );
           }
         }

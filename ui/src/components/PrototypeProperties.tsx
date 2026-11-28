@@ -147,8 +147,10 @@ function PropertyRow({
   );
 }
 
-/** Per-kind editor; `onCommit` receives the new value. */
-function PropEditor({
+/** Per-kind editor; `onCommit` receives the new value. (Exported for the
+ * M16 instance editor, which addresses `prototype.property.set` by
+ * `instanceId` — same editors, different §5.4 target.) */
+export function PropEditor({
   prop,
   value,
   onCommit,
@@ -190,7 +192,7 @@ function PropEditor({
   }
 }
 
-function numOf(v: unknown): number {
+export function numOf(v: unknown): number {
   return typeof v === "number" && Number.isFinite(v) ? v : 0;
 }
 

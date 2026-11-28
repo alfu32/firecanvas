@@ -16,7 +16,8 @@ src/graph.ts        graph.line/bar/pie/scatter desugar (DESIGN §6)
 src/bridge.ts       typed http/db/fs host-call stubs (Rust impl: M8/M9)
 src/host.ts         sidecar entry: stdio loop, per-class workers, watchdog
 src/worker.ts       worker entry: module load, hook dispatch, timers
-templates/          component templates (blank/chart/table/kpi-card/data-panel)
+templates/          component templates (blank/chart/table/kpi-card/data-panel/
+                    hotspot-operator/nested-composition)
 node_modules/firecanvas  in-repo shim: `import "firecanvas"` + JSX import source
 ```
 

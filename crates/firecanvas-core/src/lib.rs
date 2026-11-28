@@ -7,6 +7,7 @@ pub mod draw_list;
 pub mod entity;
 pub mod export;
 pub mod geometry;
+pub mod instance;
 pub mod persistence;
 pub mod prototype;
 
@@ -15,10 +16,16 @@ pub use document::{Camera, Document, DOCUMENT_VERSION};
 pub use draw_list::{DrawCmd, DrawList};
 pub use entity::{Entity, EntityKind, Rgba, ScriptData, Style, TextData};
 pub use geometry::{Point, Rect, Size};
+pub use instance::{
+    explode_instance, resolve_definition, resolve_instance, resolved_bounds, AddInstanceError,
+    DroppedScriptDrawable, ExplodeOutcome, InstanceId, InstanceNode, InstanceOwner,
+    OperatorTransform, Placement, ResolveError, ResolvedDefinition, ResolvedInstance,
+    SelectionTarget, TreeError, MAX_TREE_DEPTH,
+};
 pub use persistence::{load_document, save_document};
 pub use prototype::{
-    HotspotDef, HotspotMode, Prototype, PrototypeId, PrototypeProperty, PrototypeRef, PropKind,
-    PropertyScope,
+    HotspotDef, HotspotMode, HotspotOperation, HotspotShape, Prototype, PrototypeId,
+    PrototypeProperty, PropKind, PropertyScope,
 };
 
 pub type EntityId = u64;

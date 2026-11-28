@@ -1,10 +1,20 @@
 /**
- * Prototype browser (TASKS 14.4, DESIGN §5.3): a dockable inspector tab
- * listing the prototype registry (`prototype.list`). Per-prototype actions:
- * - **instantiate** → `prototype.instantiate` at the viewport center;
- * - **rename** → inline edit → `prototype.update { name }`;
- * - **edit** → opens the three-panel prototype editor (14.5, caller-wired);
- * - **delete** → `prototype.delete`.
+ * Prototype browser (TASKS 14.4 + 16.4, DESIGN §5.3/§5.4): a dockable
+ * inspector tab listing the prototype registry (`prototype.list`).
+ *
+ * M16 (16.4) additions:
+ * - **occurrence count column** — reads the optional `occurrences` field of
+ *   `prototype.list` items (recursive placement count across the document);
+ *   renders "—" until the m16-backend lane lands;
+ * - **double-click a row** → starts INSERT PLACEMENT mode (CanvasView wireframe
+ *   preview follows the pointer; click commits, Esc cancels);
+ * - **Delete opens a confirmation dialog** in the meshcraft wording: names
+ *   the prototype and states that ALL its instances (including nested
+ *   placements inside other prototypes) will be deleted. Cancel/Escape
+ *   aborts; confirm dispatches the existing `prototype.delete`.
+ *
+ * Other per-prototype actions (M14): instantiate at viewport center, inline
+ * rename (`prototype.update { name }`), open the prototype editor.
  *
  * When the proto-core backend lane has not landed, the panel renders an
  * explanatory state instead of an error (graceful unavailability).
@@ -14,6 +24,14 @@ import { useState } from "react";
 
 import { Icon } from "@/components/Icon";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -31,23 +49,22 @@ import type { PrototypeSummary } from "@/types";
 
 export interface PrototypeBrowserProps {
   state: PrototypesState;
-  /** Entities — instance counts per prototype. */
-  entities: { prototype?: { prototype: number } }[];
   /** World point where "instantiate" places the new instance (viewport center). */
   placement: { x: number; y: number };
   /** Open the editor (14.5) for a prototype. */
   onEdit: (prototype: PrototypeSummary) => void;
+  /** M16 (16.4): double-click a row → start insert-placement mode. */
+  onInsertPlacement?: (prototype: PrototypeSummary) => void;
   onCommandRun: () => void;
 }
 
-export function PrototypeBrowser({ state, entities, placement, onEdit, onCommandRun }: PrototypeBrowserProps) {
+export function PrototypeBrowser({ state, placement, onEdit, onInsertPlacement, onCommandRun }: PrototypeBrowserProps) {
   const { prototypes, unavailable, error, refresh } = state;
   const [renaming, setRenaming] = useState<number | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-
-  const instanceCount = (id: number) =>
-    entities.filter((e) => e.prototype?.prototype === id).length;
+  /** Row whose delete-confirmation dialog is open (meshcraft warning). */
+  const [deleteTarget, setDeleteTarget] = useState<PrototypeSummary | null>(null);
 
   const run = async (label: string, action: () => Promise<unknown>) => {
     setBusy(label);
@@ -103,7 +120,12 @@ export function PrototypeBrowser({ state, entities, placement, onEdit, onCommand
       <ScrollArea className="min-h-0 flex-1 pr-1">
         <div className="flex flex-col gap-1.5">
           {prototypes.map((p) => (
-            <div key={p.id} className="rounded-lg border bg-card p-2">
+            <div
+              key={p.id}
+              className="cursor-pointer rounded-lg border bg-card p-2 hover:border-ring/50"
+              title="Double-click to insert a placement (click the canvas to commit, Esc cancels)"
+              onDoubleClick={() => onInsertPlacement?.(p)}
+            >
               <div className="flex items-center gap-1.5">
                 <Icon name="prototype" size={14} className="shrink-0 text-muted-foreground" />
                 {renaming === p.id ? (
@@ -177,23 +199,24 @@ export function PrototypeBrowser({ state, entities, placement, onEdit, onCommand
                       size="icon-xs"
                       aria-label={`Delete ${p.name}`}
                       disabled={busy !== null}
-                      onClick={() => {
-                        if (window.confirm(`Delete prototype "${p.name}"? Instances keep their entity but lose the prototype link.`)) {
-                          void run("prototype.delete", () => deletePrototype(p.id));
-                        }
-                      }}
+                      onClick={() => setDeleteTarget(p)}
                     >
                       <Icon name="trash" size={12} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent side="left">Delete prototype</TooltipContent>
+                  <TooltipContent side="left">Delete prototype (warns about its instances)</TooltipContent>
                 </Tooltip>
               </div>
               <div className="mt-1 flex gap-2 font-mono text-[10px] text-muted-foreground">
                 <span>#{p.id}</span>
                 <span>{(p.properties ?? []).length} props</span>
                 <span>{(p.hotspots ?? []).length} hotspots</span>
-                <span>{instanceCount(p.id)} instances</span>
+                {/* M16 16.4: occurrence count column — `occurrences` is the
+                    recursive placement count once the m16-backend lane lands;
+                    "—" until then. */}
+                <span title="Placements in the document (recursive, including nested)">
+                  occurrences {p.occurrences ?? "—"}
+                </span>
               </div>
             </div>
           ))}
@@ -206,6 +229,42 @@ export function PrototypeBrowser({ state, entities, placement, onEdit, onCommand
           )}
         </div>
       </ScrollArea>
+
+      {/* ---- delete confirmation (16.4, D-025): meshcraft wording. The
+          dialog names the prototype and states that ALL its instances
+          (including nested placements inside other prototypes) will be
+          deleted. Cancel / Escape aborts; confirm → prototype.delete. */}
+      <Dialog open={deleteTarget !== null} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete prototype “{deleteTarget?.name}”?</DialogTitle>
+            <DialogDescription>
+              {deleteTarget &&
+                (deleteTarget.occurrences ?? 0) > 0
+                ? `All ${deleteTarget.occurrences} instances of “${deleteTarget.name}” — including nested placements inside other prototypes — will be deleted.`
+                : `All instances of “${deleteTarget?.name}” — including nested placements inside other prototypes — will be deleted.`}
+              {" "}The prototype definition itself is removed too. This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={busy !== null || deleteTarget === null}
+              onClick={() => {
+                const target = deleteTarget;
+                setDeleteTarget(null);
+                if (target) void run("prototype.delete", () => deletePrototype(target.id));
+              }}
+            >
+              <Icon name="trash" size={14} />
+              Delete prototype
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -9,27 +9,28 @@ first, then the code. Architecture & milestone definitions live in
 
 ## Status snapshot
 
-- **Phase:** M5 complete. M6 **complete** (incl. 6.8 gallery UI + 6.12
-  scripted-entity painting from wave 3). M9 crate done (bridge part of 9.8
-  next). **M14 (object prototypes & hotspots) implemented and integrated**
-  — 14.1–14.8 done; 14.10 (re-dispatch dedupe) + 14.11 (inspector empty-state
-  text) open. **M15 (distribution) started per user direction**: packaging
-  (D-023) done + verified; release CI matrix mirroring ArtCraft (D-024)
-  written, live verification = first tag push; store kit + screenshot ready.
-- **Remote:** `origin = github.com/alfu32/firecanvas` (created 2026-11-28);
-  release flow: bump `src-tauri/tauri.conf.json` version → tag `vX.Y.Z` →
-  push master + tag → CI builds + publishes (see `packaging/store/README.md`).
-- **Last updated:** 2026-11-28 (packaging + release CI + store kit; MS Store
-  identity confirmed; commit `9065307`+).
+- **Phase:** M5, M6, M9-crate complete. **M14 complete** (14.10 re-dispatch
+  dedupe + 14.11 inspector empty-state text still open). **M15 complete —
+  v0.1.0 RELEASED** (CI run 46100465451 all-green; GitHub Release with
+  AppImage/deb/rpm/tar.gz/DMG/MSI/NSIS/SHA256SUMS; snap verified in CI).
+  **M16 (Meshcraft-style prototype/instance model, D-025) implemented and
+  integrated**: instance tree, hotspot operators, in-place editing, explode —
+  16.1–16.6 done; interactive UX review by the user pending (like M14).
+- **Remote:** `origin = github.com/alfu32/firecanvas`; release flow: bump
+  `src-tauri/tauri.conf.json` version → tag `vX.Y.Z` → push master + tag →
+  CI builds + publishes (see `packaging/store/README.md`). AppImage is
+  x86_64-only (linuxdeploy's arm64 plugin fails on CI runners — noted in
+  release.yml); aarch64 ships deb/rpm/tar.gz.
+- **Last updated:** 2026-11-28 (M16 waves integrated; v0.1.0 released).
 
 ## Verification commands
 
-- Core: `cargo test -p firecanvas-core` (17 tests)
-- Backend + e2e (real Bun sidecar): `cargo test -p firecanvas` (75 tests,
-  2 of them e2e; self-skip only when bun is absent)
-- UI: `cd ui && bunx --bun tsc --noEmit && bun run build`
-- Script host: `cd script-runtime && bun test` (94 tests) + `./build.sh`
-- Legacy (only if touched): `cd legacy && cargo check`
+- Core: `cargo test -p firecanvas-core` (42 tests)
+- Backend + e2e (real Bun sidecar): `cargo test -p firecanvas` (90 tests,
+  incl. sidecar + packaged-cache e2e; self-skip only when bun is absent)
+- UI: `cd ui && bunx --bun tsc -b && bun run build`
+- Script host: `cd script-runtime && bun test` (107 tests) + `./build.sh`
+
 - **Run the app — one command** (plain build embeds the UI automatically;
   build.rs runs `bun run build` in ui/ when dist is missing/stale and
   re-embeds on UI source changes):
@@ -81,6 +82,30 @@ Interactive UX review of M14 by the user still pending.
 
 ## Session log (newest first)
 
+- **2026-11-28 (session 6 — M16 + v0.1.0 release):** (a) **v0.1.0 released** —
+  release CI fixed across 3 rounds (run evidence: 46094668176 → missing ui
+  `bun install` before tauri's beforeBuildCommand; 46095539934 → bundles land
+  in workspace-root `target/`, tar step YAML folding, snap missing
+  `source: .` + rustup; 46100465451 → all-green) — assets published
+  (AppImage x64, debs, rpms, tar.gz, DMG, MSI, NSIS, SHA256SUMS); arm64
+  AppImage dropped (linuxdeploy upstream limitation). (b) **M16 implemented
+  in 4 lanes + integration** (D-025, DESIGN §5.4): `m16-core` — InstanceNode
+  tree (root + Prototype.children), placement transforms, derived
+  non-accumulating hotspot operators (Move/Scale/Rotate/Stretch, shapes,
+  colors, attached), edit_context, explode, `.fcx` v3 + v2 migration
+  (42 core tests); `m16-backend` — tree-aware ops, 7 new registry commands,
+  edit-context confinement, recursive delete, occurrences, script dispatch
+  over InstanceIds (90 tests); `m16-protocol` — PROTOCOL §2.12 v3
+  (args.id = instance id, args.hotspots[key].operation), 2 new templates
+  (107 bun tests); `m16-ui-shell`+`m16-ui-wire` — browser v2 (occurrences,
+  delete warning, double-click insert), placement tool with ghost preview,
+  edit-context chrome + faded outside + Escape semantics, instance
+  rendering/selection/marquee/drag, hotspot operator dragging, instance
+  inspector, api.ts wrappers (tsc -b + vite build green). Integration: all
+  4 surfaces verified green; release binary boots (screenshot smoke);
+  interactive UX review pending. Known follow-ups: model.selection returns
+  entity ids only; script-frame attribution entity-wins on id collision;
+  14.10/14.11 still open.
 - **2026-11-28 (session 5 — release/distribution):** remote created
   (`origin = github.com/alfu32/firecanvas`). D-023: script-host packaging —
   `script-runtime/dist` ships as a Tauri bundle resource; launcher gains

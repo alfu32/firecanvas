@@ -55,7 +55,7 @@ interface HookInbound {
   data: unknown;
   init: unknown;
   self: unknown;
-  /** Prototype identity (`args.prototype`, DESIGN §5.3 / §2.12). */
+  /** Prototype identity (`args.prototype`, DESIGN §5.4 / §2.12). */
   prototype?: PrototypeInfo | null;
   /** Resolved property values (`args.properties`, §2.12). */
   properties?: PropertiesMap | null;
@@ -236,10 +236,14 @@ function makeArgs(hook: HookInbound): Record<string, unknown> {
     data: hook.data,
     init: hook.init,
     self: hook.self,
-    // Object prototypes & hotspots (DESIGN.md §5.3, D-019, §2.12): identity,
-    // resolved properties (instance values over prototype defaults) and
-    // resolved hotspot positions (reference + current, instance-resolved).
-    // All three are null for plain (non-prototype) instances.
+    // Dispatch identity (M16/D-025, §2.12): the InstanceId (string) for a
+    // prototype instance dispatch, the entity id for plain scripted entities.
+    id: hook.instanceId,
+    // Object prototypes & hotspots (DESIGN.md §5.4, D-019/D-025, §2.12):
+    // identity, resolved properties (instance values over prototype
+    // defaults) and resolved hotspot positions (reference + current +
+    // operation, instance-resolved). All three are null for plain
+    // (non-prototype) instances.
     prototype: hook.prototype ?? null,
     properties: hook.properties ?? null,
     hotspots: hook.hotspots ?? null,

@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use firecanvas_core::{
     load_document, save_document as save_document_file, Camera, Document, Entity, EntityKind,
-    EntityId, Point, ScriptData, Size, Style, TextData,
+    EntityId, Point, ScriptData, SelectionTarget, Size, Style, TextData,
 };
 
 use crate::state::{AppState, EntityPatch, ViewportSize};
@@ -142,8 +142,31 @@ pub fn create_entity(
         _ => {}
     }
 
-    let id = doc.add(entity);
+    let id = commit_new_entity(&mut doc, entity);
     Ok(id)
+}
+
+/// Insert a freshly built entity. While an **edit context** is active (M16
+/// §5.4), new entities are routed into the edited prototype's drawing with
+/// the coordinates as given — the UI sends **definition-local** coordinates
+/// while editing in place (the drawing id space continues past the current
+/// max, same convention core's explode uses); otherwise the entity is added
+/// to the root scene via `Document::add`.
+fn commit_new_entity(doc: &mut Document, mut entity: Entity) -> EntityId {
+    if let Some(ctx) = doc.edit_context {
+        let next = doc
+            .prototype(ctx)
+            .and_then(|p| p.drawing.iter().map(|e| e.id).max())
+            .unwrap_or(0)
+            + 1;
+        entity.id = next;
+        if let Some(p) = doc.prototype_mut(ctx) {
+            p.drawing.push(entity);
+        }
+        next
+    } else {
+        doc.add(entity)
+    }
 }
 
 /// Full-fidelity entity creation: every field the script `model.create` op
@@ -173,7 +196,7 @@ pub fn create_entity_full(
     }
     entity.script = script;
 
-    let id = doc.add(entity);
+    let id = commit_new_entity(&mut doc, entity);
     Ok(id)
 }
 
@@ -217,16 +240,16 @@ pub struct ModelPatch {
 }
 
 /// Apply a [`ModelPatch`] (the single mutation path for script-side updates,
-/// so semantics never fork from the command surface).
+/// so semantics never fork from the command surface). While an edit context
+/// is active (M16 §5.4) the patch is confined to the edited prototype's
+/// drawing entities; outside targets are rejected with a clear error.
 pub fn apply_model_patch(
     state: &AppState,
     id: EntityId,
     patch: &ModelPatch,
 ) -> Result<(), String> {
     let mut doc = state.doc.lock().expect("document mutex poisoned");
-    let entity = doc
-        .get_mut(id)
-        .ok_or_else(|| format!("no entity with id {id}"))?;
+    let entity = mutable_entity_target(&mut doc, id)?;
 
     if let Some(anchor) = patch.anchor {
         entity.anchor = anchor;
@@ -278,12 +301,42 @@ fn merge_style(current: &Style, patch: &Value) -> Result<Style, String> {
     serde_json::from_value(merged).map_err(|e| e.to_string())
 }
 
-/// Apply a (partial) patch to one entity.
+/// Mutable access to the entity an update targets, honoring the edit
+/// context (§5.4): with `edit_context` set, only the edited prototype's
+/// drawing entities are mutable; root-scene targets are rejected with a
+/// clear error. Without an edit context the root scene is the target.
+fn mutable_entity_target<'a>(
+    doc: &'a mut Document,
+    id: EntityId,
+) -> Result<&'a mut Entity, String> {
+    match doc.edit_context {
+        None => doc.get_mut(id).ok_or_else(|| format!("no entity with id {id}")),
+        Some(ctx) => {
+            if doc.get(id).is_some() {
+                return Err(format!(
+                    "entity {id} is outside the edit context (prototype {ctx}) — while \
+                     editing in place, only the edited prototype's drawing is mutable"
+                ));
+            }
+            if !doc.is_entity_within_edit_context(id, ctx) {
+                return Err(format!("no entity with id {id}"));
+            }
+            Ok(doc
+                .prototype_mut(ctx)
+                .expect("edit context prototype exists")
+                .drawing
+                .iter_mut()
+                .find(|e| e.id == id)
+                .expect("drawing entity existed (checked above)"))
+        }
+    }
+}
+
+/// Apply a (partial) patch to one entity. While an edit context is active
+/// (M16 §5.4) the patch is confined to the edited prototype's drawing.
 pub fn update_entity(state: &AppState, id: EntityId, patch: &EntityPatch) -> Result<(), String> {
     let mut doc = state.doc.lock().expect("document mutex poisoned");
-    let entity = doc
-        .get_mut(id)
-        .ok_or_else(|| format!("no entity with id {id}"))?;
+    let entity = mutable_entity_target(&mut doc, id)?;
 
     if let Some(x) = patch.x {
         entity.anchor.x = x;
@@ -330,23 +383,50 @@ pub fn update_entity(state: &AppState, id: EntityId, patch: &EntityPatch) -> Res
     Ok(())
 }
 
-/// Delete an entity; returns whether it existed.
+/// Delete an entity; returns whether it existed. While an edit context is
+/// active (M16 §5.4), deletion is confined to the edited prototype's drawing
+/// (drawing entities are removed from the drawing; root-scene targets are
+/// rejected).
 pub fn delete_entity(state: &AppState, id: EntityId) -> Result<bool, String> {
     let mut doc = state.doc.lock().expect("document mutex poisoned");
-    let removed = doc.remove(id).is_some();
+    let removed = match doc.edit_context {
+        Some(ctx) if doc.is_entity_within_edit_context(id, ctx) => {
+            let p = doc.prototype_mut(ctx).expect("edit context prototype exists");
+            let before = p.drawing.len();
+            p.drawing.retain(|e| e.id != id);
+            p.drawing.len() != before
+        }
+        Some(ctx) => {
+            if doc.get(id).is_some() {
+                return Err(format!(
+                    "entity {id} is outside the edit context (prototype {ctx}) — while \
+                     editing in place, only the edited prototype's drawing is mutable"
+                ));
+            }
+            false
+        }
+        None => doc.remove(id).is_some(),
+    };
     if removed {
         let mut sel = state.selection.lock().expect("selection mutex poisoned");
-        sel.retain(|s| *s != id);
+        sel.retain(|s| *s != SelectionTarget::Entity { id });
     }
     Ok(removed)
 }
 
 // ---------------------------------------------------------------- selection
 
-/// Replace the selection with `ids` (unknown ids are dropped).
-pub fn set_selection(state: &AppState, ids: Vec<EntityId>) {
+/// Replace the selection with `targets` (entities and/or instance placements
+/// — M16; unknown ids are dropped).
+pub fn set_selection(state: &AppState, targets: Vec<SelectionTarget>) {
     let doc = state.doc.lock().expect("document mutex poisoned");
-    let known: Vec<EntityId> = ids.into_iter().filter(|id| doc.get(*id).is_some()).collect();
+    let known: Vec<SelectionTarget> = targets
+        .into_iter()
+        .filter(|t| match t {
+            SelectionTarget::Entity { id } => doc.get(*id).is_some(),
+            SelectionTarget::Instance { id } => doc.find_instance(*id).is_some(),
+        })
+        .collect();
     drop(doc);
     *state.selection.lock().expect("selection mutex poisoned") = known;
 }
@@ -570,5 +650,83 @@ mod tests {
         assert!(err.contains("unknown style field"), "{err}");
         // absent fields touch nothing (kind can never change)
         assert!(apply_model_patch(&state, id, &ModelPatch::default()).is_ok());
+    }
+
+    // ------------------------------------------- edit-context confinement
+
+    /// A document with one prototype (empty drawing) whose edit context is
+    /// active, plus one root rect (id 1).
+    fn state_in_edit_context() -> (AppState, u64) {
+        let state = AppState::new();
+        // Root-scene rect BEFORE entering the context. Pinned at id 100 so it
+        // can never collide with the drawing's id space (which starts at 0/1).
+        {
+            let mut doc = state.doc.lock().unwrap();
+            doc.next_id = 100;
+        }
+        create_entity(&state, "rect", 0.0, 0.0, 10.0, 10.0, None, None).unwrap();
+        let mut doc = state.doc.lock().unwrap();
+        let proto_id = doc.add_prototype(firecanvas_core::Prototype {
+            id: 0,
+            name: "edited".into(),
+            ..Default::default()
+        });
+        doc.edit_context = Some(proto_id);
+        drop(doc);
+        (state, proto_id)
+    }
+
+    #[test]
+    fn edit_context_routes_creates_into_the_drawing() {
+        let (state, proto_id) = state_in_edit_context();
+        // While editing, creates land in the edited prototype's drawing with
+        // the coordinates as given (definition-local — UI converts).
+        let id = create_entity(&state, "rect", 5.0, 6.0, 20.0, 10.0, None, None).unwrap();
+        let doc = state.doc.lock().unwrap();
+        assert!(doc.get(id).is_none(), "not a root-scene entity");
+        let drawing = &doc.prototype(proto_id).unwrap().drawing;
+        assert_eq!(drawing.len(), 1);
+        assert_eq!(drawing[0].id, 1, "drawing id space continues past the max");
+        assert_eq!(drawing[0].anchor, Point::new(5.0, 6.0));
+    }
+
+    #[test]
+    fn edit_context_confines_updates_and_deletes() {
+        let (state, proto_id) = state_in_edit_context();
+        // create a drawing entity while editing
+        let drawing_id = create_entity(&state, "rect", 1.0, 1.0, 5.0, 5.0, None, None).unwrap();
+
+        // updating the root rect (id 100) is rejected (outside the context)
+        let err = update_entity(
+            &state,
+            100,
+            &EntityPatch { x: Some(9.0), ..Default::default() },
+        )
+        .unwrap_err();
+        assert!(err.contains("outside the edit context"), "{err}");
+        assert!(delete_entity(&state, 100).is_err());
+        assert!(apply_model_patch(
+            &state,
+            100,
+            &ModelPatch { anchor: Some(Point::new(9.0, 9.0)), ..Default::default() },
+        )
+        .is_err());
+
+        // updating / deleting the drawing entity works
+        update_entity(&state, drawing_id, &EntityPatch { x: Some(7.0), ..Default::default() })
+            .unwrap();
+        assert_eq!(
+            state.doc.lock().unwrap().prototype(proto_id).unwrap().drawing[0].anchor.x,
+            7.0
+        );
+        assert!(delete_entity(&state, drawing_id).unwrap());
+        assert_eq!(state.doc.lock().unwrap().prototype(proto_id).unwrap().drawing.len(), 0);
+
+        // unknown ids still report "not found" (not a confinement error)
+        assert!(delete_entity(&state, 999).is_err() || !delete_entity(&state, 999).unwrap());
+
+        // exit → root mutations work again
+        state.doc.lock().unwrap().edit_context = None;
+        assert!(update_entity(&state, 100, &EntityPatch { x: Some(3.0), ..Default::default() }).is_ok());
     }
 }

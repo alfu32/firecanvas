@@ -23,7 +23,7 @@ import type { Snapshot } from "@/types";
 import { themeToggleMeta, type AppTheme } from "@/theme";
 
 /** Canvas tools; "select" is the default (DESIGN.md §4). */
-export type Tool = "select" | "rect" | "ellipse" | "line" | "ink" | "text";
+export type Tool = "select" | "rect" | "ellipse" | "line" | "ink" | "text" | "insert";
 
 export const DEFAULT_TOOL: Tool = "select";
 
@@ -34,6 +34,7 @@ const TOOL_ICONS: Record<Tool, IconName> = {
   line: "line",
   ink: "ink",
   text: "text",
+  insert: "prototype",
 };
 
 const TOOL_TITLES: Record<Tool, string> = {
@@ -43,9 +44,10 @@ const TOOL_TITLES: Record<Tool, string> = {
   line: "Line",
   ink: "Ink",
   text: "Text",
+  insert: "Insert",
 };
 
-const TOOLS: Tool[] = ["select", "rect", "ellipse", "line", "ink", "text"];
+const TOOLS: Tool[] = ["select", "rect", "ellipse", "line", "ink", "text", "insert"];
 
 interface ToolbarProps {
   snapshot: Snapshot | null;
@@ -133,7 +135,9 @@ export function Toolbar({ snapshot, tool, onToolChange, onCommandRun, theme, onT
             title={
               t === "select"
                 ? "Select tool — drag entities to move, empty space to marquee-select (shift adds), handles to resize/rotate; middle-drag or space+drag pans"
-                : `${TOOL_TITLES[t]} tool — press, drag, release (click = default size at press point)`
+                : t === "insert"
+                  ? "Insert placement — double-click a prototype in the Prototypes panel, then click the canvas to place it (Esc cancels)"
+                  : `${TOOL_TITLES[t]} tool — press, drag, release (click = default size at press point)`
             }
             active={tool === t}
             onClick={() => onToolChange(t)}

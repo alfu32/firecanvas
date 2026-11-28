@@ -1,28 +1,30 @@
-//! Object prototypes & hotspots (DESIGN §5.3, DECISIONS D-019).
+//! Object prototypes & hotspots (DESIGN §5.3 as reworked by §5.4, D-019/D-025).
 //!
 //! A **prototype** is a first-class document citizen bundling a script
 //! source, a base drawing (plain entities, prototype-local coordinates),
-//! declared properties and hotspot definitions. Instances are `Scripted`
-//! entities carrying a [`PrototypeRef`] (and no own `script` — the source
-//! lives on the prototype).
+//! declared properties, hotspot definitions and **definition-owned child
+//! placements** ([`InstanceNode`]s, shared by all instances — M16).
 //!
-//! Resolution rules (binding):
+//! Since M16 instances are [`InstanceNode`]s in a tree
+//! (`Document.instances` roots + `Prototype.children`), NOT entities; see
+//! `crate::instance`. The resolution rules below are kept (D-025):
 //! - **Properties**: instance values win over prototype defaults
-//!   ([`PrototypeRef::resolved_properties`]). `Prototype`-scope edits change
-//!   the shared default and propagate to every instance (backend ops layer);
+//!   ([`InstanceNode::resolved_properties`]). `Prototype`-scope edits change
+//!   the shared default and propagate to every placement (backend ops layer);
 //!   `Instance`-scope edits write only that instance's `property_values`.
 //! - **Hotspots**: a hotspot has a prototype-local `reference` point (moved
 //!   only in the prototype editor) and a *current* point. `Instance`-mode
 //!   hotspots memorize the current point per instance
-//!   ([`PrototypeRef::hotspot_current`]); `Prototype`-mode hotspots are
+//!   ([`InstanceNode::hotspot_values`]); `Prototype`-mode hotspots are
 //!   shared — their "current" position **is** the reference point, so
 //!   resolution returns the reference for every instance.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Entity;
+use crate::instance::InstanceNode;
+use crate::{Entity, EntityId};
 
 /// Stable id of a [`Prototype`] within one document (allocated from
 /// `Document::next_prototype_id`, analogous to `next_id` for entities).
@@ -45,6 +47,10 @@ pub struct Prototype {
     pub properties: Vec<PrototypeProperty>,
     /// Prototype-level hotspot definitions.
     pub hotspots: Vec<HotspotDef>,
+    /// Nested placements owned by the DEFINITION (shared by all instances of
+    /// this prototype — M16, D-025; per-instance child overrides are future
+    /// work).
+    pub children: Vec<InstanceNode>,
 }
 
 /// One declared, instance-editable prototype parameter (DESIGN §5.3).
@@ -103,7 +109,7 @@ pub enum PropertyScope {
     Prototype,
 }
 
-/// A prototype-level hotspot definition (DESIGN §5.3).
+/// A prototype-level hotspot definition (DESIGN §5.4 — v3; §5.3 fields kept).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HotspotDef {
@@ -112,11 +118,20 @@ pub struct HotspotDef {
     /// Human label shown in the editor / on canvas.
     pub label: String,
     /// Reference point in **prototype-local** coordinates (moved only in the
-    /// prototype editor). For `Prototype`-mode hotspots it doubles as the
-    /// shared current point.
+    /// prototype editor). Operator anchor for v3; for `Prototype`-mode
+    /// hotspots it doubles as the shared current point.
     pub reference: [f32; 2],
     /// Where the current point lives (see [`HotspotMode`]).
     pub mode: HotspotMode,
+    /// Which affine operator the hotspot applies to its attached entities
+    /// (derived at resolution from the stored current — never accumulated).
+    pub operation: HotspotOperation,
+    /// Canvas handle shape.
+    pub shape: HotspotShape,
+    /// RGBA handle color (0–255 per channel).
+    pub color: [u8; 4],
+    /// Prototype-drawing entity ids the operator transforms at resolution.
+    pub attached: Vec<EntityId>,
 }
 
 impl Default for HotspotDef {
@@ -126,6 +141,21 @@ impl Default for HotspotDef {
             label: String::new(),
             reference: [0.0, 0.0],
             mode: HotspotMode::Instance,
+            operation: HotspotOperation::Move,
+            shape: HotspotShape::Square,
+            color: [255, 140, 0, 255],
+            attached: Vec::new(),
+        }
+    }
+}
+
+impl HotspotDef {
+    /// The current point this hotspot resolves to given the instance's
+    /// memorized values (prototype-local, §5.3 semantics).
+    pub fn resolved_current(&self, values: &HashMap<String, [f32; 2]>) -> [f32; 2] {
+        match self.mode {
+            HotspotMode::Prototype => self.reference,
+            HotspotMode::Instance => values.get(&self.key).copied().unwrap_or(self.reference),
         }
     }
 }
@@ -140,17 +170,38 @@ pub enum HotspotMode {
     Prototype,
 }
 
-/// The prototype link on a `Scripted` entity (DESIGN §5.3): which prototype
-/// the entity instantiates, its `Instance`-scope property values, and the
-/// memorized current points of `Instance`-mode hotspots.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[serde(default)]
-pub struct PrototypeRef {
-    pub prototype: PrototypeId,
-    /// Instance-scope property values (override prototype defaults).
-    pub property_values: HashMap<String, serde_json::Value>,
-    /// Memorized current points of `Instance`-mode hotspots, instance-local.
-    pub hotspot_current: HashMap<String, [f32; 2]>,
+/// The core hotspot operator set (DESIGN §5.4, D-025): which affine operator
+/// the hotspot applies to its attached entities at resolution. Derived from
+/// the stored current point — never accumulated. Wire tags are camelCase
+/// (`"move"`, `"scale"`, `"rotate"`, `"stretch"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HotspotOperation {
+    /// Translate attached entities by `current − reference`.
+    #[default]
+    Move,
+    /// Uniform scale about the attached-set bbox center by
+    /// `|current−pivot| / |reference−pivot|`.
+    Scale,
+    /// Rotate about that center by
+    /// `angle(current−pivot) − angle(reference−pivot)`.
+    Rotate,
+    /// Translate attached vertices on the +X side of `reference` by
+    /// `current − reference`.
+    Stretch,
+}
+
+/// Canvas handle shape of a hotspot (DESIGN §5.4). Wire tags camelCase
+/// (`"triangleUp"`, `"square"`, …).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HotspotShape {
+    TriangleUp,
+    #[default]
+    Square,
+    Circle,
+    Diamond,
+    TriangleDown,
 }
 
 impl Prototype {
@@ -162,49 +213,6 @@ impl Prototype {
     /// Look up a declared hotspot by key.
     pub fn hotspot(&self, key: &str) -> Option<&HotspotDef> {
         self.hotspots.iter().find(|h| h.key == key)
-    }
-}
-
-impl PrototypeRef {
-    /// Resolve the property values a script sees: instance values over
-    /// prototype defaults (DESIGN §5.3). Declared properties absent from
-    /// both maps are omitted. Sorted by key for deterministic wire output.
-    pub fn resolved_properties(&self, proto: &Prototype) -> BTreeMap<String, serde_json::Value> {
-        let mut out = BTreeMap::new();
-        for p in &proto.properties {
-            let value = self
-                .property_values
-                .get(&p.key)
-                .cloned()
-                .unwrap_or_else(|| p.default.clone());
-            out.insert(p.key.clone(), value);
-        }
-        out
-    }
-
-    /// Resolve the hotspot positions a script sees (DESIGN §5.3):
-    /// `Instance`-mode hotspots resolve to the memorized current point,
-    /// falling back to the reference; `Prototype`-mode hotspots resolve to
-    /// the reference (shared). Sorted by key for deterministic wire output.
-    pub fn resolved_hotspots(&self, proto: &Prototype) -> BTreeMap<String, [f32; 2]> {
-        let mut out = BTreeMap::new();
-        for h in &proto.hotspots {
-            let pos = match h.mode {
-                HotspotMode::Prototype => h.reference,
-                HotspotMode::Instance => self
-                    .hotspot_current
-                    .get(&h.key)
-                    .copied()
-                    .unwrap_or(h.reference),
-            };
-            out.insert(h.key.clone(), pos);
-        }
-        out
-    }
-
-    /// Whether `property_values` carries an explicit override for `key`.
-    pub fn has_property_override(&self, key: &str) -> bool {
-        self.property_values.contains_key(key)
     }
 }
 
@@ -292,28 +300,31 @@ mod tests {
                     label: "Pointer".into(),
                     reference: [5.0, 0.0],
                     mode: HotspotMode::Instance,
+                    ..Default::default()
                 },
                 HotspotDef {
                     key: "pivot".into(),
                     label: "Pivot".into(),
                     reference: [0.0, 5.0],
                     mode: HotspotMode::Prototype,
+                    ..Default::default()
                 },
             ],
+            ..Default::default()
         }
     }
 
-    fn instance_ref() -> PrototypeRef {
-        let mut r = PrototypeRef { prototype: 7, ..Default::default() };
-        r.property_values.insert("threshold".into(), json!(90));
-        r.hotspot_current.insert("pointer".into(), [3.0, 4.0]);
-        r
+    fn instance_node() -> InstanceNode {
+        let mut n = InstanceNode::new(1, 7, [0.0, 0.0]);
+        n.property_values.insert("threshold".into(), json!(90));
+        n.hotspot_values.insert("pointer".into(), [3.0, 4.0]);
+        n
     }
 
     #[test]
     fn resolved_properties_instance_over_prototype() {
         let p = proto();
-        let r = instance_ref();
+        let r = instance_node();
         let resolved = r.resolved_properties(&p);
         // instance override wins
         assert_eq!(resolved["threshold"], json!(90));
@@ -326,25 +337,33 @@ mod tests {
         assert_eq!(keys, vec!["accent", "threshold", "unit"]);
 
         // with no instance values at all, everything defaults
-        let bare = PrototypeRef { prototype: 7, ..Default::default() };
+        let bare = InstanceNode::new(1, 7, [0.0, 0.0]);
         let resolved = bare.resolved_properties(&p);
         assert_eq!(resolved["threshold"], json!(40));
+        assert!(!bare.has_property_override("threshold"));
+        assert!(r.has_property_override("threshold"));
     }
 
     #[test]
     fn resolved_hotspots_instance_current_and_prototype_reference() {
         let p = proto();
-        let r = instance_ref();
+        let r = instance_node();
         let resolved = r.resolved_hotspots(&p);
         // Instance mode: memorized current point wins…
         assert_eq!(resolved["pointer"], [3.0, 4.0]);
         // …and falls back to the reference when never moved.
-        let bare = PrototypeRef { prototype: 7, ..Default::default() };
+        let bare = InstanceNode::new(1, 7, [0.0, 0.0]);
         assert_eq!(bare.resolved_hotspots(&p)["pointer"], [5.0, 0.0]);
-        // Prototype mode: shared — always the reference, current map ignored.
-        let mut shared = instance_ref();
-        shared.hotspot_current.insert("pivot".into(), [9.0, 9.0]);
+        // Prototype mode: shared — always the reference, values map ignored.
+        let mut shared = instance_node();
+        shared.hotspot_values.insert("pivot".into(), [9.0, 9.0]);
         assert_eq!(shared.resolved_hotspots(&p)["pivot"], [0.0, 5.0]);
+        // HotspotDef::resolved_current mirrors both rules.
+        assert_eq!(p.hotspot("pointer").unwrap().resolved_current(&r.hotspot_values), [3.0, 4.0]);
+        assert_eq!(
+            p.hotspot("pivot").unwrap().resolved_current(&shared.hotspot_values),
+            [0.0, 5.0]
+        );
     }
 
     #[test]
@@ -378,25 +397,41 @@ mod tests {
             value["properties"][1]["kind"],
             json!({ "kind": "enum", "options": ["C", "F"] })
         );
-        // Hotspot wire shape: lowercase mode tag.
+        // Hotspot wire shape: lowercase mode tag + v3 operator/shape/color/
+        // attached fields with their defaults.
         assert_eq!(value["hotspots"][0]["mode"], json!("instance"));
         assert_eq!(value["hotspots"][1]["mode"], json!("prototype"));
+        assert_eq!(value["hotspots"][0]["operation"], json!("move"));
+        assert_eq!(value["hotspots"][0]["shape"], json!("square"));
+        assert_eq!(value["hotspots"][0]["color"], json!([255, 140, 0, 255]));
+        assert_eq!(value["hotspots"][0]["attached"], json!([]));
+        // Definition-owned child placements serialize as an empty array.
+        assert_eq!(value["children"], json!([]));
         let back: Prototype = serde_json::from_value(value).unwrap();
         assert_eq!(back, proto());
     }
 
     #[test]
-    fn prototype_ref_serde_roundtrip_and_defaults() {
-        let r = instance_ref();
-        let back: PrototypeRef =
-            serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
-        assert_eq!(back, r);
-        // Default ref: empty maps serialize as {} and deserialize back.
-        let bare = PrototypeRef { prototype: 3, ..Default::default() };
-        let back: PrototypeRef =
-            serde_json::from_value(serde_json::to_value(&bare).unwrap()).unwrap();
-        assert_eq!(back, bare);
-        assert!(!bare.has_property_override("threshold"));
-        assert!(r.has_property_override("threshold"));
+    fn hotspot_operation_and_shape_wire_tags() {
+        for (op, tag) in [
+            (HotspotOperation::Move, "move"),
+            (HotspotOperation::Scale, "scale"),
+            (HotspotOperation::Rotate, "rotate"),
+            (HotspotOperation::Stretch, "stretch"),
+        ] {
+            assert_eq!(serde_json::to_value(op).unwrap(), json!(tag));
+        }
+        for (shape, tag) in [
+            (HotspotShape::TriangleUp, "triangleUp"),
+            (HotspotShape::Square, "square"),
+            (HotspotShape::Circle, "circle"),
+            (HotspotShape::Diamond, "diamond"),
+            (HotspotShape::TriangleDown, "triangleDown"),
+        ] {
+            assert_eq!(serde_json::to_value(shape).unwrap(), json!(tag));
+        }
+        // Defaults: Move + Square.
+        assert_eq!(HotspotOperation::default(), HotspotOperation::Move);
+        assert_eq!(HotspotShape::default(), HotspotShape::Square);
     }
 }

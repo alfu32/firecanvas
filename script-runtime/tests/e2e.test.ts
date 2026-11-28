@@ -305,9 +305,9 @@ describe("e2e: host + workers", () => {
     await host.shutdown();
   });
 
-  test("all five built-in templates run end-to-end (D-012)", async () => {
+  test("all seven built-in templates run end-to-end (D-012)", async () => {
     const { host, col } = makeHost();
-    for (const tpl of ["blank", "chart", "table", "kpi-card", "data-panel"]) {
+    for (const tpl of ["blank", "chart", "table", "kpi-card", "data-panel", "hotspot-operator", "nested-composition"]) {
       const source = await readFile(new URL(`../templates/${tpl}.ts`, import.meta.url), "utf8");
       const start = col.messages.length;
       host.handleMessage(runScript({ scriptId: `tpl-${tpl}`, classKey: `tpl-${tpl}`, source }));

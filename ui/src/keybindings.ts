@@ -39,6 +39,10 @@ export interface KeybindingEntry {
   perSelected?: boolean;
   /** Static args, or per-entity args when `perSelected` is set. */
   args?: Record<string, unknown> | ((entity: Entity) => Record<string, unknown>);
+  /** M16 (§5.4): run once per selected INSTANCE (args per instance id). */
+  perInstance?: boolean;
+  /** Per-instance args when `perInstance` is set (default `{instanceId}`). */
+  argsForInstance?: (instanceId: number) => Record<string, unknown>;
   /** Allow firing while focus is in a text field (default: skip there). */
   allowInTextField?: boolean;
   /** Human-readable hint (palette / keybinding editor). */
@@ -85,6 +89,27 @@ export const KEYBINDINGS: KeybindingEntry[] = [
     perSelected: true,
     args: (e) => ({ id: e.id }),
     description: "Delete selected entities (Backspace)",
+  },
+  // ---- M16 (§5.4): instance selection (SelectionTarget "instance") --------
+  // Delete also removes selected INSTANCES: `handleKeybinding` dispatches the
+  // entity entry per selected entity and (jointly) the instance entry per
+  // selected instance; when only instances are selected the entity entry is
+  // skipped (empty selection) and these match instead.
+  {
+    id: "instance.delete",
+    key: "delete",
+    target: { kind: "command", commandId: "instance.delete" },
+    perInstance: true,
+    argsForInstance: (id) => ({ instanceId: id }),
+    description: "Delete selected instances",
+  },
+  {
+    id: "instance.delete.backspace",
+    key: "backspace",
+    target: { kind: "command", commandId: "instance.delete" },
+    perInstance: true,
+    argsForInstance: (id) => ({ instanceId: id }),
+    description: "Delete selected instances (Backspace)",
   },
   // undo/redo placeholders — registry entries arrive with the undo stack;
   // failed dispatch is reported, not thrown.
@@ -172,6 +197,8 @@ export function matchKeybinding(ev: KeyEventLike): KeybindingEntry | null {
 export interface KeybindingContext {
   /** Currently selected entities (for `perSelected` resolution). */
   selection: Entity[];
+  /** M16 (§5.4): currently selected instance ids (for `perInstance`). */
+  instanceSelection?: number[];
   setTool: (tool: Tool) => void;
   runCommand: (id: string, args?: unknown) => Promise<unknown>;
   /** Refresh the snapshot after mutations. */
@@ -179,6 +206,15 @@ export interface KeybindingContext {
   openCommandPanel: () => void;
   /** True when the event focus is inside a text-entry widget. */
   inTextField: boolean;
+  /** The active canvas tool (lets Escape entries reason about state). */
+  currentTool?: Tool;
+  /**
+   * M16 edit-context Escape semantics (§5.4): when the Escape entry matches
+   * AND the select tool is already active, this runs first — return true if
+   * it consumed the key (leaves the edit context); false/undefined falls
+   * through to the plain "back to select tool" behavior.
+   */
+  onEscapeWhenSelect?: () => boolean;
 }
 
 /**
@@ -187,14 +223,31 @@ export interface KeybindingContext {
  * placeholder commands that are not registered yet fail softly.
  */
 export function handleKeybinding(ev: KeyboardEvent, ctx: KeybindingContext): void {
-  const entry = matchKeybinding(ev);
+  let entry = matchKeybinding(ev);
   if (!entry) return;
+  // Empty entity selection: a perSelected entry would dispatch nothing — fall
+  // through to the next binding for the same combo (M16: instance.delete
+  // matches Delete/Backspace when only instances are selected).
+  if (entry.perSelected && ctx.selection.length === 0) {
+    const idx = KEYBINDINGS.indexOf(entry);
+    entry = KEYBINDINGS.slice(idx + 1).find((e) => matchesBinding(ev, e)) ?? entry;
+  }
   if (ctx.inTextField && !entry.allowInTextField) return;
 
   ev.preventDefault();
 
   switch (entry.target.kind) {
     case "tool":
+      // M16: Escape with Select already active → leave the edit context
+      // (tool/draft cancellation happened on the previous Escape, which
+      // landed here with a non-select tool).
+      if (
+        entry.target.tool === "select" &&
+        ctx.currentTool === "select" &&
+        ctx.onEscapeWhenSelect?.()
+      ) {
+        return;
+      }
       ctx.setTool(entry.target.tool);
       return;
     case "ui":
@@ -208,9 +261,27 @@ export function handleKeybinding(ev: KeyboardEvent, ctx: KeybindingContext): voi
           const args = typeof entry.args === "function" ? entry.args(entity) : entry.args;
           dispatches.push(ctx.runCommand(commandId, args));
         }
-      } else {
+      }
+      if (entry.perInstance) {
+        for (const id of ctx.instanceSelection ?? []) {
+          const args = entry.argsForInstance ? entry.argsForInstance(id) : { instanceId: id };
+          dispatches.push(ctx.runCommand(commandId, args));
+        }
+      }
+      if (!entry.perSelected && !entry.perInstance) {
         const args = typeof entry.args === "function" ? entry.args(undefined as never) : entry.args;
         dispatches.push(ctx.runCommand(commandId, args));
+      }
+      // M16 joint delete: the entity-delete entry matched with BOTH halves of
+      // the §5.4 selection present — the instance half rides the same user
+      // intent (Delete removes whatever is selected, entities + instances).
+      if (
+        entry.target.commandId === "entity.delete" &&
+        (ctx.instanceSelection?.length ?? 0) > 0
+      ) {
+        for (const id of ctx.instanceSelection!) {
+          dispatches.push(ctx.runCommand("instance.delete", { instanceId: id }));
+        }
       }
       void Promise.allSettled(dispatches).then(() => ctx.onChanged());
       return;

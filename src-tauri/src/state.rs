@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-use firecanvas_core::{Camera, Document, DrawCmd, EntityId};
+use firecanvas_core::{Camera, Document, DrawCmd, EntityId, InstanceId, SelectionTarget};
 
 use crate::script::protocol::{UiNode, UiPlacement};
 
@@ -34,15 +34,19 @@ pub struct AppState {
     pub doc: Mutex<Document>,
     /// Path the document was opened from / last saved to (for implicit save).
     pub file_path: Mutex<Option<PathBuf>>,
-    /// Currently selected entity ids (paint order irrelevant).
-    pub selection: Mutex<Vec<EntityId>>,
+    /// Currently selected targets — entities **and** instance placements
+    /// (M16, D-025; wire shape = core `SelectionTarget`:
+    /// `{"type":"entity","id":1}` / `{"type":"instance","id":3}`).
+    pub selection: Mutex<Vec<SelectionTarget>>,
     /// Last reported viewport size (for zoom-around-center).
     pub viewport: Mutex<ViewportSize>,
     /// Latest script-host output per scripted entity, keyed by script id
-    /// (the entity id as string — PROTOCOL.md §2.2). Filled by the script
-    /// supervisor (M6): latest `draw_list_frame`/`ui_frame`, panel placement
-    /// and per-entity error state. Exposed in the document snapshot and via
-    /// the `script-frames` event; the UI paints scripted drawables from it.
+    /// (the entity id or — M16 — the instance id as string — PROTOCOL.md
+    /// §2.2/§2.12). Filled by the script supervisor (M6): latest
+    /// `draw_list_frame`/`ui_frame`, panel placement and per-target error
+    /// state. Exposed in the document snapshot and via the `script-frames`
+    /// event; the UI paints scripted drawables from it (instances' frames are
+    /// keyed/painted by instance id).
     pub script_frames: Mutex<HashMap<String, ScriptFrameState>>,
 }
 
@@ -88,10 +92,15 @@ pub struct ScriptErrorState {
 /// error badge. Stored per script id in [`AppState::script_frames`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ScriptFrameState {
-    /// Script id (entity id as string).
+    /// Script id (entity id — or, for prototype placements, the `InstanceId`
+    /// as string, M16).
     pub script_id: String,
-    /// The owning entity, when the id is numeric (it always is today).
+    /// The owning entity, when the id addresses a `Scripted` entity.
     pub entity_id: Option<EntityId>,
+    /// The owning prototype placement, when the id addresses an
+    /// [`InstanceNode`] (M16 — the UI paints script_frames by instance id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance_id: Option<InstanceId>,
     /// Latest draw surface (`DrawList` body); `null` = no draw update yet /
     /// `canvas.done()` was returned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -111,11 +120,15 @@ pub struct ScriptFrameState {
 }
 
 /// Snapshot handed to the front-end for painting (`document.get`).
-/// (Response DTO only — no JsonSchema derive needed; schemas are for args.)
+/// The `document` payload carries the M16 instance tree (`instances`,
+/// `nextInstanceId`, `editContext` — core serde, camelCase for the new
+/// fields). (Response DTO only — no JsonSchema derive needed; schemas are
+/// for args.)
 #[derive(Debug, Clone, Serialize)]
 pub struct DocumentSnapshot {
     pub document: Document,
-    pub selection: Vec<EntityId>,
+    /// Selected targets (entities and/or instance placements — M16).
+    pub selection: Vec<SelectionTarget>,
     pub path: Option<String>,
     /// Per-scripted-entity latest drawables / UI trees / errors, ordered by
     /// entity id for stable diffs on the front-end.

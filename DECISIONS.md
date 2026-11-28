@@ -8,6 +8,7 @@ SUPERSEDED, pointing to their successor). Newest first.
 | ID | Date | Decision | Status |
 |----|------|----------|--------|
 | D-024 | 2026-11-28 | **Distribution: mirror the ArtCraft Crafting-Apps release shape in-repo** (user-directed; `uses:` of storytold/craft-common-actions rejected — cross-org dependency + a Tauri/Bun app does not fit their cargo/packaging conventions). Tag `v*` push → matrix: Linux x86_64+aarch64 (AppImage/deb/rpm + Craft-named portable tar.gz), macOS universal DMG (unsigned, user-accepted), Windows x64 MSI/NSIS (unsigned); release job assembles `SHA256SUMS.txt` and publishes the GitHub Release. AppGlider visibility via Craft conventions (AppStream metainfo + predictable asset names + checksums). Snap + MS Store listings prepared (`packaging/store/`); MS identity confirmed (`K3D0.firecanvas`, Store `9PGFMM75XLSG`, Win32/MSI submission route); snap name pending; project license undecided (`LicenseRef-Proprietary` meanwhile) | Accepted |
+| D-025 | 2026-11-28 | **M16: object prototypes reworked to the Meshcraft prototype/instance model** (user: "prototypes should be like ../meshcraft with the added ui hooks"; spec `../meshcraft/docs/rewrite/spec/objects.md`). Instances become an `InstanceNode` tree (root `Document.instances` + shared `Prototype.children`), not entities; hotspots gain the **core operator set** Move/Scale/Rotate/Stretch + shapes/colors/attached geometry (MULTIPLY_* rejected — 3D ops degenerate on 2D); **in-place definition editing** (`edit_context`, confined selection, faded outside, Escape/Close semantics); **explode** in scope; **xrefs deferred**; **dual-scope property resolution kept** (creation-copy rejected — D-019/D-022 propagation is built, tested and strictly more expressive). Details: §5.4 | Accepted |
 | D-023 | 2026-11-28 | **Script-host packaging (TASKS 6.11)**: `script-runtime/dist/` (compiled sidecar + `src/` + `node_modules/` shim + tsconfig) ships as a Tauri bundle **resource** (`bundle.resources` map → `dist/`); NOT `externalBin` (cannot ship the support tree). The launcher materializes the bundled dist into `<cacheDir>/firecanvas/host/dist` and spawns it from there (`packaged-cache` flavor) — install locations are read-only (AppImage squashfs, `/usr/lib`, Program Files) and the host writes its hot-load `.work` beside its own executable. Cache refreshes when the bundled binary is newer. Test hooks: `FC_BUNDLED_DIST_DIR` (synthetic bundled dist). Windows sidecar name is `firecanvas-script-host.exe` (`host_bin_name()`) | Accepted |
 | D-022 | 2025-11-26 | M14 integration bindings (prototype lanes, wave 3): (a) `prototype.delete` **deletes its instances** (detach would orphan Scripted entities; flip-later if user disagrees); (b) **Prototype-scope property set clears every instance's override** of that key (otherwise instance values would win resolution and silently swallow propagation); (c) `create_from_selection` **re-anchors** drawing entities to prototype-local coords (bounding-box origin) and renumbers them 0..n (drawing entities are prototype-internal); (d) `model.set_hotspot` (script-initiated) re-dispatches the moved-to instance with `changed={hotspot:key}` only on **cross-entity** moves — self-moves get no re-dispatch (script already knows; same-tick self-echo suppressed anyway). Known wart: affected instances currently also receive the generic `document_changed` plain re-dispatch → `onUpdate` runs twice per prototype-op mutation (TASKS 14.10) | Accepted |
 | D-021 | 2025-11-26 | Script-host lifecycle clarifications (host-bridge Q1–Q3): `selection.set` is NOT a document mutation → no `document_changed`; `document.new/open` do NOT emit synthetic external changes (host restart + full re-dispatch is the contract); the compiled script host ships as a **Tauri `externalBin` resource** (TASKS 6.11), not path-relative resolution | Accepted |
@@ -121,3 +122,50 @@ d.ts drift is a bug.**
   submission is manual via Partner Center using the built MSI (Win32 route,
   identity `K3D0.firecanvas`); macOS/Windows remain unsigned until certs
   exist.
+
+### D-025 — M16: Meshcraft-style prototype/instance model (2026-11-28)
+- **Context:** user direction — FireCanvas object prototypes should follow the
+  Meshcraft prototype/instance workflow (`../meshcraft/docs/rewrite/spec/objects.md`)
+  while keeping the M14 UI hooks (`onUiInit`/`onUiChanged`, JSX panels). A
+  4-question scope questionnaire settled: core hotspot operator set; full
+  nesting + in-place editing; explode now / xrefs later; keep dual-scope
+  property resolution.
+- **Decision (contract pinned in DESIGN §5.4):**
+  1. **Instance tree.** Instances stop being `Scripted` entities with
+     `PrototypeRef`; they become `InstanceNode { id, prototype, origin,
+     axis_u, axis_v, property_values, hotspot_values }` in a tree:
+     `Document.instances` (root scene) + `Prototype.children` (nested
+     placements owned by the definition, shared by all its instances —
+     per-instance child overrides are future work, matching Meshcraft's
+     "share child-layout templates" proposal). `.fcx` bumps to **v3**; v2
+     docs migrate (PrototypeRef entities → root InstanceNodes, entity
+     position/size → origin/scale, property/hotspot maps carried over).
+  2. **Hotspot operators.** `HotspotDef` gains `operation`
+     (Move|Scale|Rotate|Stretch — MULTIPLY_* rejected, 3D ops degenerate on a
+     2D canvas), `shape` (TriangleUp|Square|Circle|Diamond|TriangleDown),
+     `color: [u8;4]`, `attached: Vec<EntityId>`. Operators are **derived at
+     resolution from the immutable definition + the instance's stored
+     `current`** — never accumulated (Meshcraft invariant). Pivot = bbox
+     center of the attached set (documented simplification); Stretch is +X
+     directional for now.
+  3. **In-place definition editing.** `Document.edit_context: Option<PrototypeId>`;
+     enter/exit commands; backend confines mutations to the active context;
+     UI fades outside content, shows breadcrumb + Close-Object, Escape first
+     cancels the active tool then exits the context (Meshcraft user
+     correction 2026-11-04).
+  4. **Explode.** Resolved content baked into the parent context as ordinary
+     entities (drawing + recursively exploded children; script drawables →
+     static ink where shape-preserving, else dropped with warning). No
+     auto-created "exploded" prototype.
+  5. **Kept from M14:** dual-scope property resolution (instance over live
+     default), hotspot reference/current split, `model.set_hotspot`
+     re-dispatch with `changed` (D-022 bindings, now instance-id-addressed),
+     UI hooks. Delete-prototype keeps delete-all-instances binding, now
+     recursive, with the Meshcraft warning dialog; "one undoable transaction"
+     deferred until the undo stack exists.
+- **Consequences:** breaking wire changes (`prototype.property.set` /
+  `prototype.hotspot.set` now address `instanceId`s; `args.id` of instance
+  dispatch = InstanceId string); selection state must address both entities
+  and instances; hit-testing/rendering work over the resolved tree; TASKS
+  14.10/14.11 carry over. Lanes: m16-core → (m16-backend ∥ m16-protocol ∥
+  m16-ui) with the §5.4 shapes as the cross-lane contract.

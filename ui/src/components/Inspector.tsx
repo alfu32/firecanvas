@@ -29,13 +29,14 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { runCommand, scriptUiEvent } from "@/ipc";
-import type { Entity, Rgba, Snapshot } from "@/types";
+import type { Entity, InstanceNode, Rgba, Snapshot } from "@/types";
 import type { PrototypesState } from "@/prototypes/api";
 import type { PrototypeSummary } from "@/types";
 import { UiTreeRenderer } from "@/uirender/Renderer";
 import { DEMO_UI_TREE } from "@/uirender/demo";
 import type { UiEvent } from "@/uirender/types";
 import type { ScriptFrameState } from "@/types";
+import { InstanceEditor } from "@/components/InstanceEditor";
 
 interface InspectorProps {
   snapshot: Snapshot | null;
@@ -45,13 +46,47 @@ interface InspectorProps {
   placement: { x: number; y: number };
   /** Open the prototype editor (14.5). */
   onEditPrototype: (prototype: PrototypeSummary) => void;
+  /** M16 (16.4): double-click a browser row → insert-placement mode. */
+  onInsertPlacement?: (prototype: PrototypeSummary) => void;
+  /** M16 (16.5): selected instance ids (the §5.4 SelectionTarget instance half). */
+  selectedInstances?: number[];
+  /** M16 (16.5): document root instances (`document.instances`). */
+  instances?: InstanceNode[] | null;
+  /** M16 (16.5): active edit context (prototype id or null). */
+  editContextId?: number | null;
+  /** M16 (16.5): enter in-place editing (double-click instance parity). */
+  onEnterEditContext?: (prototypeId: number) => void;
+  /** M16 (16.5): instance selection changed (clearing after delete/explode). */
+  onInstanceSelectionChange?: (ids: number[]) => void;
   onCommandRun: () => void;
 }
 
-export function Inspector({ snapshot, prototypes, placement, onEditPrototype, onCommandRun }: InspectorProps) {
+export function Inspector({
+  snapshot,
+  prototypes,
+  placement,
+  onEditPrototype,
+  onInsertPlacement,
+  onCommandRun,
+  selectedInstances,
+  instances,
+  editContextId,
+  onEnterEditContext,
+  onInstanceSelectionChange,
+}: InspectorProps) {
   const selected = (snapshot?.document.entities ?? []).filter((e) =>
     (snapshot?.selection ?? []).includes(e.id),
   );
+  // M16 (16.5): instance targets of the selection (§5.4 SelectionTarget) —
+  // searched over document roots AND definition-owned children.
+  const instanceRoots = [...(instances ?? []), ...prototypes.prototypes.flatMap((p) => p.children ?? [])];
+  const selectedInstanceNodes = (selectedInstances ?? [])
+    .map((id) => findInstanceNode(instanceRoots, id))
+    .filter((n): n is InstanceNode => n != null);
+
+  // §5.4 inspector distinction: edited prototype / root scene context line
+  const editContextPrototype =
+    editContextId != null ? prototypes.prototypes.find((p) => p.id === editContextId) ?? null : null;
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -65,12 +100,35 @@ export function Inspector({ snapshot, prototypes, placement, onEditPrototype, on
         <TabsContent value="properties" className="min-h-0 flex-1">
           <ScrollArea className="h-full">
             <div className="flex flex-col gap-3 p-3">
-              {selected.length === 0 && (
+              {editContextPrototype && (
+                <div className="flex items-center gap-1.5 rounded-md bg-muted/50 px-2 py-1 text-[11px] text-muted-foreground">
+                  <Icon name="prototype" size={12} />
+                  editing <span className="font-medium text-foreground">{editContextPrototype.name}</span> in place
+                </div>
+              )}
+              {!editContextPrototype && (selected.length > 0 || selectedInstanceNodes.length > 0) && (
+                <div className="flex items-center gap-1.5 rounded-md bg-muted/50 px-2 py-1 text-[11px] text-muted-foreground">
+                  <Icon name="cursor" size={12} />
+                  root scene
+                </div>
+              )}
+              {selected.length === 0 && selectedInstanceNodes.length === 0 && (
                 <EmptyHint
                   icon="cursor"
-                  text="Nothing selected. Click an entity to select, drag empty space for marquee (shift adds), middle-drag or space+drag to pan."
+                  text="Nothing selected. Click an entity or instance to select, drag empty space for marquee (shift adds), middle-drag or space+drag to pan. Double-click an instance to edit its prototype in place."
                 />
               )}
+              {selectedInstanceNodes.map((n) => (
+                <InstanceEditor
+                  key={`instance-${n.id}`}
+                  instance={n}
+                  prototype={prototypes.prototypes.find((p) => p.id === n.prototype)}
+                  editContextId={editContextId}
+                  onEnterEditContext={onEnterEditContext}
+                  onCommandRun={onCommandRun}
+                  onInstanceSelectionChange={onInstanceSelectionChange}
+                />
+              ))}
               {selected.map((e) => (
                 <EntityEditor
                   key={e.id}
@@ -103,9 +161,9 @@ export function Inspector({ snapshot, prototypes, placement, onEditPrototype, on
         <TabsContent value="prototypes" className="min-h-0 flex-1">
           <PrototypeBrowser
             state={prototypes}
-            entities={snapshot?.document.entities ?? []}
             placement={placement}
             onEdit={onEditPrototype}
+            onInsertPlacement={onInsertPlacement}
             onCommandRun={onCommandRun}
           />
         </TabsContent>
@@ -121,6 +179,16 @@ function EmptyHint({ icon, text }: { icon: "cursor"; text: string }) {
       <span className="text-xs text-muted-foreground">{text}</span>
     </div>
   );
+}
+
+/** Depth-first instance-node lookup (document roots + definition children). */
+function findInstanceNode(nodes: InstanceNode[], id: number): InstanceNode | null {
+  for (const n of nodes) {
+    if (n.id === id) return n;
+    const inChild = findInstanceNode(n.children ?? [], id);
+    if (inChild) return inChild;
+  }
+  return null;
 }
 
 // -------------------------------------------------------------- color utils

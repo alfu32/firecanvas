@@ -28,7 +28,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { cameraSet, runCommand } from "@/ipc";
-import type { Entity, PrototypeSummary, Snapshot } from "@/types";
+import {
+  instanceAddChild,
+  instanceTransform,
+  instantiatePrototype,
+  setInstanceHotspot,
+} from "@/prototypes/api";
+import type { Entity, InstanceNode, PrototypeSummary, Snapshot } from "@/types";
 import type { Tool } from "@/components/Toolbar";
 import {
   ROTATE_SNAP_STEP,
@@ -42,8 +48,17 @@ import {
   rotateEntity,
   snappedMoveDelta,
   snapPoint,
+  snapVal,
   screenToWorld as editScreenToWorld,
 } from "./editing";
+import {
+  applyPoint,
+  invertPlacement,
+  occurrenceHotspots,
+  resolveInstances,
+  transformDrawCmds,
+  type ResolvedOccurrence,
+} from "./instances";
 import {
   CANVAS_BG,
   drawCreationPreview,
@@ -51,6 +66,8 @@ import {
   drawEntity,
   drawGrid,
   drawHotspotHandle,
+  drawInsertPreview,
+  drawInstanceOverlay,
   drawMarquee,
   drawScriptErrorBadge,
   drawSelectionOverlay,
@@ -65,6 +82,23 @@ interface CanvasViewProps {
   snap: boolean;
   /** Prototype registry (§5.3) — hotspot defs for instance dragging (14.7). */
   prototypes: PrototypeSummary[];
+  /**
+   * M16 (16.4): the prototype chosen for the insert-placement tool
+   * (double-click in the browser). Null with the insert tool active ⇒ the
+   * canvas shows a "pick a prototype" hint and clicks do nothing.
+   */
+  insertPrototype?: PrototypeSummary | null;
+  /**
+   * M16 (16.5): selected INSTANCE ids (the instance half of the §5.4
+   * SelectionTarget selection — the entity half stays in `snapshot.selection`).
+   */
+  selectedInstances?: number[];
+  /** Instance selection changed (click / marquee / shift-toggle). */
+  onInstanceSelectionChange?: (ids: number[]) => void;
+  /** M16 (16.5): active edit context (prototype id) — fades + confines picking. */
+  editContextId?: number | null;
+  /** M16 (16.5): double-click an instance → enter in-place editing. */
+  onEnterEditContext?: (prototypeId: number) => void;
   onCommandRun: () => void;
   /** Report the viewport size up (App uses it to compute placement points). */
   onViewportChange?: (size: { width: number; height: number }) => void;
@@ -89,6 +123,22 @@ interface EditPreview {
   rotate?: { id: number; rotation: number };
   /** Hotspot current-point drag preview (M14.7): prototype-local point. */
   hotspot?: { id: number; key: string; point: WorldPoint };
+  /**
+   * M16 (16.5) instance drag-move preview: world-unit delta applied to the
+   * drag-start origins of the selected placements (resolution re-derives the
+   * whole subtree, children included).
+   */
+  instanceMove?: {
+    ids: number[];
+    starts: Map<number, [number, number]>;
+    dx: number;
+    dy: number;
+  };
+  /**
+   * M16 (16.5) instance hotspot operator drag: the live PROTOTYPE-LOCAL
+   * current point; resolution re-applies the derived operator client-side.
+   */
+  instanceHotspot?: { instanceId: number; key: string; local: [number, number] };
 }
 
 type Drag =
@@ -99,10 +149,19 @@ type Drag =
   | { kind: "marquee"; start: WorldPoint; current: WorldPoint; additive: boolean }
   | { kind: "create"; draft: CreationDraft }
   /** Instance-mode hotspot current-point drag (M14.7) → `hotspot.set`. */
-  | { kind: "hotspot"; entityId: number; key: string; origin: WorldPoint; start: WorldPoint };
+  | { kind: "hotspot"; entityId: number; key: string; origin: WorldPoint; start: WorldPoint }
+  /** M16 insert placement (16.4): press → release commits `prototype.instantiate`. */
+  | { kind: "insert"; start: WorldPoint }
+  /** M16 (16.5): drag-move of selected instances → `instance.transform`. */
+  | { kind: "instanceMove"; start: WorldPoint; ids: number[]; starts: Map<number, [number, number]> }
+  /** M16 (16.5): instance hotspot operator drag → `prototype.hotspot.set`. */
+  | { kind: "instanceHotspot"; instanceId: number; key: string };
 
 /** Grab radius for hotspot handles (screen px). */
 const HOTSPOT_HIT_PX = 11;
+
+/** Alpha for content OUTSIDE the active edit context (§5.4: faded, unpickable). */
+const EDIT_CONTEXT_FADE = 0.25;
 
 /** Drag shorter than this (screen px) commits a default-size entity. */
 const CLICK_THRESHOLD_PX = 4;
@@ -121,7 +180,7 @@ const PICK_TOLERANCE_PX = 6;
 const INK_MIN_POINT_DIST = 2;
 
 /** Default sizes for click-committed entities (world units). */
-const DEFAULT_SIZES: Record<Exclude<Tool, "select">, { w: number; h: number }> = {
+const DEFAULT_SIZES: Record<Exclude<Tool, "select" | "insert">, { w: number; h: number }> = {
   rect: { w: 120, h: 80 },
   ellipse: { w: 120, h: 80 },
   line: { w: 100, h: 0 },
@@ -129,7 +188,19 @@ const DEFAULT_SIZES: Record<Exclude<Tool, "select">, { w: number; h: number }> =
   text: { w: 160, h: 40 },
 };
 
-export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onViewportChange }: CanvasViewProps) {
+export function CanvasView({
+  snapshot,
+  tool,
+  snap,
+  prototypes,
+  insertPrototype,
+  selectedInstances,
+  onInstanceSelectionChange,
+  editContextId,
+  onEnterEditContext,
+  onCommandRun,
+  onViewportChange,
+}: CanvasViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [viewport, setViewport] = useState({ width: 800, height: 600 });
@@ -140,6 +211,67 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [cursor, setCursor] = useState("default");
   const [spaceHeld, setSpaceHeld] = useState(false);
+  /** M16 insert placement: live pointer position (snapped), preview anchor. */
+  const [insertCursor, setInsertCursor] = useState<WorldPoint | null>(null);
+
+  // ---- M16 (16.5): instance-tree resolution (client mirror of core §5.4).
+  // Re-runs on snapshot/registry changes AND during drag previews (origin /
+  // hotspot overrides) so the whole subtree re-derives live.
+  const editCtxActive = editContextId != null;
+  const originOverride = useMemo(() => {
+    const im = preview?.instanceMove;
+    if (!im) return undefined;
+    const m = new Map<number, [number, number]>();
+    for (const id of im.ids) {
+      const s = im.starts.get(id);
+      if (s) m.set(id, [s[0] + im.dx, s[1] + im.dy]);
+    }
+    return m;
+  }, [preview]);
+  const hotspotOverride = useMemo(() => {
+    const ih = preview?.instanceHotspot;
+    if (!ih) return undefined;
+    return new Map([[ih.instanceId, new Map([[ih.key, ih.local]])]]);
+  }, [preview]);
+  const resolution = useMemo(
+    () =>
+      resolveInstances({
+        instances: snapshot?.document.instances ?? [],
+        prototypes,
+        editContext: editContextId ?? null,
+        originOverride,
+        hotspotOverride,
+      }),
+    [snapshot, prototypes, editContextId, originOverride, hotspotOverride],
+  );
+  const occurrenceById = useMemo(
+    () => new Map(resolution.occurrences.map((o) => [o.instanceId, o] as const)),
+    [resolution],
+  );
+  // InstanceNode lookup (stored hotspotValues / propertyValues): document
+  // roots + definition-owned children from every prototype.
+  const instanceNodeById = useMemo(() => {
+    const out = new Map<number, InstanceNode>();
+    const walk = (nodes: InstanceNode[] | undefined | null) => {
+      for (const n of nodes ?? []) {
+        out.set(n.id, n);
+        walk(n.children);
+      }
+    };
+    walk(snapshot?.document.instances);
+    for (const p of prototypes) walk(p.children);
+    return out;
+  }, [snapshot?.document.instances, prototypes]);
+
+  /**
+   * Entities subject to select-tool interaction: the edited prototype's
+   * definition drawing while an edit context is active, the root scene
+   * otherwise (§5.4 editing isolation — outside content is not pickable).
+   */
+  const activeEntities = useMemo(
+    () => (editCtxActive ? resolution.definition?.entities ?? [] : snapshot?.document.entities ?? []),
+    [editCtxActive, resolution, snapshot],
+  );
 
   const cameraDirty = useRef(false);
   const dragRef = useRef<Drag | null>(null);
@@ -236,7 +368,16 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
             ? [preview.hotspot.point.x, preview.hotspot.point.y]
             : null;
         const point = dragged ? { x: dragged[0], y: dragged[1] } : { x: local[0], y: local[1] };
-        return { key: def.key, label: def.label || def.key, mode: def.mode, point };
+        // M16 (§5.4): pass the optional shape/color through; draw.ts falls
+        // back to the M14 look when the backend hasn't landed them.
+        return {
+          key: def.key,
+          label: def.label || def.key,
+          mode: def.mode,
+          point,
+          shape: def.shape,
+          color: def.color,
+        };
       });
     },
     [prototypes, preview],
@@ -258,6 +399,68 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
       return null;
     },
     [tool, resolvedHotspots],
+  );
+
+  // ---- M16 (16.5): instance picking — resolved transformed geometry, bbox
+  // test like core's `hit_test_target` (entity-first; instances by resolved
+  // bbox). Deepest occurrence wins (children before parents). Outside the
+  // edit context occurrences are not hit-testable (§5.4).
+  const pickInstanceOccurrence = useCallback(
+    (world: WorldPoint, tolWorld = 0): ResolvedOccurrence | null => {
+      const candidates = resolution.occurrences
+        // instanceId −1 = the edited DEFINITION render (its entities go
+        // through the entity picking path above; it is not an instance)
+        .filter((o) => o.bbox && o.instanceId >= 0 && (!editCtxActive || o.inside))
+        .sort((a, b) => b.depth - a.depth);
+      for (const o of candidates) {
+        const b = o.bbox!;
+        if (
+          world.x >= b.x - tolWorld &&
+          world.y >= b.y - tolWorld &&
+          world.x <= b.x + b.w + tolWorld &&
+          world.y <= b.y + b.h + tolWorld
+        ) {
+          return o;
+        }
+      }
+      return null;
+    },
+    [resolution, editCtxActive],
+  );
+
+  /** Resolved hotspot handles of the single selected instance (16.5). */
+  const instanceHotspotHandles = useCallback(
+    (instanceId: number): ResolvedOccurrence | null => {
+      const occ = occurrenceById.get(instanceId);
+      if (!occ || !(!editCtxActive || occ.inside)) return null;
+      return occ;
+    },
+    [occurrenceById, editCtxActive],
+  );
+
+  /** Instance hotspot handle under the pointer (screen-space, 16.5). */
+  const hitInstanceHotspot = useCallback(
+    (sx: number, sy: number, cam: Cam): { occ: ResolvedOccurrence; handle: ReturnType<typeof occurrenceHotspots>[number] } | null => {
+      if (tool !== "select" || (selectedInstances ?? []).length !== 1) return null;
+      const occ = instanceHotspotHandles(selectedInstances![0]);
+      if (!occ) return null;
+      const node = instanceNodeById.get(occ.instanceId);
+      const proto = prototypes.find((p) => p.id === occ.prototypeId);
+      const drag = preview?.instanceHotspot;
+      const override =
+        drag && drag.instanceId === occ.instanceId
+          ? new Map([[drag.key, drag.local]])
+          : undefined;
+      for (const h of occurrenceHotspots(occ, proto, node?.hotspotValues, override)) {
+        const s = {
+          x: (h.world.x + cam.pan_x) * cam.zoom,
+          y: (h.world.y + cam.pan_y) * cam.zoom,
+        };
+        if (Math.hypot(s.x - sx, s.y - sy) <= HOTSPOT_HIT_PX) return { occ, handle: h };
+      }
+      return null;
+    },
+    [tool, selectedInstances, instanceHotspotHandles, instanceNodeById, prototypes, preview],
   );
 
   // ---- painting
@@ -282,47 +485,169 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
 
     drawGrid(ctx, camera, w, h, snap ? SNAP_GRID : null);
 
-    const entities = snapshot?.document.entities ?? [];
+    const docEntities = snapshot?.document.entities ?? [];
     const selection = snapshot?.selection ?? [];
-    const painted = entities.map(applyPreview);
 
-    for (const e of painted) drawEntity(ctx, e, camera);
-
-    // ---- scripted entities (M6.12): paint the latest DrawList frame,
-    // translated by the instance anchor + camera. Frame lookup from the
-    // snapshot's script_frames (state.rs ScriptFrameState.draw).
+    // script frames (M6.12): per-entity frames (entity_id set) + M16
+    // instance-dispatch frames (entity_id null, script_id = InstanceId string)
     const frames = snapshot?.script_frames ?? [];
     const frameByEntity = new Map<number, (typeof frames)[number]>();
     for (const f of frames) {
       if (f.entity_id != null) frameByEntity.set(f.entity_id, f);
     }
+
+    // ---- M16 (16.5): content OUTSIDE the active edit context renders faded
+    // (§5.4 editing isolation). Entities fade via cloned styles (drawEntity
+    // owns globalAlpha); script drawables fade via a globalAlpha wrapper.
+    const fadeRoot = editCtxActive && !resolution.rootEntitiesInside;
+    const faded = (e: Entity): Entity =>
+      fadeRoot ? { ...e, style: { ...e.style, opacity: e.style.opacity * EDIT_CONTEXT_FADE } } : e;
+
+    // faded root scene (only while editing — otherwise it IS the active set)
+    if (editCtxActive) {
+      for (const e of docEntities) drawEntity(ctx, faded(e), camera);
+      for (const e of docEntities) {
+        if (e.kind !== "Scripted") continue;
+        const frame = frameByEntity.get(e.id);
+        if (frame?.draw && frame.draw.length > 0) {
+          ctx.globalAlpha = EDIT_CONTEXT_FADE;
+          drawDrawCmds(ctx, frame.draw, e.anchor, camera);
+          ctx.globalAlpha = 1;
+        }
+      }
+    }
+
+    // ---- the ACTIVE (pickable/selectable) entity set: the edited
+    // definition's drawing while editing, the root scene otherwise.
+    const painted = activeEntities.map(applyPreview);
+    for (const e of painted) drawEntity(ctx, e, camera);
+
+    // ---- scripted entities (M6.12): paint the latest DrawList frame,
+    // translated by the instance anchor + camera. Frame lookup from the
+    // snapshot's script_frames (state.rs ScriptFrameState.draw).
     for (const e of painted) {
       if (e.kind !== "Scripted") continue;
       const frame = frameByEntity.get(e.id);
-      if (frame?.draw && frame.draw.length > 0) drawDrawCmds(ctx, frame.draw, e.anchor, camera);
+      if (frame?.draw && frame.draw.length > 0) {
+        drawDrawCmds(ctx, frame.draw, e.anchor, camera);
+      }
     }
 
-    const zIndexOf = new Map(entities.map((e, i) => [e.id, i + 1]));
-    for (const id of selection) {
-      const e = painted.find((en) => en.id === id);
-      if (!e) continue;
-      const idx = zIndexOf.get(id) ?? 1;
-      drawSelectionOverlay(ctx, e, camera, {
-        dashPhase,
-        zIndex: idx,
-        handles: selection.length === 1 && !preview?.move,
-        rotateDeg: preview?.rotate?.id === id ? preview.rotate.rotation : null,
-      });
+    // ---- M16 (16.5): instance tree — resolved occurrences in DFS order
+    // (parents before children; the edited definition paints last / on top).
+    // Script drawables are keyed by INSTANCE id (§5.4: `args.id` of an
+    // instance dispatch is the InstanceId string; entity_id is null on those
+    // frames) and re-transformed by the occurrence's operator transforms +
+    // world placement.
+    const frameByInstance = new Map<number, (typeof frames)[number]>();
+    for (const f of frames) {
+      if (f.entity_id != null) continue;
+      const n = Number(f.script_id);
+      if (Number.isFinite(n)) frameByInstance.set(n, f);
+    }
+    for (const occ of resolution.occurrences) {
+      const fade = editCtxActive && !occ.inside;
+      const drawList = fade
+        ? occ.entities.map((e) => ({ ...e, style: { ...e.style, opacity: e.style.opacity * EDIT_CONTEXT_FADE } }))
+        : occ.entities;
+      for (const e of drawList) drawEntity(ctx, e, camera);
+      const frame = frameByInstance.get(occ.instanceId);
+      if (frame?.draw && frame.draw.length > 0) {
+        if (fade) ctx.globalAlpha = EDIT_CONTEXT_FADE;
+        drawDrawCmds(ctx, transformDrawCmds(frame.draw, occ.hotspotTransforms, occ.world), { x: 0, y: 0 }, camera);
+        if (fade) ctx.globalAlpha = 1;
+      }
+      // §5.4: a cyclic placement surfaces as an error badge — never a hang
+      if (occ.broken && occ.bbox) {
+        const b = occ.bbox;
+        ctx.save();
+        ctx.strokeStyle = "#dc2626";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(
+          (b.x + camera.pan_x) * camera.zoom,
+          (b.y + camera.pan_y) * camera.zoom,
+          b.w * camera.zoom,
+          b.h * camera.zoom,
+        );
+        ctx.setLineDash([]);
+        ctx.font = "10px ui-monospace, monospace";
+        ctx.fillStyle = "#dc2626";
+        ctx.textBaseline = "bottom";
+        ctx.fillText("cycle — placement not rendered", (b.x + camera.pan_x) * camera.zoom, (b.y + camera.pan_y) * camera.zoom - 2);
+        ctx.restore();
+      }
+    }
+
+    const zIndexOf = new Map(activeEntities.map((e, i) => [e.id, i + 1] as const));
+    if (!fadeRoot) {
+      for (const id of selection) {
+        const e = painted.find((en) => en.id === id);
+        if (!e) continue;
+        const idx = zIndexOf.get(id) ?? 1;
+        drawSelectionOverlay(ctx, e, camera, {
+          dashPhase,
+          zIndex: idx,
+          handles: selection.length === 1 && !preview?.move,
+          rotateDeg: preview?.rotate?.id === id ? preview.rotate.rotation : null,
+        });
+      }
     }
 
     // ---- hotspot handles (M14.7): single selected scripted instance only.
     // Instance-mode current points are live handles; prototype-mode points
     // render the locked/shared visual (draw.ts).
-    if (selection.length === 1) {
+    if (!fadeRoot && selection.length === 1) {
       const e = painted.find((en) => en.id === selection[0] && en.kind === "Scripted");
       if (e) {
         for (const hs of resolvedHotspots(e)) {
           drawHotspotHandle(ctx, hs, e.anchor, camera, { active: hs.mode !== "Prototype" });
+        }
+      }
+    }
+
+    // ---- M16 (16.5): instance selection overlays + operator handles.
+    for (const id of selectedInstances ?? []) {
+      const occ = occurrenceById.get(id);
+      if (!occ || occ.instanceId < 0 || !occ.bbox || (editCtxActive && !occ.inside)) continue;
+      drawInstanceOverlay(ctx, occ.bbox, `#${occ.instanceId} ${occ.prototypeName}`, camera, dashPhase);
+      // placement-origin cross (what a drag-move commits)
+      const s = {
+        x: (occ.world.origin[0] + camera.pan_x) * camera.zoom,
+        y: (occ.world.origin[1] + camera.pan_y) * camera.zoom,
+      };
+      ctx.strokeStyle = "#1f6feb";
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(s.x - 5, s.y);
+      ctx.lineTo(s.x + 5, s.y);
+      ctx.moveTo(s.x, s.y - 5);
+      ctx.lineTo(s.x, s.y + 5);
+      ctx.stroke();
+    }
+
+    // single selected instance → its prototype's instance-mode operator
+    // handles, in world space, def shape/color (§5.4); the dragged one glows.
+    if ((selectedInstances ?? []).length === 1) {
+      const occ = instanceHotspotHandles(selectedInstances![0]);
+      if (occ) {
+        const node = instanceNodeById.get(occ.instanceId);
+        const proto = prototypes.find((p) => p.id === occ.prototypeId);
+        const drag = preview?.instanceHotspot;
+        const override =
+          drag && drag.instanceId === occ.instanceId
+            ? new Map([[drag.key, drag.local]])
+            : undefined;
+        for (const h of occurrenceHotspots(occ, proto, node?.hotspotValues, override)) {
+          const hs: HotspotHandle = {
+            key: h.key,
+            label: h.label,
+            mode: h.locked ? "Prototype" : "Instance",
+            point: h.world,
+            shape: h.shape,
+            color: h.color,
+          };
+          drawHotspotHandle(ctx, hs, { x: 0, y: 0 }, camera, { active: !h.locked });
         }
       }
     }
@@ -336,7 +661,13 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
 
     if (marquee) drawMarquee(ctx, marquee, camera, dashPhase);
     if (creation) drawCreationPreview(ctx, creation, tool, camera, dashPhase);
-  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots]);
+
+    // ---- insert placement (M16 16.4): live wireframe of the chosen
+    // prototype's base drawing under the cursor (identity transform).
+    if (tool === "insert" && insertPrototype && insertCursor) {
+      drawInsertPreview(ctx, insertPrototype.drawing ?? [], insertCursor, camera, dashPhase);
+    }
+  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById]);
 
   // ---- debounced camera sync to backend
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -396,6 +727,14 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
       }
       if (ev.button !== 0) return;
 
+      // ---- M16 insert placement: press → release commits; the preview
+      // already follows the pointer, so release position is the commit point.
+      if (tool === "insert") {
+        dragRef.current = { kind: "insert", start: world };
+        setInsertCursor(snap ? snapPoint(world) : world);
+        return;
+      }
+
       // ---- creation tools: press plants the first corner/point (§4 contract)
       if (tool !== "select") {
         // snap the press point; ink keeps its path freehand (only the first
@@ -409,7 +748,9 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
       }
 
       // ---- select tool owns the left button (§4)
-      const entities = snapshot?.document.entities ?? [];
+      // M16 (16.5): with an edit context active the pickable set is the
+      // edited definition's drawing (root scene is faded + unpickable).
+      const entities = activeEntities;
       const selection = snapshot?.selection ?? [];
 
       // 1) handles of a single selection (screen space, before entity picking)
@@ -449,6 +790,28 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
         }
       }
 
+      // 1.6) M16 (16.5): hotspot OPERATOR handles of the single selected
+      // instance — drag updates the prototype-local current (inverse
+      // placement transform), the derived operator previews client-side,
+      // release commits `prototype.hotspot.set {instanceId, key, current}`.
+      const instHs = hitInstanceHotspot(sx, sy, cam);
+      if (instHs && !instHs.handle.locked) {
+        dragRef.current = {
+          kind: "instanceHotspot",
+          instanceId: instHs.handle.instanceId,
+          key: instHs.handle.key,
+        };
+        setPreview({
+          instanceHotspot: {
+            instanceId: instHs.handle.instanceId,
+            key: instHs.handle.key,
+            local: instHs.handle.local,
+          },
+        });
+        setCursor("grabbing");
+        return;
+      }
+
       // 2) entity picking → move or (shift-)select
       const hit = pickEntity(entities, world, PICK_TOLERANCE_PX / cam.zoom);
       if (hit) {
@@ -465,9 +828,42 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
         if (!selection.includes(hit.id)) {
           // plain click on an unselected entity: select it and start moving it
           void runCommand("selection.set", { ids: [hit.id] }).catch(() => {});
+          // §5.4 selection is one target set: entity click clears instances
+          if (!ev.shiftKey && (selectedInstances?.length ?? 0) > 0) onInstanceSelectionChange?.([]);
         }
         const ids = selection.includes(hit.id) ? selection : [hit.id];
         dragRef.current = { kind: "move", start: world, ids };
+        setCursor("move");
+        return;
+      }
+
+      // 2.5) M16 (16.5): instance picking (resolved bbox, deepest first) —
+      // click-select, shift-click toggles, press starts a placement drag.
+      const occ = pickInstanceOccurrence(world, PICK_TOLERANCE_PX / cam.zoom);
+      if (occ) {
+        const prev = selectedInstances ?? [];
+        let next: number[];
+        if (ev.shiftKey) {
+          next = prev.includes(occ.instanceId)
+            ? prev.filter((id) => id !== occ.instanceId)
+            : [...prev, occ.instanceId];
+        } else if (!prev.includes(occ.instanceId)) {
+          next = [occ.instanceId];
+        } else {
+          next = prev;
+        }
+        onInstanceSelectionChange?.(next);
+        // selection is one §5.4 target set: clicking an instance clears the
+        // backend's entity selection (kept when shift-adding).
+        if (!ev.shiftKey && selection.length > 0) {
+          void runCommand("selection.set", { ids: [] }).catch(() => {});
+        }
+        const starts = new Map<number, [number, number]>();
+        for (const id of next) {
+          const o = occurrenceById.get(id);
+          if (o) starts.set(id, [o.world.origin[0], o.world.origin[1]]);
+        }
+        dragRef.current = { kind: "instanceMove", start: world, ids: next.filter((id) => starts.has(id)), starts };
         setCursor("move");
         return;
       }
@@ -476,7 +872,7 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
       dragRef.current = { kind: "marquee", start: world, current: world, additive: ev.shiftKey };
       setMarquee({ x: world.x, y: world.y, w: 0, h: 0 });
     },
-    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview, hitHotspot],
+    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onInstanceSelectionChange, occurrenceById],
   );
 
   // ------------------------------------------------------------- move
@@ -489,7 +885,14 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
       // ---- hover cursor (no active drag)
       if (!drag) {
         const world = screenToWorld(ev.clientX, ev.clientY, cam);
-        const entities = snapshot?.document.entities ?? [];
+        // M16 insert placement: the preview anchor tracks the pointer
+        // (snapped to the grid when snap is on — "snap to existing point-
+        // snapping if cheap").
+        if (tool === "insert") {
+          setInsertCursor(snap ? snapPoint(world) : world);
+          return;
+        }
+        const entities = activeEntities;
         const selection = snapshot?.selection ?? [];
         const hs = hitHotspot(entities, selection, sx, sy, cam);
         if (hs) {
@@ -497,7 +900,17 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
           setCursor(hs.mode === "Prototype" ? "not-allowed" : "grab");
           return;
         }
-        setCursor(hoverCursor(snapshot, world, cam, sx, sy, tool, spaceRef.current));
+        // M16 (16.5): instance operator handles + instance bodies
+        const ihs = hitInstanceHotspot(sx, sy, cam);
+        if (ihs) {
+          setCursor(ihs.handle.locked ? "not-allowed" : "grab");
+          return;
+        }
+        if (pickInstanceOccurrence(world, PICK_TOLERANCE_PX / cam.zoom)) {
+          setCursor("move");
+          return;
+        }
+        setCursor(hoverCursor(snapshot, entities, world, cam, sx, sy, tool, spaceRef.current));
         return;
       }
 
@@ -533,17 +946,43 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
           const dy = world.y - drag.start.y;
           let delta = { x: dx, y: dy };
           if (snap) {
-            const entities = snapshot?.document.entities ?? [];
+            const entities = activeEntities;
             const primary = entities.find((e) => e.id === drag.ids[0]);
             if (primary) delta = snappedMoveDelta(primary, delta, SNAP_GRID);
           }
           setPreview({ move: { dx: delta.x, dy: delta.y } });
           return;
         }
+        case "instanceMove": {
+          // M16 (16.5): placement drag — the preview re-derives the whole
+          // subtree through `originOverride` in the resolution.
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          let dx = world.x - drag.start.x;
+          let dy = world.y - drag.start.y;
+          if (snap) {
+            const primary = drag.starts.get(drag.ids[0]);
+            if (primary) {
+              dx = snapVal(primary[0] + dx) - primary[0];
+              dy = snapVal(primary[1] + dy) - primary[1];
+            }
+          }
+          setPreview({ instanceMove: { ids: drag.ids, starts: drag.starts, dx, dy } });
+          return;
+        }
+        case "instanceHotspot": {
+          // M16 (16.5): pointer → PROTOTYPE-LOCAL current via the inverse
+          // world placement; the derived operator preview runs at resolution.
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          const occ = occurrenceById.get(drag.instanceId);
+          if (!occ) return;
+          const local = applyPoint(invertPlacement(occ.world), [world.x, world.y]);
+          setPreview({ instanceHotspot: { instanceId: drag.instanceId, key: drag.key, local } });
+          return;
+        }
         case "resize": {
           const world = screenToWorld(ev.clientX, ev.clientY, cam);
           const target = snap ? snapPoint(world) : world;
-          const e = (snapshot?.document.entities ?? []).find((en) => en.id === drag.id);
+          const e = activeEntities.find((en) => en.id === drag.id);
           if (!e) return;
           const next = resizeEntity(e, drag.handle, target);
           setPreview({
@@ -553,7 +992,7 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
         }
         case "rotate": {
           const world = screenToWorld(ev.clientX, ev.clientY, cam);
-          const e = (snapshot?.document.entities ?? []).find((en) => en.id === drag.id);
+          const e = activeEntities.find((en) => en.id === drag.id);
           if (!e) return;
           const rotation = rotateEntity(e, world, drag.start, drag.startRotation, ev.shiftKey ? ROTATE_SNAP_STEP : undefined);
           setPreview({ rotate: { id: drag.id, rotation } });
@@ -585,9 +1024,15 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
           });
           return;
         }
+        case "insert": {
+          // keep the preview glued to the pointer during a placement drag
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          setInsertCursor(snap ? snapPoint(world) : world);
+          return;
+        }
       }
     },
-    [screenToWorld, screenPos, syncCamera, snapshot, tool, snap, spaceHeld, hitHotspot],
+    [screenToWorld, screenPos, syncCamera, snapshot, tool, snap, spaceHeld, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, occurrenceById],
   );
 
   // ------------------------------------------------------------- release
@@ -623,6 +1068,34 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
           if (!pv || (Math.abs(pv.dx) < 1e-6 && Math.abs(pv.dy) < 1e-6)) return; // click, no move
           // resolve anchors from the CURRENT entity list at gesture end
           void runEntityUpdates(drag.ids, (e) => ({ id: e.id, x: e.anchor.x + pv.dx, y: e.anchor.y + pv.dy }));
+          return;
+        }
+        case "instanceMove": {
+          // M16 (16.5): commit `instance.transform {instanceId, origin}` per
+          // dragged placement (children re-derive from the definition).
+          const pv = preview?.instanceMove;
+          setPreview(null);
+          if (!pv || (Math.abs(pv.dx) < 1e-6 && Math.abs(pv.dy) < 1e-6)) return;
+          void Promise.allSettled(
+            pv.ids.map((id) => {
+              const s = pv.starts.get(id);
+              if (!s) return Promise.resolve();
+              return instanceTransform({ instanceId: id, origin: [s[0] + pv.dx, s[1] + pv.dy] });
+            }),
+          )
+            .then(onCommandRun)
+            .catch((err) => console.error("instance.transform failed (m16-backend lane?):", err));
+          return;
+        }
+        case "instanceHotspot": {
+          // M16 (16.5): commit the dragged current — `prototype.hotspot.set
+          // {instanceId, key, current}` (api.ts tolerates the flat x/y shape).
+          const pv = preview?.instanceHotspot;
+          setPreview(null);
+          if (!pv || pv.instanceId !== drag.instanceId || pv.key !== drag.key) return;
+          void setInstanceHotspot(pv.instanceId, pv.key, pv.local[0], pv.local[1])
+            .then(onCommandRun)
+            .catch((err) => console.error("instance hotspot.set failed (m16-backend lane?):", err));
           return;
         }
         case "resize": {
@@ -669,13 +1142,14 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
           setMarquee(null);
           const world = screenToWorld(ev.clientX, ev.clientY, cam);
           const dragPx = Math.hypot((world.x - drag.start.x) * cam.zoom, (world.y - drag.start.y) * cam.zoom);
-          const entities = snapshot?.document.entities ?? [];
+          const entities = activeEntities;
           if (dragPx < SELECT_CLICK_THRESHOLD_PX) {
             // plain click on empty space → clear (shift-click keeps selection)
             if (!drag.additive) {
               void runCommand("selection.set", { ids: [] })
                 .then(onCommandRun)
                 .catch(() => {});
+              onInstanceSelectionChange?.([]);
             }
             return;
           }
@@ -690,11 +1164,46 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
           void runCommand("selection.set", { ids })
             .then(onCommandRun)
             .catch(() => {});
+          // M16 (16.5): the window select includes instances whose resolved
+          // bbox intersects (the instance half of the §5.4 target set).
+          const hitInstanceIds = resolution.occurrences
+            .filter(
+              (o) =>
+                o.bbox &&
+                o.instanceId >= 0 &&
+                (!editCtxActive || o.inside) &&
+                o.bbox.x < rect.x + rect.w &&
+                rect.x < o.bbox.x + o.bbox.w &&
+                o.bbox.y < rect.y + rect.h &&
+                rect.y < o.bbox.y + o.bbox.h,
+            )
+            .map((o) => o.instanceId);
+          const nextInstances = drag.additive
+            ? Array.from(new Set([...(selectedInstances ?? []), ...hitInstanceIds]))
+            : hitInstanceIds;
+          onInstanceSelectionChange?.(nextInstances);
+          return;
+        }
+        case "insert": {
+          // M16 (16.4/16.5): commit the placement at the release point.
+          // Root scene → `prototype.instantiate {prototypeId, x, y}`; inside
+          // an edit context → `instance.add_child` (the edited prototype's
+          // definition owns the new placement, §5.4).
+          setInsertCursor(null);
+          if (!insertPrototype) return;
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          const p = snap ? snapPoint(world) : world;
+          const commit = editCtxActive
+            ? instanceAddChild({ prototypeId: insertPrototype.id, x: p.x, y: p.y })
+            : instantiatePrototype(insertPrototype.id, p.x, p.y);
+          void commit
+            .then(onCommandRun)
+            .catch((err) => console.error("insert placement failed (proto/m16 lane?):", err));
           return;
         }
       }
     },
-    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun],
+    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, onInstanceSelectionChange],
   );
 
   const onPointerCancel = useCallback(() => {
@@ -702,7 +1211,28 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
     setCreation(null);
     setMarquee(null);
     setPreview(null);
+    setInsertCursor(null);
   }, []);
+
+  // insert placement is tool-scoped: leaving the tool clears the preview
+  useEffect(() => {
+    if (tool !== "insert") setInsertCursor(null);
+  }, [tool]);
+
+  // ---- M16 (16.5): double-click an instance → enter in-place editing of
+  // its prototype (`prototype.edit.enter {prototypeId}` via App; optimistic
+  // local edit-context state there keeps the chrome responsive even while
+  // the backend command is still landing).
+  const onDoubleClick = useCallback(
+    (ev: React.MouseEvent) => {
+      if (tool !== "select" || !onEnterEditContext) return;
+      const cam = cameraRef.current;
+      const world = screenToWorld(ev.clientX, ev.clientY, cam);
+      const occ = pickInstanceOccurrence(world, PICK_TOLERANCE_PX / cam.zoom);
+      if (occ) onEnterEditContext(occ.prototypeId);
+    },
+    [tool, screenToWorld, pickInstanceOccurrence, onEnterEditContext],
+  );
 
   // entity.update with a resolver needs the CURRENT entity list — wrap the
   // resolver pattern: the move path builds args from the fresh snapshot.
@@ -719,9 +1249,10 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
     onCommandRun();
   }
 
-  // latest entities (for arg resolution at gesture end, after moves)
+  // latest entities (for arg resolution at gesture end, after moves) — the
+  // active pickable set (definition drawing while editing, root scene otherwise)
   const latestEntities = useRef<Entity[]>([]);
-  latestEntities.current = snapshot?.document.entities ?? [];
+  latestEntities.current = activeEntities;
 
   const cursorFinal = useMemo(() => {
     if (cursor === "grabbing") return "grabbing";
@@ -744,8 +1275,19 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
+        onDoubleClick={onDoubleClick}
         onContextMenu={(ev) => ev.preventDefault()}
       />
+      {tool === "insert" && !insertPrototype && (
+        <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded bg-muted/80 px-2 py-1 text-[11px] text-muted-foreground">
+          Insert placement: double-click a prototype in the <span className="font-medium">Prototypes</span> panel first
+        </div>
+      )}
+      {tool === "insert" && insertPrototype && (
+        <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded bg-muted/80 px-2 py-1 text-[11px] text-muted-foreground">
+          Inserting <span className="font-medium text-foreground">{insertPrototype.name}</span> — click to place, Esc to cancel
+        </div>
+      )}
       <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-muted/70 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
         {zoomLabel} · {snapshot?.document.entities.length ?? 0} entities ·{" "}
         {snapshot?.selection.length ?? 0} selected{snap ? " · snap 25" : ""}
@@ -759,6 +1301,7 @@ export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onV
 /** Cursor for the pointer position when no gesture is active. */
 function hoverCursor(
   snapshot: Snapshot | null,
+  entities: Entity[],
   world: WorldPoint,
   cam: Cam,
   sx: number,
@@ -768,7 +1311,6 @@ function hoverCursor(
 ): string {
   if (space) return "grab";
   if (tool !== "select") return "crosshair";
-  const entities = snapshot?.document.entities ?? [];
   const selection = snapshot?.selection ?? [];
   if (selection.length === 1) {
     const e = entities.find((en) => en.id === selection[0]);
@@ -796,7 +1338,7 @@ function commitArgs(
   isClick: boolean,
   snap: boolean,
 ): Record<string, unknown> {
-  if (tool === "select") return {}; // not a creation tool; no commit path
+  if (tool === "select" || tool === "insert") return {}; // not a creation tool; no commit path
   const s = draft.start;
   const c = draft.current;
   const sn = (p: WorldPoint) => (snap ? snapPoint(p) : p);
@@ -823,7 +1365,7 @@ function commitArgs(
   }
 
   if (isClick) {
-    const def = DEFAULT_SIZES[tool as Exclude<Tool, "select" | "line" | "ink">];
+    const def = DEFAULT_SIZES[tool as Exclude<Tool, "select" | "insert" | "line" | "ink">];
     return { x: s.x, y: s.y, w: def.w, h: def.h, text: tool === "text" ? "Text" : undefined };
   }
   // dragged: normalize so w/h are positive regardless of drag direction

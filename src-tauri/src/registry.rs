@@ -61,10 +61,29 @@ pub struct EntityIdArgs {
     pub id: u64,
 }
 
-/// `selection.set`.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+/// `selection.set` — M16: the selection addresses entities **and** prototype
+/// placements (core `SelectionTarget` wire: `{"type":"entity","id":1}` /
+/// `{"type":"instance","id":3}`). No `schemars` derive: `SelectionTarget`
+/// lives in core (D-016) — the schema is hand-built (permissive item
+/// objects; the handler's serde deserialization is the real validation).
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SelectionSetArgs {
-    pub ids: Vec<u64>,
+    pub targets: Vec<firecanvas_core::SelectionTarget>,
+}
+
+/// Hand-built schema for [`SelectionSetArgs`] (core type, no schemars).
+fn selection_set_schema() -> Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "targets": {
+                "type": "array",
+                "items": { "type": "object" },
+                "description": "SelectionTarget objects: {\"type\":\"entity\"|\"instance\",\"id\":n}"
+            }
+        },
+        "required": ["targets"]
+    })
 }
 
 /// `script.run` / `script.stop` — (re-)run or stop one scripted entity's
@@ -111,15 +130,15 @@ pub struct PrototypeInstantiateArgs {
     pub y: f32,
 }
 
-/// `prototype.property.set` — scope-aware property write (DESIGN §5.3): the
-/// scope comes from the property's declaration. Address the instance OR the
-/// prototype: with `instanceId` both scopes are allowed (resolved through
-/// the instance); with only `prototypeId` the property must be
-/// `Prototype`-scoped.
+/// `prototype.property.set` — scope-aware property write (DESIGN §5.3/§5.4):
+/// the scope comes from the property's declaration. Address the instance OR
+/// the prototype: with `instanceId` (an **InstanceId** — M16, was an entity
+/// id) both scopes are allowed (resolved through the placement); with only
+/// `prototypeId` the property must be `Prototype`-scoped.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PropertySetArgs {
-    /// Instance entity id (alternative to `prototypeId`).
+    /// Instance placement id (alternative to `prototypeId`).
     pub instance_id: Option<u64>,
     /// Prototype id (alternative to `instanceId`; Prototype-scope only).
     pub prototype_id: Option<u64>,
@@ -129,14 +148,15 @@ pub struct PropertySetArgs {
     pub value: serde_json::Value,
 }
 
-/// `prototype.hotspot.set` — hotspot position write (DESIGN §5.3): with
-/// `instanceId` this moves the instance's current point (Instance-mode
-/// hotspots only — the canvas-drag path); with `prototypeId` it moves the
-/// prototype's reference point (prototype-editor path).
+/// `prototype.hotspot.set` — hotspot position write (DESIGN §5.3/§5.4): with
+/// `instanceId` (an **InstanceId** — M16) this moves the placement's current
+/// point (Instance-mode hotspots only — the canvas-drag path); with
+/// `prototypeId` it moves the prototype's reference point (prototype-editor
+/// path).
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HotspotSetArgs {
-    /// Instance entity id (alternative to `prototypeId`).
+    /// Instance placement id (alternative to `prototypeId`).
     pub instance_id: Option<u64>,
     /// Prototype id (alternative to `instanceId`).
     pub prototype_id: Option<u64>,
@@ -146,6 +166,67 @@ pub struct HotspotSetArgs {
     /// (prototype path).
     pub x: f32,
     pub y: f32,
+}
+
+// ---- M16 (DESIGN §5.4, TASKS 16.2) ---------------------------------------
+
+/// `prototype.tree` — read; takes no args (`{}`).
+///
+/// `instance.transform {instanceId, origin?, axisU?, axisV?}` — re-transform
+/// a placement (parent-context coordinates; absent parts untouched).
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceTransformArgs {
+    pub instance_id: u64,
+    /// New origin `[x, y]` (parent context); absent = untouched.
+    pub origin: Option<[f32; 2]>,
+    /// New U basis column `[x, y]`; absent = untouched.
+    pub axis_u: Option<[f32; 2]>,
+    /// New V basis column `[x, y]`; absent = untouched.
+    pub axis_v: Option<[f32; 2]>,
+}
+
+/// `instance.delete {instanceId}` — remove one placement.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceDeleteArgs {
+    pub instance_id: u64,
+}
+
+/// `instance.add_child {parentInstanceId | prototypeId, childPrototypeId, x, y}` —
+/// add a child placement under a parent instance (appended to its
+/// prototype's definition, shared by all instances of it) or directly under
+/// a prototype (the in-place edit path). Bbox-fit at (`x`, `y`); cycle
+/// guard rejects placements that would nest a prototype inside itself.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceAddChildArgs {
+    /// Parent placement (its prototype's definition receives the child).
+    pub parent_instance_id: Option<u64>,
+    /// Parent prototype (alternative to `parentInstanceId`; with an active
+    /// edit context this must be the edited prototype).
+    pub prototype_id: Option<u64>,
+    /// The prototype the new child placement instantiates.
+    pub child_prototype_id: u64,
+    /// Placement position (bbox-fit; parent-local coordinates).
+    pub x: f32,
+    pub y: f32,
+}
+
+/// `prototype.edit.enter {prototypeId}` — enter in-place definition editing.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PrototypeEditEnterArgs {
+    pub prototype_id: u64,
+}
+
+/// `prototype.explode {instanceId}` — bake the placement's resolved content
+/// into the parent context (children recursively; script drawables are
+/// reported as dropped in the result, not baked).
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PrototypeExplodeArgs {
+    pub instance_id: u64,
 }
 
 /// Schema for `prototype.update`'s args, built by hand: the patch embeds
@@ -285,8 +366,7 @@ pub fn registry() -> &'static [Command] {
                 title: "Set selection".into(),
                 icon: "cursor".into(),
                 category: "Selection".into(),
-                args: serde_json::to_value(schema_for!(SelectionSetArgs))
-                    .expect("SelectionSetArgs schema"),
+                args: selection_set_schema(),
             },
             // ---- zoom --------------------------------------------------------
             Command {
@@ -398,6 +478,61 @@ pub fn registry() -> &'static [Command] {
                 category: "Prototypes".into(),
                 args: serde_json::to_value(schema_for!(HotspotSetArgs))
                     .expect("HotspotSetArgs schema"),
+            },
+            // ---- instance tree (M16, DESIGN §5.4 / D-025) -------------------
+            Command {
+                id: "prototype.tree".into(),
+                title: "Show instance tree".into(),
+                icon: "layers".into(),
+                category: "Prototypes".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
+                id: "instance.transform".into(),
+                title: "Transform instance".into(),
+                icon: "cursor".into(),
+                category: "Instances".into(),
+                args: serde_json::to_value(schema_for!(InstanceTransformArgs))
+                    .expect("InstanceTransformArgs schema"),
+            },
+            Command {
+                id: "instance.delete".into(),
+                title: "Delete instance".into(),
+                icon: "trash".into(),
+                category: "Instances".into(),
+                args: serde_json::to_value(schema_for!(InstanceDeleteArgs))
+                    .expect("InstanceDeleteArgs schema"),
+            },
+            Command {
+                id: "instance.add_child".into(),
+                title: "Add child instance".into(),
+                icon: "layers".into(),
+                category: "Instances".into(),
+                args: serde_json::to_value(schema_for!(InstanceAddChildArgs))
+                    .expect("InstanceAddChildArgs schema"),
+            },
+            Command {
+                id: "prototype.edit.enter".into(),
+                title: "Edit prototype in place".into(),
+                icon: "layers".into(),
+                category: "Prototypes".into(),
+                args: serde_json::to_value(schema_for!(PrototypeEditEnterArgs))
+                    .expect("PrototypeEditEnterArgs schema"),
+            },
+            Command {
+                id: "prototype.edit.exit".into(),
+                title: "Close object (exit in-place editing)".into(),
+                icon: "layers".into(),
+                category: "Prototypes".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
+                id: "prototype.explode".into(),
+                title: "Explode instance".into(),
+                icon: "layers".into(),
+                category: "Instances".into(),
+                args: serde_json::to_value(schema_for!(PrototypeExplodeArgs))
+                    .expect("PrototypeExplodeArgs schema"),
             },
         ]
     })

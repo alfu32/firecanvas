@@ -1,5 +1,12 @@
 # FireCanvas script-host RPC protocol (v1)
 
+> **Doc revision 3 — 2026-11-28 (M16, D-025).** The wire version (`ready`,
+> §2.1) stays `1` — only §2.12's hook-arg reality changes. Rev 3 reworks
+> §2.12 to the M16 instance tree: instances are `InstanceNode` placements
+> (not `Scripted` entities), `scriptId`/`args.id` address an **instance**,
+> `args.hotspots[key]` gains `operation`, and change re-dispatch is computed
+> over the tree. Rev 2 (2026-11, M14, D-019) added §2.12.
+
 The Bun sidecar host (`script-runtime/src/host.ts`) and the Tauri Rust
 backend (`src-tauri/`) talk **JSON lines over stdio**: one JSON object per
 `\n`-terminated line, UTF-8, on the sidecar's stdin (backend → host) and
@@ -57,7 +64,9 @@ failed (process supervision, TASKS 6.1).
 ```json
 {
   "type": "run_script",
-  "scriptId": "entity-42",           // instance id = placed entity
+  "scriptId": "inst-42",              // dispatch id: the InstanceId (string) for a
+                                      // prototype INSTANCE (M16, §2.12); the
+                                      // entity id for plain scripted entities
   "classKey": "my-chart-class",      // script class key (worker pooling)
   "source": "…full TS/JS source…",   // required on first dispatch
   "language": "ts",                  // "ts" | "js" (metadata; execution identical)
@@ -67,7 +76,8 @@ failed (process supervision, TASKS 6.1).
   "self":   { "entityId": "…" },     // args.self  (entity metadata)
   "prototype": { "id": "proto-1", "name": "Dimension" },                  // §2.12 (optional)
   "properties": { "precision": 2 },                                       // §2.12 (optional)
-  "hotspots": { "handle": { "reference": [10.0, 5.0], "current": [12.0, 8.0] } }, // §2.12 (optional)
+  "hotspots": { "handle": { "reference": [10.0, 5.0], "current": [12.0, 8.0],
+                            "operation": "scale" } },                      // §2.12 (optional)
   "changed": null                   // §2.12: { "property" | "hotspot": key } on a
                                     // property/hotspot re-dispatch, else absent/null
 }
@@ -75,6 +85,12 @@ failed (process supervision, TASKS 6.1).
 
 Semantics:
 
+- **Instance addressing (M16, D-025):** `scriptId` is the dispatch identity —
+  the `InstanceId` (serialized as a string) when the script runs for a
+  prototype **instance**, or the entity id for plain scripted entities
+  (§2.12). It is surfaced to hooks as `args.id` and echoed verbatim on every
+  outbound message (`draw_list_frame`/`ui_frame`/`host_call`) for that
+  dispatch; the rest of the protocol is unchanged.
 - **First dispatch for a `scriptId`** → the host creates the instance and
   dispatches the **`onCreate`** hook.
 - **Repeat dispatch with the same `scriptId`** → data/geometry update; the
@@ -235,7 +251,7 @@ core's `rotation_deg` is projected as **`rotation`**.
 | `model.update` | `{ id, patch }` — `patch` is `Partial<EntityView>` with geometry/style/data keys only (`anchor`, `size`, `rotation`, `style`, `data`); **never `kind`/`id`** | `null` |
 | `model.create` | `{ kind, anchor, size?, style?, data? }` | `EntityId` (the new entity) |
 | `model.delete` | `{ id }` | `null` |
-| `model.set_hotspot` | `{ id, key, current: [x, y] }` — move an instance-mode hotspot's current point (DESIGN §5.3); `key` must be a hotspot declared by the entity's prototype with `mode: Instance` | `null` |
+| `model.set_hotspot` | `{ id, key, current: [x, y] }` — move an instance-mode hotspot's current point (DESIGN §5.4); `key` must be a hotspot declared by the target's prototype with `mode: Instance`; **`id` addresses the target placement's `InstanceId` (string, M16/D-025 — was an entity id under the flat model)** | `null` |
 
 Example:
 
@@ -270,49 +286,80 @@ Rules:
   `{ worker: <scriptId of the calling instance>, tick: <host_call.tick> }`.
   Reads never emit events.
 
-### 2.12 Prototype & hotspot hook args (DESIGN.md §5.3, D-019)
+### 2.12 Prototype, instance & hotspot hook args (DESIGN.md §5.4, D-025)
 
-An **object prototype** (D-019) bundles a script, a base drawing, declared
-properties and hotspot definitions; placed instances are `Scripted` entities
-referencing it. The backend resolves per-instance state and ships it to the
-host **on every `run_script`** (§2.2) as four optional fields; the host
-forwards them to every hook verbatim:
+> **M16 (D-025) supersedes the §5.3 flat instance model:** placed instances
+> are no longer `Scripted` entities carrying a `PrototypeRef` — they are
+> `InstanceNode` placements in a tree (root `Document.instances`, nested
+> placements inside `Prototype.children`). Everything below describes the v3
+> reality; the §5.3 resolution rules (dual-scope properties, hotspot
+> reference/current) are kept.
+
+An **object prototype** bundles a script, a base drawing, declared properties
+and hotspot definitions. The backend resolves per-instance state (walking the
+tree: the placement's `property_values` / `hotspot_values` over the
+prototype's declared defaults / reference points) and ships it to the host
+**on every `run_script`** (§2.2) as four optional fields; the host forwards
+them to every hook verbatim:
 
 | `run_script` field | `args.` surface | Shape (serde) |
 |---|---|---|
+| `scriptId` | `args.id` | The dispatch identity, serialized as a string: the **`InstanceId`** when the script runs for a prototype instance (M16 — was the entity id under the flat model), the **entity id** for plain scripted entities. This is the id scripts use for self-addressing; `model.set_hotspot` takes it verbatim. |
 | `prototype` | `args.prototype` | `{ "id": string, "name": string }` — core `PrototypeId` serialized as a string + the prototype name. Absent/`null` → `args.prototype = null` (plain non-prototype instance). |
-| `properties` | `args.properties` | `{ [key: string]: value }` — **resolved** values: the instance's `property_values` (Instance scope) layered over the prototype's declared `default`s. Plain JSON values; property metadata (label/kind) stays backend/UI-side. |
-| `hotspots` | `args.hotspots` | `{ [key: string]: { "reference": [x, y], "current": [x, y] } }` — resolved positions, **prototype-local coordinates**: `reference` = the prototype-level reference point; `current` = the instance's `hotspot_current[key]` when present, else the reference point (`mode: Instance`), or always `reference` (`mode: Prototype` — shared by all instances). |
-| `changed` | `args.changed` | `{ "property": key }` or `{ "hotspot": key }` — set ONLY on re-dispatches caused by a property set or a hotspot move (see triggers below). Absent/null otherwise: plain data/geometry refreshes and `document_changed` re-dispatches carry no `changed`. |
+| `properties` | `args.properties` | `{ [key: string]: value }` — **resolved** values: the placement's `property_values` (Instance scope) layered over the prototype's declared `default`s. Plain JSON values; property metadata (label/kind) stays backend/UI-side. Unchanged from v2. |
+| `hotspots` | `args.hotspots` | `{ [key: string]: { "reference": [x, y], "current": [x, y], "operation": "move" \| "scale" \| "rotate" \| "stretch" } }` — resolved positions, **prototype-local coordinates**: `reference` = the prototype-level reference point; `current` = the placement's `hotspot_values[key]` when present, else the reference point (`mode: Instance`), or always `reference` (`mode: Prototype` — shared by all placements). **New in v3:** `operation` — the hotspot's declared operator (core `HotspotOperation`, default `move`); scripts use it to interpret the `current` point (see below). |
+| `changed` | `args.changed` | `{ "property": key }` or `{ "hotspot": key }` — set ONLY on re-dispatches caused by a property set or a hotspot move (see triggers below). Absent/null otherwise: plain data/geometry refreshes and `document_changed` re-dispatches carry no `changed`. Unchanged from v2. |
 
-Coordinates note: DESIGN §5.3 types `HotspotDef.reference` and
-`hotspot_current` as `[f32; 2]` in **prototype-local** coordinates; that
+Coordinates note: DESIGN §5.4 types `HotspotDef.reference` and
+`hotspot_values` as `[f32; 2]` in **prototype-local** coordinates; that
 serialization (a two-number tuple, NOT core's `Point {x, y}` struct) is what
 the backend sends here and scripts receive. The host does not transform them.
+
+**Hotspot operators (`operation`, new in v3).** A hotspot is now an
+**operator** (DESIGN §5.4): the backend derives the operator transform from
+the immutable prototype definition + the instance's `current` point at
+resolution time (never accumulated). Backend-side, `operation` decides which
+attached drawing entities the operator transforms. Script-side, `operation`
+tells the script **how to read `current` relative to `reference`** — the
+derived factor is computed in-script from the same math, so a scripted
+drawing stays consistent with what the operator does to the base drawing:
+
+| `operation` | Derived quantity from (`reference`, `current`) |
+|---|---|
+| `"move"` | translation `current − reference` |
+| `"scale"` | uniform scale factor `|current−pivot| / |reference−pivot|` (pivot = bbox center of the attached set — the backend's rule) |
+| `"rotate"` | rotation `angle(current−pivot) − angle(reference−pivot)` |
+| `"stretch"` | directional offset `current − reference` (stretch along that direction) |
 
 **Change triggers — what the backend sends when prototype state changes**
 (each is a normal `run_script` re-dispatch for the affected instance(s), with
 the updated `properties`/`hotspots` and `changed` set; `source` may be
-omitted):
+omitted). **Tree semantics, new in v3:** the affected set is computed over
+the instance tree — prototype-level changes re-dispatch **every placement
+recursively** (root placements AND placements nested inside other
+prototypes' definitions); placement-level changes touch only that instance.
 
 | Backend event | Re-dispatch to | `changed` |
 |---|---|---|
-| Instance-scope property set (instance properties panel) | that instance only | `{ "property": key }` |
-| Prototype-scope property set (default updated, propagates) | **every** instance of the prototype | `{ "property": key }` |
-| Instance-mode hotspot move (canvas drag, `model.set_hotspot`) | that instance only | `{ "hotspot": key }` |
-| Prototype-mode hotspot reference move (prototype editor) | **every** instance of the prototype | `{ "hotspot": key }` |
+| Instance-scope property set (instance properties panel) | that placement only | `{ "property": key }` |
+| Prototype-scope property set (default updated, propagates) | **every placement** of the prototype, recursively (root + nested) | `{ "property": key }` |
+| Instance-mode hotspot move (canvas drag, `model.set_hotspot`) | that placement only | `{ "hotspot": key }` |
+| Prototype-mode hotspot reference move (prototype editor) | **every placement** of the prototype, recursively | `{ "hotspot": key }` |
+| Definition edit (prototype drawing edited in place) | **every placement** of the prototype, recursively | per the trigger rules — set only when the edit was a property/hotspot change, absent for plain drawing edits |
 
-A hotspot move also fires `onUpdate` exactly once per affected instance with
-`args.changed = { hotspot: key }` (DESIGN §5.3) — there is no separate
+A hotspot move also fires `onUpdate` exactly once per affected placement with
+`args.changed = { hotspot: key }` (DESIGN §5.4) — there is no separate
 message; re-dispatch bookkeeping (watchdog, cascade depth) is identical to a
 plain update.
 
 **`model.set_hotspot` — implemented backend-side** (ops-layer
 `prototype.hotspot.set`, instance path): the target must be a prototype
-instance whose prototype declares `key` with `mode: Instance`; on success the
-backend writes `hotspot_current[key] = current` and emits `document_changed`
-(§2.11). Re-dispatch of the moved-to instance: for a **cross-entity** move
-the supervisor sends an explicit `run_script` with
+instance whose prototype declares `key` with `mode: Instance`; **`id` is the
+target's `InstanceId` (string) since M16** — it was an entity id under the
+flat model, and `args.id` now carries exactly this value for instance
+dispatches. On success the backend writes `hotspot_values[key] = current` and
+emits `document_changed` (§2.11). Re-dispatch of the moved-to instance: for a
+**cross-instance** move the supervisor sends an explicit `run_script` with
 `changed = { hotspot: key }` (trigger table above) after the host_call reply;
 a script moving **its own** hotspot gets no re-dispatch (same-tick self-echo
 is suppressed host-side, and the script already knows what it did).
@@ -439,11 +486,13 @@ continues.
 Hooks are `onCreate`, `onUpdate`, `onUiInit`, `onUiChanged` (+ optional
 `onTimer`). Each receives one `args` object (v1 parity):
 `{ canvas, graph, http, db, fs, model, refresh, width, height, data, init,
-self, prototype, properties, hotspots }` — plus `ui` / `changed` on
+self, id, prototype, properties, hotspots }` — plus `ui` / `changed` on
 `onUiChanged`, and `changed` (`{ property | hotspot: key }`, §2.12) on
 property/hotspot re-dispatches of `onUpdate`. (`model` is the document
-model API of §2.7.2, D-018; `prototype`/`properties`/`hotspots` are the
-DESIGN §5.3 additions, `null` for non-prototype instances.)
+model API of §2.7.2, D-018; `id` is the dispatch identity — the
+`InstanceId` (string) for prototype instances, the entity id for plain
+scripted entities — §2.12; `prototype`/`properties`/`hotspots` are the
+DESIGN §5.4 additions, `null` for non-prototype instances.)
 
 A hook **returns** its output; nothing renders until it returns:
 
@@ -552,8 +601,13 @@ cache and must be writable.
    cap are **host-side** (§2.11) — the backend always emits the event.
 7. On process exit without `shutdown`: respawn once, then mark scripted
    entities failed (M6.1 supervision).
-8. Prototype/hotspot support (§2.12, TASKS 14.3): on every `run_script`,
-   send `prototype` / `properties` / `hotspots` (resolved instance state per
-   the §2.12 table; omit or `null` for non-prototype instances) and set
-   `changed` on property/hotspot re-dispatches per the trigger table.
-   `model.set_hotspot` is implemented backend-side (see §2.7.2 / §2.12).
+8. Prototype/instance/hotspot support (§2.12, M16/D-025): on every
+   `run_script`, send `prototype` / `properties` / `hotspots` (resolved
+   per-placement state per the §2.12 table, walked over the instance tree;
+   omit or `null` for non-prototype instances), set `changed` on
+   property/hotspot re-dispatches per the trigger table (affected set
+   computed over the tree — prototype-level changes hit every placement
+   recursively), and use the **InstanceId (string)** as `scriptId` for
+   instance dispatches (`args.id` mirrors it). `model.set_hotspot` is
+   implemented backend-side; its `id` addresses an instance (see
+   §2.7.2 / §2.12).

@@ -278,6 +278,11 @@ model.delete(id): Promise<void>
 
 ### 5.3 Object prototypes & hotspots (M14, D-019)
 
+> **M16 note (§5.4, D-025):** the flat instance model below is superseded by
+> the instance tree / in-place editing / hotspot operators of §5.4. The
+> `Prototype` fields, dual-scope property resolution and hotspot
+> reference/current semantics described here remain valid.
+
 An **object prototype** is a first-class document citizen bundling a script,
 a base drawing, declared properties and hotspot definitions. Instances are
 `Scripted` entities referencing a prototype.
@@ -346,6 +351,125 @@ positions), `args.self.entityId` (already shipped).
 - **Properties panel**: with an instance selected, its prototype's declared
   properties appear as editors (Instance scope edits the instance;
   Prototype scope edits the shared default and propagates).
+
+### 5.4 Instance tree, in-place editing & hotspot operators (M16, D-025)
+
+M16 reworks §5.3 to the Meshcraft prototype/instance model (user direction,
+2026-11-28; reference `../meshcraft/docs/rewrite/spec/objects.md`). §5.3's
+flat instance list (`Scripted` entities carrying `PrototypeRef`) is
+**superseded**: instances become a tree of placement nodes, prototypes compose
+hierarchically, and hotspots gain operators. §5.3's *resolution rules*
+(dual-scope properties — instance values win over live prototype defaults —
+and hotspot reference/current semantics) are **kept** (D-025).
+
+```rust
+pub type InstanceId = u64;
+
+/// A placement of a prototype in a parent context (root scene, or another
+/// prototype's definition). Instances are NOT entities anymore — they have
+/// no entry in `Document.entities`; identity is `InstanceId`.
+pub struct InstanceNode {
+    pub id: InstanceId,
+    pub prototype: PrototypeId,
+    /// Placement in the PARENT context's coordinates: origin + basis axes
+    /// (columns U,V of the 2×2 linear part). Defaults: [0,0], [1,0], [0,1].
+    pub origin: [f32; 2],
+    pub axis_u: [f32; 2],
+    pub axis_v: [f32; 2],
+    /// Instance-scope property values (override defaults — kept from §5.3).
+    pub property_values: HashMap<String, serde_json::Value>,
+    /// Instance-mode hotspot current points, PROTOTYPE-LOCAL coords (same
+    /// convention as the v2 `hotspot_current`).
+    pub hotspot_values: HashMap<String, [f32; 2]>,
+    // No per-instance child layout in M16: nested placements belong to the
+    // prototype definition and are shared by all instances (meshcraft's
+    // "share child-layout templates" direction). Per-instance child
+    // overrides are future work.
+}
+
+pub struct Prototype {
+    // …§5.3 fields (id, name, source, drawing, properties, hotspots)…
+    /// Nested placements owned by the DEFINITION (shared by all instances).
+    pub children: Vec<InstanceNode>,
+}
+
+pub struct Document {
+    // …
+    /// Root-scene placements (replaces `PrototypeRef` entities).
+    pub instances: Vec<InstanceNode>,
+    pub next_instance_id: u64,
+    /// In-place definition editing (M16): `Some(prototype)` while the user
+    /// edits that prototype's definition in place.
+    pub edit_context: Option<PrototypeId>,
+}
+
+pub enum HotspotOperation { Move, Scale, Rotate, Stretch }   // core set (user pick)
+pub enum HotspotShape { TriangleUp, Square, Circle, Diamond, TriangleDown }
+pub struct HotspotDef {
+    pub key: String, label: String,
+    pub reference: [f32; 2],        // operator anchor, prototype-local
+    pub mode: HotspotMode,          // Instance | Prototype (kept from §5.3)
+    pub operation: HotspotOperation,// default Move
+    pub shape: HotspotShape,        // default Square
+    pub color: [u8; 4],             // RGBA handle color
+    pub attached: Vec<EntityId>,    // prototype-drawing entities the operator transforms
+}
+```
+
+**Resolution.** An instance resolves to transformed prototype content in
+world coords: `parent_T * (drawing entities + script drawables + resolved
+children + hotspot-operator-transformed attached entities)`, recursively.
+Cycles (a prototype placing itself, directly or transitively) are detected
+during resolution and surface as an instance error badge — never a hang or
+crash. Hotspot operators are **derived, never accumulated**: the instance
+stores only `hotspot_values[key] = current`; resolution recomputes the affine
+operator from the immutable prototype definition + that value each time
+(meshcraft: "repeated motion must not accumulate deformation"). Operator
+math (documented simplifications, pivot = bbox center of the attached set):
+- `Move`: translate attached by `current − reference`.
+- `Scale`: uniform scale about the pivot by `|current−pivot| / |reference−pivot|`.
+- `Rotate`: rotate about the pivot by `angle(current−pivot) − angle(reference−pivot)`.
+- `Stretch`: translate attached vertices on the `+X` side of `reference` by
+  `current − reference` (directional stretch; a direction field may come later).
+
+**Editing isolation.** While `edit_context` is set: entity/instance mutations
+through the backend are confined to that prototype's drawing + immediate
+child instances; outside content renders faded and is not hit-testable;
+Escape first cancels an active tool, then (with Select active) exits the
+context; the UI shows a breadcrumb + Close-Object button; the inspector
+distinguishes selected instance / edited prototype / root scene.
+
+**Explode.** `prototype.explode { instanceId }` replaces the placement with
+its resolved, now-ordinary content in the parent context: base drawing
+entities (with transforms + hotspot operator transforms) become ordinary
+entities, child instances explode recursively; script drawables are baked to
+static ink where shape-preserving, otherwise dropped with a warning in the
+result. No "exploded" prototype is created; the result is not re-wrappable.
+
+**Delete prototype.** Unchanged binding (delete all instances, D-022) but now
+recursive (placements inside other prototypes too), as one backend op; the UI
+shows the meshcraft warning ("all its instances will be deleted") before
+confirming. "One undoable transaction" is deferred until the undo stack
+exists (still `document.undo` NotImplemented); the delete remains a single
+atomic op.
+
+**Wire/commands (§8.1 ids, pinned arg shapes):**
+- `prototype.list` → items gain `occurrences` (recursive placement count) and `external: false`.
+- `prototype.instantiate {prototypeId, x, y}` → places at root (unchanged id; insert-with-placement-feedback is UI-side: preview follows the pointer, click commits, Escape cancels).
+- `prototype.tree` → full root instance tree + per-prototype children (instance inspector / canvas overlay).
+- `instance.transform {instanceId, origin?, axisU?, axisV?}`, `instance.delete {instanceId}`,
+  `instance.add_child {parentInstanceId | prototypeId (edit context), prototypeId, x, y}`.
+- `prototype.edit.enter {prototypeId}` / `prototype.edit.exit` (no args).
+- `prototype.explode {instanceId}`.
+- `prototype.property.set {instanceId|prototypeId, key, value}` — `instanceId` is now an `InstanceId` (was an entity id).
+- `prototype.hotspot.set {instanceId, key, current}` — same change; `model.set_hotspot` (script bridge) keeps its shape, `id` now addressing an instance.
+- `document.get` / `document.snapshot` payload gains `instances` (tree) and `editContext`.
+
+**Scripts.** `args.prototype / args.properties / args.hotspots` keep their
+§2.12 shapes; `args.hotspots[key]` gains `operation`; `args.id` of an
+instance dispatch is the `InstanceId` (string). Re-dispatch triggers
+(`changed = {property|hotspot}`) unchanged in meaning; affected set computed
+over the tree (a definition edit re-dispatches every placement recursively).
 
 ## 6. Graphing API
 
@@ -461,6 +585,14 @@ struct Command {
     AppImage/deb/rpm/tar.gz, macOS universal DMG, Windows x64 MSI/NSIS,
     SHA256SUMS), AppStream metainfo (AppGlider visibility), snapcraft.yaml,
     store listing kit (`packaging/store/`).
+12. **M16 — Meshcraft-style prototype/instance model** (§5.4, D-025):
+    instance tree (`InstanceNode`, root + nested `Prototype.children`,
+    `.fcx` v3 + v2 migration), hotspot operators (Move/Scale/Rotate/Stretch,
+    shapes, colors, attached geometry, derived non-accumulating transforms),
+    in-place definition editing (edit context, selection confinement, faded
+    outside, breadcrumb/Escape semantics), explode, prototype browser v2
+    (occurrence count, insert-with-placement-feedback, delete warning),
+    tree-aware backend commands + script re-dispatch.
 
 ## 10. Legacy notes (v1 appendix)
 

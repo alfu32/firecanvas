@@ -45,14 +45,21 @@ pub fn run() {
             commands::commands_run,
             commands::script_ui_event,
             commands::script_timer_fire,
-            // Object prototypes (M14, DESIGN §5.3)
+            // Object prototypes (M14, DESIGN §5.3) + instance tree (M16, §5.4)
             commands::prototype_list,
+            commands::prototype_tree,
             commands::prototype_create_from_selection,
             commands::prototype_update,
             commands::prototype_delete,
             commands::prototype_instantiate,
             commands::prototype_property_set,
             commands::prototype_hotspot_set,
+            commands::instance_transform,
+            commands::instance_delete,
+            commands::instance_add_child,
+            commands::prototype_edit_enter,
+            commands::prototype_edit_exit,
+            commands::prototype_explode,
         ])
         .build(tauri::generate_context!())
         .expect("error while building FireCanvas")

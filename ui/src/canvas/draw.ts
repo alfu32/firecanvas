@@ -443,12 +443,81 @@ export interface HotspotHandle {
   mode: string;
   /** Prototype-local point (reference or resolved current). */
   point: WorldPoint;
+  /**
+   * M16 (§5.4): handle glyph + RGBA color from the HotspotDef. Absent ⇒
+   * the M14 fallbacks below (instance = circle pin, prototype = diamond).
+   */
+  shape?: string;
+  color?: [number, number, number, number];
 }
 
 /**
- * Hotspot handle visuals (M14.7): instance-mode current points are live
- * handles (draggable); prototype-mode points render shared/locked — a gray
- * diamond with a lock stem, never draggable on canvas (DESIGN §5.3).
+ * Hotspot handle glyph paths (M16 §5.4, D-025): TriangleUp / Square /
+ * Circle / Diamond / TriangleDown, centered on (x, y), nominal radius r.
+ * Unknown shape strings fall back to `fallback`.
+ */
+function hotspotShapePath(
+  ctx: CanvasRenderingContext2D,
+  shape: string | undefined,
+  x: number,
+  y: number,
+  r: number,
+  fallback: "circle" | "diamond",
+): void {
+  ctx.beginPath();
+  // §5.4 wire tags are camelCase ("triangleUp"); match case-insensitively
+  // (M14 payloads carried PascalCase variants).
+  switch (shape?.toLowerCase()) {
+    case "triangleup":
+      ctx.moveTo(x, y - r);
+      ctx.lineTo(x + r, y + r * 0.85);
+      ctx.lineTo(x - r, y + r * 0.85);
+      ctx.closePath();
+      return;
+    case "triangledown":
+      ctx.moveTo(x - r, y - r * 0.85);
+      ctx.lineTo(x + r, y - r * 0.85);
+      ctx.lineTo(x, y + r);
+      ctx.closePath();
+      return;
+    case "square":
+      ctx.rect(x - r * 0.9, y - r * 0.9, r * 1.8, r * 1.8);
+      return;
+    case "circle":
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      return;
+    case "diamond":
+      ctx.moveTo(x, y - r);
+      ctx.lineTo(x + r, y);
+      ctx.lineTo(x, y + r);
+      ctx.lineTo(x - r, y);
+      ctx.closePath();
+      return;
+    default:
+      // no def (M14 payload) → preserve the M14 look
+      if (fallback === "circle") ctx.arc(x, y, r, 0, Math.PI * 2);
+      else {
+        ctx.moveTo(x, y - r);
+        ctx.lineTo(x + r, y);
+        ctx.lineTo(x, y + r);
+        ctx.lineTo(x - r, y);
+        ctx.closePath();
+      }
+  }
+}
+
+/** RGBA 0–255 → css color (null-safe). */
+function rgbaCss(c: [number, number, number, number] | undefined): string | null {
+  return c ? `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})` : null;
+}
+
+/**
+ * Hotspot handle visuals (M14.7 / M16 §5.4): instance-mode current points are
+ * live handles (draggable); prototype-mode points render shared/locked.
+ * With M16 `HotspotDef` fields present, the glyph comes from `hs.shape` and
+ * the fill from `hs.color` (RGBA 0–255); without them the M14 look is kept:
+ * instance = accent/gray circle pin, prototype = gray diamond + white ring,
+ * never draggable on canvas (DESIGN §5.3).
  */
 export function drawHotspotHandle(
   ctx: CanvasRenderingContext2D,
@@ -459,21 +528,10 @@ export function drawHotspotHandle(
 ) {
   const s = worldToScreen({ x: anchor.x + hs.point.x, y: anchor.y + hs.point.y }, cam);
   const instance = hs.mode !== "Prototype";
+  const fill = rgbaCss(hs.color) ?? (instance ? (opts.active ? ACCENT_DARK : "#94a3b8") : "#64748b");
   ctx.save();
-  ctx.beginPath();
-  if (instance) {
-    // live current point: circle pin (accent when active/selected entity)
-    ctx.arc(s.x, s.y, 5.5, 0, Math.PI * 2);
-    ctx.fillStyle = opts.active ? ACCENT_DARK : "#94a3b8";
-  } else {
-    // shared reference point: diamond = "locked / shared"
-    ctx.moveTo(s.x, s.y - 6);
-    ctx.lineTo(s.x + 6, s.y);
-    ctx.lineTo(s.x, s.y + 6);
-    ctx.lineTo(s.x - 6, s.y);
-    ctx.closePath();
-    ctx.fillStyle = "#64748b";
-  }
+  hotspotShapePath(ctx, hs.shape, s.x, s.y, 6, instance ? "circle" : "diamond");
+  ctx.fillStyle = fill;
   ctx.fill();
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = 1.5;
@@ -695,6 +753,115 @@ function drawEndpointDots(ctx: CanvasRenderingContext2D, pts: WorldPoint[], cam:
     ctx.fillStyle = ACCENT_DARK;
     ctx.fill();
   }
+}
+
+// --------------------------------------------------- insert placement (M16)
+
+/** Dashed-accent wireframe color as RGBA (fill is stripped below). */
+const INSERT_WIRE: [number, number, number, number] = [31, 111, 235, 255];
+
+/**
+ * Insert-placement preview (M16 §5.4 / TASKS 16.4): draws the chosen
+ * prototype's base drawing as a dashed-accent WIREFRAME translated so the
+ * instance origin sits on `origin` (identity/uniform-scale transform —
+ * rotation/scale editing comes with 16.5). Entities render stroke-only so
+ * the preview reads as a ghost, not a committed placement.
+ */
+export function drawInsertPreview(
+  ctx: CanvasRenderingContext2D,
+  drawing: Entity[],
+  origin: WorldPoint,
+  cam: Cam,
+  dashPhase: number,
+) {
+  ctx.save();
+  for (const e of drawing) {
+    const ghost: Entity = {
+      ...e,
+      anchor: { x: origin.x + e.anchor.x, y: origin.y + e.anchor.y },
+      style: { ...e.style, fill: null, stroke: INSERT_WIRE, stroke_width: 1.5, opacity: 1 },
+    };
+    drawEntity(ctx, ghost, cam);
+  }
+
+  // dashed bounding box of the drawing bounds (when any entity has one)
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const e of drawing) {
+    minX = Math.min(minX, origin.x + e.anchor.x, origin.x + e.anchor.x + e.size.width);
+    minY = Math.min(minY, origin.y + e.anchor.y, origin.y + e.anchor.y + e.size.height);
+    maxX = Math.max(maxX, origin.x + e.anchor.x, origin.x + e.anchor.x + e.size.width);
+    maxY = Math.max(maxY, origin.y + e.anchor.y, origin.y + e.anchor.y + e.size.height);
+  }
+  if (Number.isFinite(minX) && maxX > minX && maxY > minY) {
+    ctx.strokeStyle = ACCENT_DARK;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.lineDashOffset = -dashPhase;
+    ctx.strokeRect(
+      (minX + cam.pan_x) * cam.zoom,
+      (minY + cam.pan_y) * cam.zoom,
+      (maxX - minX) * cam.zoom,
+      (maxY - minY) * cam.zoom,
+    );
+    ctx.setLineDash([]);
+  }
+
+  // origin cross: the point that will commit
+  const s = worldToScreen(origin, cam);
+  ctx.strokeStyle = ACCENT_DARK;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(s.x - 6, s.y);
+  ctx.lineTo(s.x + 6, s.y);
+  ctx.moveTo(s.x, s.y - 6);
+  ctx.lineTo(s.x, s.y + 6);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ---------------------------------------------------- instance overlays (M16)
+
+/**
+ * Instance selection overlay (M16 §5.4, TASKS 16.5): dashed accent bbox
+ * around the occurrence's resolved bounds + an `#id protoName` badge. The
+ * hotspot handles (operator shapes/colors) are drawn separately by
+ * `drawHotspotHandle` (anchor {0,0} + world point).
+ */
+export function drawInstanceOverlay(
+  ctx: CanvasRenderingContext2D,
+  bbox: { x: number; y: number; w: number; h: number },
+  label: string,
+  cam: Cam,
+  dashPhase: number,
+) {
+  const x = (bbox.x + cam.pan_x) * cam.zoom;
+  const y = (bbox.y + cam.pan_y) * cam.zoom;
+  const w = bbox.w * cam.zoom;
+  const h = bbox.h * cam.zoom;
+  ctx.save();
+  // casing + accent dashed outline (same contrast pair as entity selection)
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 3.5;
+  ctx.strokeRect(x, y, w, h);
+  ctx.strokeStyle = ACCENT_DARK;
+  ctx.lineWidth = 1.75;
+  ctx.setLineDash([5, 4]);
+  ctx.lineDashOffset = -dashPhase;
+  ctx.strokeRect(x, y, w, h);
+  ctx.setLineDash([]);
+
+  if (label) {
+    ctx.font = "10px ui-monospace, monospace";
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.roundRect(x - 2, y - 18, tw + 8, 14, 3);
+    ctx.fill();
+    ctx.fillStyle = ACCENT_DARK;
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, x + 2, y - 11);
+  }
+  ctx.restore();
 }
 
 /** Convenience re-export for consumers that need the handle type at call sites. */

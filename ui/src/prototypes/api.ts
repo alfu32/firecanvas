@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { runCommand } from "@/ipc";
-import type { HotspotDef, PrototypeSummary, PrototypeProperty } from "@/types";
+import type { HotspotDef, PrototypeSummary, PrototypeProperty, InstanceNode } from "@/types";
 
 /** Thrown when the proto-core backend commands are not available (yet). */
 export class PrototypeBackendUnavailable extends Error {
@@ -99,6 +99,11 @@ function normalizeProto(raw: unknown): PrototypeSummary | null {
     drawing: Array.isArray(r.drawing) ? (r.drawing as PrototypeSummary["drawing"]) : [],
     properties: Array.isArray(r.properties) ? (r.properties as PrototypeProperty[]) : [],
     hotspots: Array.isArray(r.hotspots) ? (r.hotspots as HotspotDef[]) : [],
+    // M16 (§5.4): recursive placement count + definition children — read
+    // defensively; absent until the m16-backend lane lands.
+    occurrences: num(r.occurrences) ?? undefined,
+    children: Array.isArray(r.children) ? (r.children as PrototypeSummary["children"]) : undefined,
+    external: typeof r.external === "boolean" ? r.external : undefined,
   };
 }
 
@@ -126,17 +131,27 @@ export function prototypesFromSnapshot(
 /**
  * Instantiate a prototype at world position (x, y). Returns the new
  * instance entity id (`{ id }` payload, read defensively).
+ *
+ * M16 (§5.4) pins the arg shape as `{ prototypeId, x, y }`; the M14 backend
+ * (integration-verified) expects `{ id, x, y }`. Try the pinned shape first,
+ * fall back to the M14 shape on any rejection so both backend generations
+ * work.
  */
 export async function instantiatePrototype(
   prototypeId: number,
   x: number,
   y: number,
 ): Promise<number | null> {
-  // Backend arg shape: `PrototypeInstantiateArgs { id, x, y }`.
-  const out = await runTolerant("prototype.instantiate", { id: prototypeId, x, y });
+  let out: unknown;
+  try {
+    out = await runTolerant("prototype.instantiate", { prototypeId, x, y });
+  } catch (err) {
+    if (err instanceof PrototypeBackendUnavailable) throw err;
+    out = await runTolerant("prototype.instantiate", { id: prototypeId, x, y });
+  }
   if (out && typeof out === "object") {
     const rec = out as Record<string, unknown>;
-    return num(rec.id) ?? num(rec.entityId) ?? num(rec.entity_id);
+    return num(rec.id) ?? num(rec.entityId) ?? num(rec.entity_id) ?? num(rec.instanceId) ?? num(rec.instance_id);
   }
   return null;
 }
@@ -158,6 +173,63 @@ export async function deletePrototype(prototypeId: number): Promise<void> {
   await runTolerant("prototype.delete", { id: prototypeId });
 }
 
+// ------------------------------------------------------- edit context (M16)
+
+/**
+ * M16 (§5.4): enter in-place definition editing for a prototype. Backend
+ * command lands with the m16-backend lane — callers must catch
+ * [`PrototypeBackendUnavailable`] and keep the UI usable (16.5 wires the
+ * double-click entry).
+ */
+export async function enterEditContext(prototypeId: number): Promise<void> {
+  await runTolerant("prototype.edit.enter", { id: prototypeId, prototypeId });
+}
+
+/**
+ * M16 (§5.4): leave in-place definition editing (`prototype.edit.exit`, no
+ * args). Until the backend command lands this throws
+ * [`PrototypeBackendUnavailable`]; the chrome clears its LOCAL state anyway
+ * so the UI never gets stuck.
+ */
+export async function exitEditContext(): Promise<void> {
+  await runTolerant("prototype.edit.exit", {});
+}
+
+/**
+ * M16 (§5.4): full instance tree (root placements + per-prototype children)
+ * for the canvas overlay / instance inspector. Defensive payload reads; the
+ * m16-backend lane owns the exact shape.
+ */
+export interface InstanceTree {
+  roots: InstanceNode[];
+  /** Per-prototype definition children, keyed by prototype id. */
+  byPrototype: Record<string, InstanceNode[]>;
+  /** `Document.edit_context` (prototype id or null). */
+  editContext: number | null;
+}
+
+export async function fetchInstanceTree(): Promise<InstanceTree> {
+  const payload = await runTolerant("prototype.tree", {});
+  const rec = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
+  const asNodes = (v: unknown): InstanceNode[] => (Array.isArray(v) ? (v as InstanceNode[]) : []);
+  const byProto: Record<string, InstanceNode[]> = {};
+  if (rec.byPrototype && typeof rec.byPrototype === "object") {
+    for (const [k, v] of Object.entries(rec.byPrototype as Record<string, unknown>)) {
+      byProto[k] = asNodes(v);
+    }
+  } else if (rec.children && typeof rec.children === "object") {
+    for (const [k, v] of Object.entries(rec.children as Record<string, unknown>)) {
+      byProto[k] = asNodes(v);
+    }
+  }
+  const editRaw = rec.editContext ?? rec.edit_context;
+  return {
+    roots: asNodes(rec.roots ?? rec.instances ?? rec.tree),
+    byPrototype: byProto,
+    editContext: num(editRaw),
+  };
+}
+
 /**
  * "Prototype from selection" (14.8, D-019): selected entities become the new
  * prototype's base drawing, replaced by a single instance.
@@ -172,6 +244,90 @@ export async function createFromSelection(name?: string): Promise<number | null>
     return num(rec.id) ?? num(rec.prototypeId) ?? num(rec.prototype_id);
   }
   return null;
+}
+
+// ------------------------------------------------------- instances (M16 §5.4)
+
+/**
+ * M16 (§5.4): move/transform a placement — `instance.transform
+ * {instanceId, origin?, axisU?, axisV?}` (pinned §5.4 shape; snake_case keys
+ * retried by `runTolerant`).
+ */
+export async function instanceTransform(patch: {
+  instanceId: number;
+  origin?: [number, number];
+  axisU?: [number, number];
+  axisV?: [number, number];
+}): Promise<void> {
+  await runTolerant("instance.transform", patch as unknown as Record<string, unknown>);
+}
+
+/** M16 (§5.4): delete a placement (recursive — nested placements live in definitions). */
+export async function instanceDelete(instanceId: number): Promise<void> {
+  await runTolerant("instance.delete", { instanceId });
+}
+
+/**
+ * M16 (§5.4): add a nested placement. With `parentInstanceId` the child is
+ * owned by that instance; without one the EDIT CONTEXT's prototype owns it
+ * (`{prototypeId, x, y}` — §5.4 "prototypeId (edit context)").
+ */
+export async function instanceAddChild(args: {
+  parentInstanceId?: number;
+  /** The prototype being placed. */
+  prototypeId: number;
+  x: number;
+  y: number;
+}): Promise<number | null> {
+  const pinned = args.parentInstanceId != null
+    ? { parentInstanceId: args.parentInstanceId, prototypeId: args.prototypeId, x: args.x, y: args.y }
+    : { prototypeId: args.prototypeId, x: args.x, y: args.y };
+  const out = await runTolerant("instance.add_child", pinned as unknown as Record<string, unknown>);
+  if (out && typeof out === "object") {
+    const rec = out as Record<string, unknown>;
+    return num(rec.id) ?? num(rec.instanceId) ?? num(rec.instance_id);
+  }
+  return num(out as unknown);
+}
+
+/**
+ * M16 (§5.4): explode a placement — its resolved content becomes ordinary
+ * entities in the parent context (script drawables baked/dropped backend-side).
+ */
+export async function explodeInstance(instanceId: number): Promise<void> {
+  await runTolerant("prototype.explode", { instanceId });
+}
+
+/**
+ * M16 (§5.4): commit an instance-mode hotspot current — pinned shape
+ * `{instanceId, key, current: [x, y]}`; falls back to the flat
+ * `{instanceId, key, x, y}` on rejection (both backend generations).
+ */
+export async function setInstanceHotspot(
+  instanceId: number,
+  key: string,
+  x: number,
+  y: number,
+): Promise<void> {
+  try {
+    await runTolerant("prototype.hotspot.set", { instanceId, key, current: [x, y] });
+  } catch (err) {
+    if (err instanceof PrototypeBackendUnavailable) throw err;
+    await runTolerant("prototype.hotspot.set", { instanceId, key, x, y });
+  }
+}
+
+/**
+ * M16 (§5.4): instance-addressed property set — `prototype.property.set
+ * {instanceId, key, value}` (Instance scope); Prototype scope keeps the
+ * shared-default shape.
+ */
+export async function setInstanceProperty(
+  instanceId: number,
+  key: string,
+  value: unknown,
+): Promise<void> {
+  await runTolerant("prototype.property.set", { instanceId, key, value });
 }
 
 /**

@@ -166,23 +166,25 @@ function remove(id: EntityId): Promise<void> {
 }
 
 /**
- * `model.set_hotspot(entityId, key, current)` — move an instance-mode
- * hotspot's current point (DESIGN.md §5.3, D-019), e.g. a dimension-annotation
+ * `model.set_hotspot(id, key, current)` — move an instance-mode hotspot's
+ * current point (DESIGN.md §5.4, D-019/D-025), e.g. a dimension-annotation
  * object dragging a handle onto a shape edge. Implemented backend-side
- * (ops-layer `prototype.hotspot.set`, instance path): the target entity must
- * be a prototype instance whose prototype declares `key` with
- * `mode: "Instance"`. A successful call moves the target's
- * `hotspot_current[key]`, emits `document_changed` (§2.11) and — for a
- * *cross-entity* move — the moved-to instance receives `onUpdate` with
+ * (ops-layer `prototype.hotspot.set`, instance path): the target must be a
+ * prototype instance whose prototype declares `key` with `mode: "Instance"`.
+ * **`id` addresses the target placement's `InstanceId` (string) since M16**
+ * (D-025 — it was an entity id under the flat model); `args.id` on an
+ * instance dispatch carries exactly this value. A successful call moves the
+ * target's `hotspot_values[key]`, emits `document_changed` (§2.11) and — for
+ * a *cross-instance* move — the moved-to instance receives `onUpdate` with
  * `args.changed = { hotspot: key }` (§2.12). Moving **your own** hotspot
  * does not re-dispatch you: you already know (same-tick self-echo is
  * suppressed host-side).
  *
  * Why a tuple, not `{x, y}`: hotspot current points serialize as
- * `hotspot_current: HashMap<String, [f32; 2]>` in DESIGN §5.3 — the tuple IS
+ * `hotspot_values: HashMap<String, [f32; 2]>` in DESIGN §5.4 — the tuple IS
  * the core serde shape for this field.
  */
-function setHotspot(id: EntityId, key: string, current: [number, number]): Promise<void> {
+function setHotspot(id: EntityId | string, key: string, current: [number, number]): Promise<void> {
   if (typeof key !== "string" || key === "") {
     return Promise.reject(new TypeError("model.set_hotspot: key must be a non-empty string"));
   }

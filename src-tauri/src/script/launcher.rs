@@ -265,10 +265,17 @@ fn is_executable(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    /// Serializes tests that touch process env (`FC_BUNDLED_DIST_DIR`) —
+    /// `resolve_host_command` reads env, and cargo runs tests in parallel
+    /// threads sharing this process.
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn dev_checkout_resolves_bun_flavor() {
         // In this workspace the sources exist, so the Bun path always resolves.
+        let _env = ENV_LOCK.lock().unwrap();
         let cmd = resolve_host_command().expect("host command resolvable");
         assert!(
             cmd.program == "bun" || cmd.flavor == "packaged" || cmd.flavor == "override",
@@ -349,6 +356,7 @@ mod tests {
         }
         // Redirect the *bundled* lookup at the real dist, but materialize
         // into a scratch cache so the test doesn't touch the user's.
+        let _env = ENV_LOCK.lock().unwrap();
         std::env::set_var("FC_BUNDLED_DIST_DIR", workspace_root().join("script-runtime/dist"));
         let cmd = resolve_host_command().expect("packaged-cache flavor resolves");
         assert_eq!(cmd.flavor, "packaged-cache");

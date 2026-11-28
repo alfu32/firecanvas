@@ -14,16 +14,20 @@ use tauri::{AppHandle, Emitter, State};
 
 use serde_json::{json, Value};
 
-use firecanvas_core::{Camera, EntityId, ScriptData};
+use firecanvas_core::{Camera, EntityId, InstanceId, ScriptData, SelectionTarget};
 
 use crate::ops;
-use crate::prototypes::{self, HotspotSetOutcome, PropertySetOutcome, PrototypeUpdatePatch};
+use crate::prototypes::{
+    self, HotspotSetOutcome, PropertySetOutcome, PrototypeUpdatePatch,
+};
 use crate::registry::{
-    self, registry, ComponentCreateArgs, EntityCreateArgs, EntityIdArgs, HotspotSetArgs, PathArgs,
-    PropertySetArgs, PrototypeCreateArgs, PrototypeInstantiateArgs, SelectionSetArgs,
+    self, registry, ComponentCreateArgs, EntityCreateArgs, EntityIdArgs, HotspotSetArgs,
+    InstanceAddChildArgs, InstanceDeleteArgs, InstanceTransformArgs, PathArgs,
+    PropertySetArgs, PrototypeCreateArgs, PrototypeEditEnterArgs, PrototypeExplodeArgs,
+    PrototypeInstantiateArgs, SelectionSetArgs,
 };
 use crate::script::protocol::ChangedTrigger;
-use crate::script::supervisor::ScriptSupervisor;
+use crate::script::supervisor::{DispatchTarget, ScriptSupervisor};
 use crate::script::templates;
 use crate::state::{AppState, DocumentSnapshot, EntityPatch, ViewportSize};
 use crate::validate::validate;
@@ -49,29 +53,36 @@ fn emit_changed_and_notify(app: &AppHandle, supervisor: &ScriptSupervisor, reaso
     });
 }
 
-/// After a scripted entity is created/updated, (re-)dispatch its script to
+/// After a scripted target is created/updated, (re-)dispatch its script to
 /// the sidecar (`onCreate` on first send, `onUpdate` on repeats). Also
 /// re-dispatches on every `entity.update` so geometry/data changes reach the
-/// script (DESIGN §5: "onUpdate on data change"). Prototype instances are
-/// dispatched through their prototype's source (M14); entities with no
-/// source anywhere (e.g. a prototype whose script is not authored yet) are
-/// skipped silently.
-fn notify_scripted(supervisor: &ScriptSupervisor, state: &AppState, id: EntityId) {
-    if !prototypes::dispatchable(state, id) {
+/// script (DESIGN §5: "onUpdate on data change"). Targets are plain scripted
+/// entities **or prototype placements** (M16 — the latter dispatch through
+/// their prototype's source); targets with no source anywhere are skipped
+/// silently.
+fn notify_target(supervisor: &ScriptSupervisor, state: &AppState, target: DispatchTarget) {
+    let dispatchable = match target {
+        DispatchTarget::Entity(id) => prototypes::dispatchable(state, id),
+        DispatchTarget::Instance(id) => prototypes::instance_dispatchable(state, id),
+    };
+    if !dispatchable {
         return;
     }
     supervisor.with(|s| {
         if let Some(s) = s {
-            if let Err(e) = s.run_entity(id) {
-                eprintln!("[firecanvas:script-host] script.run for entity {id}: {e}");
+            if let Err(e) = s.run_target(target, None) {
+                eprintln!("[firecanvas:script-host] script.run for {target:?}: {e}");
             }
         }
     });
 }
 
-/// After a scripted entity is deleted, drop its host instance + frames.
+/// After a scripted target is deleted, drop its host instance + frames.
 /// (`stop_script` for an id the host never saw is a no-op — PROTOCOL §2.3.)
-fn notify_scripted_removed(supervisor: &ScriptSupervisor, id: EntityId) {
+fn notify_target_removed(supervisor: &ScriptSupervisor, target: DispatchTarget) {
+    let id = match target {
+        DispatchTarget::Entity(id) | DispatchTarget::Instance(id) => id,
+    };
     supervisor.with(|s| {
         if let Some(s) = s {
             let _ = s.stop_entity(id);
@@ -186,7 +197,7 @@ pub fn entity_update(
 ) -> Result<(), String> {
     ops::update_entity(&state, id, &patch)?;
     // Scripted entities re-dispatch their script (host runs `onUpdate`).
-    notify_scripted(&supervisor, &state, id);
+    notify_target(&supervisor, &state, DispatchTarget::Entity(id));
     emit_changed_and_notify(&app, &supervisor, "entity.update");
     Ok(())
 }
@@ -201,7 +212,7 @@ pub fn entity_delete(
     let removed = ops::delete_entity(&state, id)?;
     if removed {
         // Drop the host instance + stored frames with the entity.
-        notify_scripted_removed(&supervisor, id);
+        notify_target_removed(&supervisor, DispatchTarget::Entity(id));
         emit_changed_and_notify(&app, &supervisor, "entity.delete");
     }
     Ok(removed)
@@ -213,9 +224,9 @@ pub fn entity_delete(
 pub fn selection_set(
     state: State<AppState>,
     app: AppHandle,
-    ids: Vec<EntityId>,
+    targets: Vec<SelectionTarget>,
 ) -> Result<(), String> {
-    ops::set_selection(&state, ids);
+    ops::set_selection(&state, targets);
     emit_changed(&app, "selection.set");
     Ok(())
 }
@@ -278,10 +289,18 @@ pub fn script_timer_fire(
 // typed commands exist for direct `invoke` ergonomics in the ui lane.
 
 /// All prototypes in the open document (also part of `document.get`'s
-/// snapshot, inside the `Document`).
+/// snapshot, inside the `Document`). Items carry the recursive occurrence
+/// count (`occurrences`) and `external: false` (§5.4 wire).
 #[tauri::command]
-pub fn prototype_list(state: State<AppState>) -> Vec<firecanvas_core::Prototype> {
+pub fn prototype_list(state: State<AppState>) -> Vec<prototypes::PrototypeListEntry> {
     prototypes::list(&state)
+}
+
+/// The M16 instance tree: root placements + per-prototype definition-owned
+/// children (instance inspector / canvas overlay).
+#[tauri::command]
+pub fn prototype_tree(state: State<AppState>) -> prototypes::InstanceTree {
+    prototypes::tree(&state)
 }
 
 /// Selection → prototype (DESIGN §5.3): the selected entities move into the
@@ -295,7 +314,7 @@ pub fn prototype_create_from_selection(
 ) -> Result<serde_json::Value, String> {
     let name = name.as_deref().unwrap_or("Prototype");
     let result = prototypes::create_from_selection(&state, name)?;
-    notify_scripted(&supervisor, &state, result.instance_id);
+    notify_target(&supervisor, &state, DispatchTarget::Instance(result.instance_id));
     emit_changed_and_notify(&app, &supervisor, "prototype.create_from_selection");
     Ok(json!({
         "prototypeId": result.prototype_id,
@@ -315,7 +334,7 @@ pub fn prototype_update(
 ) -> Result<(), String> {
     let affected = prototypes::prototype_update(&state, id, &patch)?;
     for instance in affected {
-        notify_scripted(&supervisor, &state, instance);
+        notify_target(&supervisor, &state, DispatchTarget::Instance(instance));
     }
     emit_changed_and_notify(&app, &supervisor, "prototype.update");
     Ok(())
@@ -331,7 +350,7 @@ pub fn prototype_delete(
 ) -> Result<serde_json::Value, String> {
     let deleted = prototypes::prototype_delete(&state, id)?;
     for instance in &deleted {
-        notify_scripted_removed(&supervisor, *instance);
+        notify_target_removed(&supervisor, DispatchTarget::Instance(*instance));
     }
     emit_changed_and_notify(&app, &supervisor, "prototype.delete");
     Ok(json!({ "deletedInstances": deleted }))
@@ -346,9 +365,9 @@ pub fn prototype_instantiate(
     id: u64,
     x: f32,
     y: f32,
-) -> Result<EntityId, String> {
+) -> Result<InstanceId, String> {
     let created = prototypes::instantiate(&state, id, x, y)?;
-    notify_scripted(&supervisor, &state, created);
+    notify_target(&supervisor, &state, DispatchTarget::Instance(created));
     emit_changed_and_notify(&app, &supervisor, "prototype.instantiate");
     Ok(created)
 }
@@ -359,7 +378,7 @@ pub fn prototype_property_set(
     state: State<AppState>,
     app: AppHandle,
     supervisor: State<ScriptSupervisor>,
-    instance_id: Option<EntityId>,
+    instance_id: Option<InstanceId>,
     prototype_id: Option<u64>,
     key: String,
     value: Value,
@@ -383,7 +402,7 @@ pub fn prototype_hotspot_set(
     state: State<AppState>,
     app: AppHandle,
     supervisor: State<ScriptSupervisor>,
-    instance_id: Option<EntityId>,
+    instance_id: Option<InstanceId>,
     prototype_id: Option<u64>,
     key: String,
     x: f32,
@@ -399,6 +418,137 @@ pub fn prototype_hotspot_set(
             "instances": ids,
         })),
     }
+}
+
+/// Move / re-transform one placement (M16): origin and/or axes in the parent
+/// context's coordinates; absent parts untouched.
+#[tauri::command]
+pub fn instance_transform(
+    state: State<AppState>,
+    app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
+    instance_id: InstanceId,
+    origin: Option<[f32; 2]>,
+    axis_u: Option<[f32; 2]>,
+    axis_v: Option<[f32; 2]>,
+) -> Result<(), String> {
+    prototypes::instance_transform(&state, instance_id, origin, axis_u, axis_v)?;
+    // Placement move → re-dispatch the moved instance's script (plain
+    // refresh, no `changed` trigger — geometry, not declared state).
+    notify_target(&supervisor, &state, DispatchTarget::Instance(instance_id));
+    emit_changed_and_notify(&app, &supervisor, "instance.transform");
+    Ok(())
+}
+
+/// Delete one placement (M16).
+#[tauri::command]
+pub fn instance_delete(
+    state: State<AppState>,
+    app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
+    instance_id: InstanceId,
+) -> Result<bool, String> {
+    let removed = prototypes::instance_delete(&state, instance_id)?;
+    if removed {
+        notify_target_removed(&supervisor, DispatchTarget::Instance(instance_id));
+        emit_changed_and_notify(&app, &supervisor, "instance.delete");
+    }
+    Ok(removed)
+}
+
+/// Add a child placement (M16): under `parent_instance_id` or — the in-place
+/// edit path — under `prototype_id` (which must be the active edit context
+/// when one is set). Bbox-fit at (`x`, `y`); cycle-guarded.
+#[tauri::command]
+pub fn instance_add_child(
+    state: State<AppState>,
+    app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
+    parent_instance_id: Option<InstanceId>,
+    prototype_id: Option<u64>,
+    child_prototype_id: u64,
+    x: f32,
+    y: f32,
+) -> Result<InstanceId, String> {
+    let created = prototypes::instance_add_child(
+        &state,
+        parent_instance_id,
+        prototype_id,
+        child_prototype_id,
+        x,
+        y,
+    )?;
+    // Definition edits re-dispatch EVERY placement of the owning prototype
+    // recursively (D-022 over the tree) — the new child changed the shared
+    // definition.
+    let owner = state
+        .doc
+        .lock()
+        .expect("document mutex poisoned")
+        .find_instance(created)
+        .map(|n| n.prototype);
+    if let Some(owner) = owner {
+        let affected = {
+            let doc = state.doc.lock().expect("document mutex poisoned");
+            prototypes::all_placements_of(&doc, owner)
+        };
+        for id in affected {
+            notify_target(&supervisor, &state, DispatchTarget::Instance(id));
+        }
+    }
+    emit_changed_and_notify(&app, &supervisor, "instance.add_child");
+    Ok(created)
+}
+
+/// Enter in-place definition editing (M16).
+#[tauri::command]
+pub fn prototype_edit_enter(
+    state: State<AppState>,
+    app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
+    prototype_id: u64,
+) -> Result<(), String> {
+    prototypes::edit_enter(&state, prototype_id)?;
+    emit_changed_and_notify(&app, &supervisor, "prototype.edit.enter");
+    Ok(())
+}
+
+/// Exit in-place definition editing (M16).
+#[tauri::command]
+pub fn prototype_edit_exit(
+    state: State<AppState>,
+    app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
+) -> Result<(), String> {
+    prototypes::edit_exit(&state);
+    emit_changed_and_notify(&app, &supervisor, "prototype.edit.exit");
+    Ok(())
+}
+
+/// Explode one placement (M16): resolved content baked into the parent
+/// context; dropped script drawables reported. Their host instances are
+/// stopped and their frames dropped.
+#[tauri::command]
+pub fn prototype_explode(
+    state: State<AppState>,
+    app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
+    instance_id: InstanceId,
+) -> Result<serde_json::Value, String> {
+    let outcome = prototypes::prototype_explode(&state, instance_id)?;
+    for dropped in &outcome.dropped_script_drawables {
+        notify_target_removed(&supervisor, DispatchTarget::Instance(dropped.instance));
+    }
+    // The baked entities are plain geometry — no script dispatch. The
+    // exploding placement's own script instance is gone with the placement.
+    notify_target_removed(&supervisor, DispatchTarget::Instance(instance_id));
+    emit_changed_and_notify(&app, &supervisor, "prototype.explode");
+    Ok(json!({
+        "entities": outcome.entities.iter().map(|e| e.id).collect::<Vec<_>>(),
+        "droppedScriptDrawables": outcome.dropped_script_drawables.iter()
+            .map(|d| json!({ "instance": d.instance, "prototype": d.prototype }))
+            .collect::<Vec<_>>(),
+    }))
 }
 
 // ------------------------------------------------------------- the registry
@@ -501,7 +651,7 @@ pub fn commands_run(
                 serde_json::from_value(args.unwrap_or(Value::Null))
                     .map_err(|e| format!("command '{id}': {e}"))?;
             ops::update_entity(&state, a.id, &a.patch)?;
-            notify_scripted(&supervisor, &state, a.id);
+            notify_target(&supervisor, &state, DispatchTarget::Entity(a.id));
             emit_changed_and_notify(&app, &supervisor, &id);
             Ok(Value::Null)
         }
@@ -509,14 +659,14 @@ pub fn commands_run(
             let a: EntityIdArgs = from_args(args, &id)?;
             let removed = ops::delete_entity(&state, a.id)?;
             if removed {
-                notify_scripted_removed(&supervisor, a.id);
+                notify_target_removed(&supervisor, DispatchTarget::Entity(a.id));
                 emit_changed_and_notify(&app, &supervisor, &id);
             }
             Ok(json!({ "deleted": removed }))
         }
         "selection.set" => {
             let a: SelectionSetArgs = from_args(args, &id)?;
-            ops::set_selection(&state, a.ids);
+            ops::set_selection(&state, a.targets);
             emit_changed(&app, &id);
             Ok(Value::Null)
         }
@@ -585,9 +735,9 @@ pub fn commands_run(
             let name = a.name.as_deref().unwrap_or("Prototype");
             let result = prototypes::create_from_selection(&state, name)?;
             // onCreate for the replacing instance (no-op while the
-            // prototype's source is still empty — notify_scripted skips
+            // prototype's source is still empty — notify_target skips
             // non-dispatchable entities).
-            notify_scripted(&supervisor, &state, result.instance_id);
+            notify_target(&supervisor, &state, DispatchTarget::Instance(result.instance_id));
             emit_changed_and_notify(&app, &supervisor, &id);
             Ok(json!({
                 "prototypeId": result.prototype_id,
@@ -620,7 +770,7 @@ pub fn commands_run(
             // Propagate: every instance re-runs its script (source changes
             // get a fresh class key; property/hotspot edits resolve fresh).
             for instance in affected {
-                notify_scripted(&supervisor, &state, instance);
+                notify_target(&supervisor, &state, DispatchTarget::Instance(instance));
             }
             emit_changed_and_notify(&app, &supervisor, &id);
             Ok(Value::Null)
@@ -632,7 +782,7 @@ pub fn commands_run(
             // no script anywhere.
             let deleted = prototypes::prototype_delete(&state, a.id)?;
             for instance in &deleted {
-                notify_scripted_removed(&supervisor, *instance);
+                notify_target_removed(&supervisor, DispatchTarget::Instance(*instance));
             }
             emit_changed_and_notify(&app, &supervisor, &id);
             Ok(json!({ "deletedInstances": deleted }))
@@ -640,9 +790,89 @@ pub fn commands_run(
         "prototype.instantiate" => {
             let a: PrototypeInstantiateArgs = from_args(args, &id)?;
             let created = prototypes::instantiate(&state, a.id, a.x, a.y)?;
-            notify_scripted(&supervisor, &state, created);
+            notify_target(&supervisor, &state, DispatchTarget::Instance(created));
             emit_changed_and_notify(&app, &supervisor, &id);
             Ok(json!({ "id": created }))
+        }
+        // ---- instance tree (M16, DESIGN §5.4 / D-025) ----------------------
+        //
+        // Same pipeline contract as the prototype ops above: mutate through
+        // `prototypes::*`, re-dispatch the affected placements (D-022
+        // changed-trigger semantics over the tree), emit `document-changed` +
+        // the external `document_changed` RPC.
+        "prototype.tree" => {
+            Ok(serde_json::to_value(prototypes::tree(&state)).expect("instance tree serializes"))
+        }
+        "instance.transform" => {
+            let a: InstanceTransformArgs = from_args(args, &id)?;
+            prototypes::instance_transform(&state, a.instance_id, a.origin, a.axis_u, a.axis_v)?;
+            // A placement move is geometry, not declared state → plain
+            // refresh re-dispatch (no `changed` trigger).
+            notify_target(&supervisor, &state, DispatchTarget::Instance(a.instance_id));
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(Value::Null)
+        }
+        "instance.delete" => {
+            let a: InstanceDeleteArgs = from_args(args, &id)?;
+            let removed = prototypes::instance_delete(&state, a.instance_id)?;
+            if removed {
+                notify_target_removed(&supervisor, DispatchTarget::Instance(a.instance_id));
+                emit_changed_and_notify(&app, &supervisor, &id);
+            }
+            Ok(json!({ "deleted": removed }))
+        }
+        "instance.add_child" => {
+            let a: InstanceAddChildArgs = from_args(args, &id)?;
+            let created = prototypes::instance_add_child(
+                &state, a.parent_instance_id, a.prototype_id, a.child_prototype_id, a.x, a.y,
+            )?;
+            // The new child changed the owning prototype's shared definition
+            // → re-dispatch EVERY placement of it, recursively (D-022).
+            let owner = state
+                .doc
+                .lock()
+                .expect("document mutex poisoned")
+                .find_instance(created)
+                .map(|n| n.prototype);
+            if let Some(owner) = owner {
+                let affected = {
+                    let doc = state.doc.lock().expect("document mutex poisoned");
+                    prototypes::all_placements_of(&doc, owner)
+                };
+                for instance in affected {
+                    notify_target(&supervisor, &state, DispatchTarget::Instance(instance));
+                }
+            }
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(json!({ "id": created }))
+        }
+        "prototype.edit.enter" => {
+            let a: PrototypeEditEnterArgs = from_args(args, &id)?;
+            prototypes::edit_enter(&state, a.prototype_id)?;
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(Value::Null)
+        }
+        "prototype.edit.exit" => {
+            prototypes::edit_exit(&state);
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(Value::Null)
+        }
+        "prototype.explode" => {
+            let a: PrototypeExplodeArgs = from_args(args, &id)?;
+            let outcome = prototypes::prototype_explode(&state, a.instance_id)?;
+            // Dropped script drawables (and the exploding placement itself)
+            // lose their host instances.
+            for dropped in &outcome.dropped_script_drawables {
+                notify_target_removed(&supervisor, DispatchTarget::Instance(dropped.instance));
+            }
+            notify_target_removed(&supervisor, DispatchTarget::Instance(a.instance_id));
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(json!({
+                "entities": outcome.entities.iter().map(|e| e.id).collect::<Vec<_>>(),
+                "droppedScriptDrawables": outcome.dropped_script_drawables.iter()
+                    .map(|d| json!({ "instance": d.instance, "prototype": d.prototype }))
+                    .collect::<Vec<_>>(),
+            }))
         }
         "prototype.property.set" => {
             let a: PropertySetArgs = from_args(args, &id)?;
@@ -696,7 +926,7 @@ fn dispatch_property_outcome(
     for id in ids {
         supervisor.with(|s| {
             if let Some(s) = s {
-                if let Err(e) = s.run_entity_changed(id, Some(trigger.clone())) {
+                if let Err(e) = s.run_instance_changed(id, Some(trigger.clone())) {
                     eprintln!("[firecanvas:script-host] property.set dispatch for {id}: {e}");
                 }
             }
@@ -719,7 +949,7 @@ fn dispatch_hotspot_outcome(
     for id in ids {
         supervisor.with(|s| {
             if let Some(s) = s {
-                if let Err(e) = s.run_entity_changed(id, Some(trigger.clone())) {
+                if let Err(e) = s.run_instance_changed(id, Some(trigger.clone())) {
                     eprintln!("[firecanvas:script-host] hotspot.set dispatch for {id}: {e}");
                 }
             }
@@ -815,5 +1045,108 @@ mod tests {
             validate(&json!({ "prototypeId": 2, "key": "h", "x": 1.0, "y": 2.0 }), &cmd.args, "args")
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn instance_command_schemas_validate() {
+        let find = |id: &str| {
+            registry()
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap_or_else(|| panic!("'{id}' registered"))
+                .clone()
+        };
+
+        // tree / exit: no-arg commands registered with a permissive empty
+        // schema (handler ignores args).
+        let cmd = find("prototype.tree");
+        assert!(validate(&json!({}), &cmd.args, "args").is_ok());
+        let cmd = find("prototype.edit.exit");
+        assert!(validate(&json!({}), &cmd.args, "args").is_ok());
+
+        // instance.transform: instanceId required; origin/axisU/axisV optional
+        // [x, y] arrays (camelCase wire names).
+        let cmd = find("instance.transform");
+        assert!(validate(&json!({}), &cmd.args, "args").is_err());
+        assert!(validate(&json!({ "instanceId": 3 }), &cmd.args, "args").is_ok());
+        assert!(
+            validate(
+                &json!({ "instanceId": 3, "origin": [1.0, 2.0], "axisU": [1.0, 0.0], "axisV": [0.0, 1.0] }),
+                &cmd.args,
+                "args"
+            )
+            .is_ok()
+        );
+        // array length is handler-serde territory (validator checks types only)
+        assert!(validate(&json!({ "instanceId": 3, "origin": "left" }), &cmd.args, "args").is_err());
+        assert!(validate(&json!({ "origin": [1.0, 2.0] }), &cmd.args, "args").is_err());
+
+        // instance.delete: instanceId required.
+        let cmd = find("instance.delete");
+        assert!(validate(&json!({ "instanceId": 3 }), &cmd.args, "args").is_ok());
+        assert!(validate(&json!({}), &cmd.args, "args").is_err());
+
+        // instance.add_child: childPrototypeId + x + y required; parent is
+        // parentInstanceId OR prototypeId (both optional at the schema level —
+        // exactly-one is the handler's job).
+        let cmd = find("instance.add_child");
+        assert!(
+            validate(
+                &json!({ "parentInstanceId": 3, "childPrototypeId": 2, "x": 1.0, "y": 2.0 }),
+                &cmd.args,
+                "args"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate(
+                &json!({ "prototypeId": 1, "childPrototypeId": 2, "x": 1.0, "y": 2.0 }),
+                &cmd.args,
+                "args"
+            )
+            .is_ok()
+        );
+        // parent optional at the schema level (exactly-one is handler-level);
+        // x/y are required regardless.
+        assert!(
+            validate(&json!({ "childPrototypeId": 2, "x": 1.0, "y": 2.0 }), &cmd.args, "args")
+                .is_ok()
+        );
+        assert!(
+            validate(&json!({ "parentInstanceId": 3, "childPrototypeId": 2 }), &cmd.args, "args")
+                .is_err()
+        );
+
+        // prototype.edit.enter: prototypeId required.
+        let cmd = find("prototype.edit.enter");
+        assert!(validate(&json!({ "prototypeId": 2 }), &cmd.args, "args").is_ok());
+        assert!(validate(&json!({}), &cmd.args, "args").is_err());
+
+        // prototype.explode: instanceId required.
+        let cmd = find("prototype.explode");
+        assert!(validate(&json!({ "instanceId": 3 }), &cmd.args, "args").is_ok());
+        assert!(validate(&json!({}), &cmd.args, "args").is_err());
+    }
+
+    #[test]
+    fn selection_set_schema_validates_targets() {
+        let cmd = registry()
+            .iter()
+            .find(|c| c.id == "selection.set")
+            .unwrap_or_else(|| panic!("'selection.set' registered"))
+            .clone();
+        // Mixed entity + instance targets (permissive item objects).
+        assert!(
+            validate(
+                &json!({ "targets": [ { "type": "entity", "id": 1 }, { "type": "instance", "id": 3 } ] }),
+                &cmd.args,
+                "args"
+            )
+            .is_ok()
+        );
+        assert!(validate(&json!({ "targets": [] }), &cmd.args, "args").is_ok());
+        // targets is required.
+        assert!(validate(&json!({}), &cmd.args, "args").is_err());
+        assert!(validate(&json!({ "targets": 5 }), &cmd.args, "args").is_err());
     }
 }

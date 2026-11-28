@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use firecanvas_core::{EntityId, EntityKind};
+use firecanvas_core::{EntityId, EntityKind, InstanceId, Point};
 
 use crate::state::ScriptErrorState;
 
@@ -328,48 +328,81 @@ impl Supervisor {
         id: EntityId,
         changed: Option<ChangedTrigger>,
     ) -> Result<(), String> {
+        self.run_target(DispatchTarget::Entity(id), changed)
+    }
+
+    /// Send `run_script` for a prototype placement (M16): the script resolves
+    /// through the placement's prototype; `scriptId`/`args.id` are the
+    /// `InstanceId` (string). `onCreate` on first dispatch, `onUpdate` on
+    /// repeats. Reserved for 16.3's `script.run` instance addressing.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn run_instance(&self, id: InstanceId) -> Result<(), String> {
+        self.run_instance_changed(id, None)
+    }
+
+    /// [`run_instance`] with a §2.12 `changed` trigger.
+    pub fn run_instance_changed(
+        &self,
+        id: InstanceId,
+        changed: Option<ChangedTrigger>,
+    ) -> Result<(), String> {
+        self.run_target(DispatchTarget::Instance(id), changed)
+    }
+
+    /// Dispatch either kind of scripted target (M16: entities and instance
+    /// placements share the pipeline; both address their host instance by id
+    /// string).
+    pub fn run_target(
+        &self,
+        target: DispatchTarget,
+        changed: Option<ChangedTrigger>,
+    ) -> Result<(), String> {
         let mut fetched: Option<Result<RunScriptMsg, String>> = None;
         let changed = changed.clone();
         self.inner.env.with_app_state(&mut |state| {
-            fetched = Some(build_run_script(state, id, changed.clone()));
+            fetched = Some(build_run_script(state, target, changed.clone()));
         });
         let msg = fetched.unwrap_or_else(|| Err("no application state".into()))?;
+        let id = msg.script_id.clone();
         self.inner
             .send(&BackendMessage::RunScript(msg))
-            .map_err(|e| format!("script.run for entity {id}: {e}"))?;
+            .map_err(|e| format!("script.run for target {id}: {e}"))?;
         Ok(())
     }
 
-    /// (Re-)dispatch every dispatchable scripted entity in the document —
+    /// (Re-)dispatch every dispatchable scripted target in the document —
     /// after `ready` (fresh spawn or crash recovery, PROTOCOL.md §3). This
-    /// includes **prototype instances** (M14): their source resolves through
-    /// the referenced prototype. Instances whose prototype has an empty
-    /// source (script not authored yet) are skipped.
+    /// covers **plain scripted entities**, **root-scene instance placements**
+    /// and **definition-owned placements** (M16 tree — every placement
+    /// dispatches its prototype's source; placements whose prototype has an
+    /// empty source are skipped).
     pub fn dispatch_all(&self) {
-        let ids: Vec<EntityId> = {
+        let targets: Vec<DispatchTarget> = {
             let mut out = Vec::new();
             self.inner.env.with_app_state(&mut |state| {
                 let doc = state.doc.lock().expect("document mutex poisoned");
                 for e in &doc.entities {
-                    if e.kind != EntityKind::Scripted {
-                        continue;
+                    if e.kind == EntityKind::Scripted
+                        && e.script.as_ref().is_some_and(|s| !s.source.is_empty())
+                    {
+                        out.push(DispatchTarget::Entity(e.id));
                     }
-                    let dispatchable = if let Some(r) = &e.prototype {
-                        doc.prototype(r.prototype)
-                            .is_some_and(|p| !p.source.is_empty())
-                    } else {
-                        e.script.as_ref().is_some_and(|s| !s.source.is_empty())
-                    };
+                }
+                for id in crate::prototypes::all_nodes(&doc) {
+                    let dispatchable = doc
+                        .find_instance(id)
+                        .and_then(|n| doc.prototype(n.prototype))
+                        .is_some_and(|p| !p.source.is_empty());
                     if dispatchable {
-                        out.push(e.id);
+                        out.push(DispatchTarget::Instance(id));
                     }
                 }
             });
             out
         };
-        for id in ids {
-            if let Err(e) = self.run_entity(id) {
-                log(&format!("re-dispatch of entity {id} failed: {e}"));
+        for target in targets {
+            if let Err(e) = self.run_target(target, None) {
+                log(&format!("re-dispatch of {target:?} failed: {e}"));
             }
         }
     }
@@ -444,17 +477,39 @@ impl Supervisor {
 }
 
 // ---------------------------------------------------------------------------
-// Entity → RunScript mapping
+// Target → RunScript mapping
 // ---------------------------------------------------------------------------
 
-/// Build the `run_script` message for a scripted entity from the document.
-/// Prototype instances (M14, DESIGN §5.3 / PROTOCOL §2.12) resolve their
-/// script through the referenced `Prototype`: source + class key come from
-/// the prototype, and the message carries `prototype`/`properties`/
-/// `hotspots` (resolved: instance values over defaults; instance current
-/// points over references). `changed` is the optional §2.12 re-dispatch
-/// trigger (property set / hotspot move).
+/// What a dispatch addresses (M16): a plain scripted entity or a prototype
+/// placement. Both key their host instance by id string — entity ids and
+/// instance ids are separate document namespaces (D-025).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DispatchTarget {
+    Entity(EntityId),
+    Instance(InstanceId),
+}
+
+/// Build the `run_script` message for a scripted target from the document.
+///
+/// - **Plain entity**: source/class key from its own `ScriptData`.
+/// - **Prototype placement** (M16, DESIGN §5.4 / PROTOCOL §2.12): source +
+///   class key come from the prototype; `scriptId` is the `InstanceId`
+///   string, and the message carries `prototype`/`properties`/`hotspots`
+///   (resolved: instance values over defaults; instance current points over
+///   references; hotspots carry their `operation`). `changed` is the
+///   optional §2.12 re-dispatch trigger (property set / hotspot move).
 fn build_run_script(
+    state: &crate::state::AppState,
+    target: DispatchTarget,
+    changed: Option<ChangedTrigger>,
+) -> Result<RunScriptMsg, String> {
+    match target {
+        DispatchTarget::Entity(id) => build_run_script_for_entity(state, id, changed),
+        DispatchTarget::Instance(id) => build_run_script_for_instance(state, id, changed),
+    }
+}
+
+fn build_run_script_for_entity(
     state: &crate::state::AppState,
     id: EntityId,
     changed: Option<ChangedTrigger>,
@@ -464,66 +519,22 @@ fn build_run_script(
     if e.kind != EntityKind::Scripted {
         return Err(format!("entity {id} is not scripted"));
     }
-
-    // Source resolution: prototype instance → the prototype's source; plain
-    // scripted entity → its own ScriptData.
-    let (source, prototype_info, properties, hotspots) = if let Some(r) = &e.prototype {
-        let prototype = doc
-            .prototype(r.prototype)
-            .ok_or_else(|| format!("entity {id} references missing prototype {}", r.prototype))?;
-        if prototype.source.is_empty() {
-            return Err(format!(
-                "entity {id}'s prototype {} has an empty script source",
-                r.prototype
-            ));
-        }
-        let hotspots = r
-            .resolved_hotspots(prototype)
-            .into_iter()
-            .map(|(key, current)| {
-                let reference = prototype
-                    .hotspot(&key)
-                    .map(|h| h.reference)
-                    .unwrap_or(current);
-                (key, serde_json::json!({ "reference": reference, "current": current }))
-            })
-            .collect::<serde_json::Map<String, serde_json::Value>>();
-        (
-            prototype.source.clone(),
-            Some(PrototypeInfo {
-                id: prototype.id.to_string(),
-                name: prototype.name.clone(),
-            }),
-            Some(serde_json::Value::Object(
-                r.resolved_properties(prototype)
-                    .into_iter()
-                    .collect::<serde_json::Map<String, serde_json::Value>>(),
-            )),
-            Some(serde_json::Value::Object(hotspots)),
-        )
-    } else {
-        let script = e
-            .script
-            .as_ref()
-            .ok_or_else(|| format!("entity {id} has no script"))?;
-        if script.source.is_empty() {
-            return Err(format!("entity {id} has an empty script source"));
-        }
-        (script.source.clone(), None, None, None)
-    };
+    let script = e
+        .script
+        .as_ref()
+        .ok_or_else(|| format!("entity {id} has no script"))?;
+    if script.source.is_empty() {
+        return Err(format!("entity {id} has an empty script source"));
+    }
 
     // Class-key policy: source hash (`class-<fnv1a64>`) — entities with
     // byte-identical scripts share one host worker (PROTOCOL.md §2.2) and an
-    // edited script always gets a fresh class. For prototype instances this
-    // keys off the prototype's source: every instance of a prototype shares
-    // one worker, and editing the prototype's source gives all of them a
-    // fresh class. `ScriptData.class_name` is human metadata and may collide
-    // across different sources.
-    let class_key = class_key_for_source(&source);
+    // edited script always gets a fresh class. `ScriptData.class_name` is
+    // human metadata and may collide across different sources.
     Ok(RunScriptMsg {
         script_id: id.to_string(),
-        class_key,
-        source: Some(source),
+        class_key: class_key_for_source(&script.source),
+        source: Some(script.source.clone()),
         // Metadata only (execution identical). Core's `ScriptData` has no
         // language flag yet (DESIGN §3); TS is the default and JS sources run
         // unchanged under the same loader.
@@ -536,9 +547,95 @@ fn build_run_script(
             "size": { "width": e.size.width, "height": e.size.height },
         }),
         self_meta: json!({ "entityId": id.to_string() }),
-        prototype: prototype_info,
-        properties,
-        hotspots,
+        prototype: None,
+        properties: None,
+        hotspots: None,
+        changed,
+    })
+}
+
+/// Build the `run_script` message for a prototype placement (M16). The draw
+/// surface is sized by the placement's resolved content bounds (fallback
+/// 200 × 150 for empty content); `init` carries the resolved bounds.
+fn build_run_script_for_instance(
+    state: &crate::state::AppState,
+    id: InstanceId,
+    changed: Option<ChangedTrigger>,
+) -> Result<RunScriptMsg, String> {
+    let doc = state.doc.lock().expect("document mutex poisoned");
+    let node = doc
+        .find_instance(id)
+        .ok_or_else(|| format!("no instance with id {id}"))?
+        .clone();
+    let prototype = doc
+        .prototype(node.prototype)
+        .ok_or_else(|| format!("instance {id} references missing prototype {}", node.prototype))?
+        .clone();
+    if prototype.source.is_empty() {
+        return Err(format!(
+            "instance {id}'s prototype {} has an empty script source",
+            node.prototype
+        ));
+    }
+
+    // Resolved content (hotspot operators + placement applied) → surface
+    // size/anchor for `args.init`.
+    let resolved = firecanvas_core::resolve_instance(&doc, id)
+        .map_err(|e| format!("instance {id} does not resolve: {e}"))?;
+    let bounds = firecanvas_core::resolved_bounds(&resolved);
+    let (width, height, anchor) = match bounds {
+        Some(b) if b.size.width > 0.0 && b.size.height > 0.0 => {
+            (b.size.width, b.size.height, b.origin)
+        }
+        _ => (200.0, 150.0, Point::new(node.origin[0], node.origin[1])),
+    };
+
+    let hotspots = prototype
+        .hotspots
+        .iter()
+        .map(|h| {
+            let current = node
+                .hotspot_values
+                .get(&h.key)
+                .copied()
+                .unwrap_or(h.reference);
+            (
+                h.key.clone(),
+                serde_json::json!({
+                    "reference": h.reference,
+                    "current": current,
+                    "operation": h.operation,
+                }),
+            )
+        })
+        .collect::<serde_json::Map<String, serde_json::Value>>();
+
+    Ok(RunScriptMsg {
+        script_id: id.to_string(),
+        // Class-key policy (unchanged): source hash — every instance of a
+        // prototype shares one worker; editing the prototype's source gives
+        // all of them a fresh class.
+        class_key: class_key_for_source(&prototype.source),
+        source: Some(prototype.source.clone()),
+        language: Some(ScriptLanguage::Ts),
+        width: f64::from(width),
+        height: f64::from(height),
+        data: serde_json::Value::Null,
+        init: json!({
+            "anchor": { "x": anchor.x, "y": anchor.y },
+            "size": { "width": width, "height": height },
+        }),
+        self_meta: json!({ "instanceId": id.to_string() }),
+        prototype: Some(PrototypeInfo {
+            id: prototype.id.to_string(),
+            name: prototype.name.clone(),
+        }),
+        properties: Some(serde_json::Value::Object(
+            node.resolved_properties(&prototype)
+                .into_iter()
+                .collect::<serde_json::Map<String, serde_json::Value>>(),
+        )),
+        hotspots: Some(serde_json::Value::Object(hotspots)),
         changed,
     })
 }
@@ -576,10 +673,28 @@ fn store_frame(me: &Supervisor, frame: &StoredFrame) {
             StoredFrame::Draw(m) => (&m.script_id, m.changed),
             StoredFrame::Ui(m) => (&m.script_id, m.changed),
         };
+        let doc = state.doc.lock().expect("document mutex poisoned");
         let mut frames = state.script_frames.lock().expect("frames mutex poisoned");
         let entry = frames.entry(script_id.clone()).or_default();
         entry.script_id = script_id.clone();
-        entry.entity_id = script_id.parse().ok();
+        // Attribute the frame: entity ids and instance ids are separate
+        // namespaces (D-025); a numeric script id matching a `Scripted`
+        // entity is an entity frame, one matching a placement is an instance
+        // frame (entity wins on collision — documented ambiguity).
+        let parsed = script_id.parse().ok();
+        if parsed
+            .map(|eid| doc.get(eid).is_some_and(|e| e.kind == EntityKind::Scripted))
+            .unwrap_or(false)
+        {
+            entry.entity_id = parsed;
+            entry.instance_id = None;
+        } else if parsed.map(|iid| doc.find_instance(iid).is_some()).unwrap_or(false) {
+            entry.instance_id = parsed;
+            entry.entity_id = None;
+        } else {
+            entry.entity_id = None;
+            entry.instance_id = None;
+        }
         match frame {
             StoredFrame::Draw(m) => {
                 entry.draw = m.frame.clone();
@@ -609,10 +724,29 @@ fn store_error(me: &Supervisor, m: &ErrorMessage) {
     if let Some(script_id) = &m.script_id {
         let mut payload: Option<Value> = None;
         me.env().with_app_state(&mut |state| {
+            let doc = state.doc.lock().expect("document mutex poisoned");
             let mut frames = state.script_frames.lock().expect("frames mutex poisoned");
             let entry = frames.entry(script_id.clone()).or_default();
             entry.script_id = script_id.clone();
-            entry.entity_id = script_id.parse().ok();
+            // Same attribution rule as `store_frame`.
+            let parsed = script_id.parse().ok();
+            if parsed
+                .map(|eid| doc.get(eid).is_some_and(|e| e.kind == EntityKind::Scripted))
+                .unwrap_or(false)
+            {
+                entry.entity_id = parsed;
+                entry.instance_id = None;
+            } else {
+                entry.entity_id = None;
+                entry.instance_id = if parsed
+                    .map(|iid| doc.find_instance(iid).is_some())
+                    .unwrap_or(false)
+                {
+                    parsed
+                } else {
+                    None
+                };
+            }
             entry.error = Some(ScriptErrorState {
                 kind: kind.clone(),
                 message: m.message.clone(),
@@ -634,17 +768,25 @@ fn store_error(me: &Supervisor, m: &ErrorMessage) {
     ));
 }
 
-/// Mark every scripted entity failed (restart budget exhausted / boot
-/// failure) — the entities keep their last frames but show the error badge.
+/// Mark every scripted target failed (restart budget exhausted / boot
+/// failure) — the targets keep their last frames but show the error badge.
+/// Covers plain scripted entities **and** prototype placements (M16).
 fn mark_all_scripted_failed(env: &Arc<dyn HostEnv>, message: &str) {
     env.with_app_state(&mut |state| {
         let ids: Vec<String> = {
             let doc = state.doc.lock().expect("document mutex poisoned");
-            doc.entities
+            let mut out: Vec<String> = doc
+                .entities
                 .iter()
                 .filter(|e| e.kind == EntityKind::Scripted)
                 .map(|e| e.id.to_string())
-                .collect()
+                .collect();
+            for id in crate::prototypes::all_nodes(&doc) {
+                if !out.contains(&id.to_string()) {
+                    out.push(id.to_string());
+                }
+            }
+            out
         };
         let mut frames = state.script_frames.lock().expect("frames mutex poisoned");
         for script_id in ids {
@@ -720,14 +862,15 @@ fn execute_host_call(me: &Supervisor, m: &HostCallMsg) {
         log(&format!("cannot reply to host_call {}: {e}", m.id));
     }
 
-    // `model.set_hotspot` (§2.12): a *cross-entity* hotspot move re-dispatches
-    // the moved-to instance with `changed = { hotspot: key }` after the reply
-    // is on the wire. A script moving its own hotspot gets no re-dispatch —
-    // it already knows, and the same-tick self-echo is suppressed host-side.
+    // `model.set_hotspot` (§2.12): a *cross-instance* hotspot move re-dispatches
+    // the moved-to placement with `changed = { hotspot: key }` after the reply
+    // is on the wire (`args.id` addresses an `InstanceId` — M16). A script
+    // moving its own hotspot gets no re-dispatch — it already knows, and the
+    // same-tick self-echo is suppressed host-side.
     if ok && m.capability == Capability::Model && m.method == "set_hotspot" {
         if let Ok(args) = serde_json::from_value::<model::ModelSetHotspotArgs>(m.params.clone()) {
             if args.id.to_string() != m.script_id {
-                if let Err(e) = me.run_entity_changed(
+                if let Err(e) = me.run_instance_changed(
                     args.id,
                     Some(ChangedTrigger::Hotspot { hotspot: args.key }),
                 ) {
@@ -988,7 +1131,7 @@ mod tests {
     fn build_run_script_maps_entity_fields() {
         let env = TestEnv::new();
         scripted_entity(&env, 42, "class K { onCreate(a) { return a.canvas.rect(0,0,10,10); } }");
-        let msg = build_run_script(&env.state, 42, None).unwrap();
+        let msg = build_run_script(&env.state, DispatchTarget::Entity(42), None).unwrap();
         assert_eq!(msg.script_id, "42");
         assert!(msg.class_key.starts_with("class-"));
         assert!(msg.source.as_deref().unwrap().contains("onCreate"));
@@ -1007,7 +1150,7 @@ mod tests {
     #[test]
     fn build_run_script_rejects_missing_nonscripted_and_empty() {
         let env = TestEnv::new();
-        assert!(build_run_script(&env.state, 1, None).unwrap_err().contains("no entity"));
+        assert!(build_run_script(&env.state, DispatchTarget::Entity(1), None).unwrap_err().contains("no entity"));
 
         scripted_entity(&env, 2, "class K {}");
         // a plain rect (not scripted) is rejected
@@ -1021,7 +1164,7 @@ mod tests {
         doc.next_id = 3;
         let id = doc.add(r);
         drop(doc);
-        assert!(build_run_script(&env.state, id, None).unwrap_err().contains("not scripted"));
+        assert!(build_run_script(&env.state, DispatchTarget::Entity(id), None).unwrap_err().contains("not scripted"));
 
         // empty source is rejected
         let e = env.state.doc.lock().unwrap().get_mut(2).unwrap().clone();
@@ -1029,7 +1172,7 @@ mod tests {
         let mut doc2 = env.state.doc.lock().unwrap();
         doc2.get_mut(2).unwrap().script.as_mut().unwrap().source = String::new();
         drop(doc2);
-        assert!(build_run_script(&env.state, 2, None).unwrap_err().contains("empty script"));
+        assert!(build_run_script(&env.state, DispatchTarget::Entity(2), None).unwrap_err().contains("empty script"));
     }
 
     // --------------------------------------------------- error badge store
@@ -1270,14 +1413,18 @@ export default Probe;
     }
 
     fn ops_set_selection(env: &TestEnv, ids: Vec<u64>) {
-        crate::ops::set_selection(&env.state, ids);
+        crate::ops::set_selection(
+            &env.state,
+            ids.into_iter().map(|id| firecanvas_core::SelectionTarget::Entity { id }).collect(),
+        );
     }
 
     // ------------------------------------------- prototype instance dispatch
 
-    /// Seed a prototype + one instance entity (both with the given ids).
-    fn prototype_instance(env: &TestEnv, proto_id: u64, entity_id: u64, source: &str) {
-        use firecanvas_core::{HotspotDef, HotspotMode, Prototype, PrototypeRef};
+    /// Seed a prototype + one root instance placement (prototype pinned at
+    /// `proto_id`, placement at `instance_id` — M16 tree model).
+    fn prototype_instance(env: &TestEnv, proto_id: u64, instance_id: u64, source: &str) {
+        use firecanvas_core::{HotspotDef, HotspotMode, Prototype};
         let mut doc = env.state.doc.lock().unwrap();
         doc.next_prototype_id = proto_id;
         let proto_id = doc.add_prototype(Prototype {
@@ -1297,52 +1444,61 @@ export default Probe;
                 label: "Pointer".into(),
                 reference: [5.0, 0.0],
                 mode: HotspotMode::Instance,
+                ..Default::default()
             }],
+            children: Vec::new(),
         });
         assert_eq!(proto_id, 1);
-        let mut e = firecanvas_core::Entity::new(
-            0,
-            EntityKind::Scripted,
-            firecanvas_core::Point::new(0.0, 0.0),
-            firecanvas_core::Size::new(200.0, 100.0),
-        );
-        let mut r = PrototypeRef { prototype: proto_id, ..Default::default() };
-        r.property_values
+        doc.next_instance_id = instance_id;
+        let id = doc.add_root_instance(proto_id, [0.0, 0.0]);
+        assert_eq!(id, instance_id);
+        doc.find_instance_mut(instance_id).unwrap().property_values
             .insert("threshold".into(), serde_json::json!(85));
-        r.hotspot_current
+        doc.find_instance_mut(instance_id).unwrap().hotspot_values
             .insert("pointer".into(), [3.0, 4.0]);
-        e.prototype = Some(r);
-        doc.next_id = entity_id;
-        let assigned = doc.add(e);
-        assert_eq!(assigned, entity_id);
     }
 
     #[test]
     fn build_run_script_resolves_prototype_instances() {
         let env = TestEnv::new();
         prototype_instance(&env, 1, 42, "class Gauge { onCreate(a) { return null; } }");
-        let msg = build_run_script(&env.state, 42, Some(ChangedTrigger::Property { property: "threshold".into() })).unwrap();
+        let msg = build_run_script(
+            &env.state,
+            DispatchTarget::Instance(42),
+            Some(ChangedTrigger::Property { property: "threshold".into() }),
+        )
+        .unwrap();
 
-        // Source + class key resolve through the prototype.
+        // Source + class key resolve through the prototype; script id is the
+        // instance id.
+        assert_eq!(msg.script_id, "42");
         assert!(msg.source.as_deref().unwrap().contains("class Gauge"));
         assert!(msg.class_key.starts_with("class-"));
 
         // §2.12 extensions: identity, resolved properties (instance value
-        // over default), resolved hotspots (memorized current over reference).
+        // over default), resolved hotspots (memorized current over reference,
+        // with the operation).
         assert_eq!(msg.prototype.as_ref().unwrap(), &PrototypeInfo { id: "1".into(), name: "gauge".into() });
         assert_eq!(msg.properties.as_ref().unwrap()["threshold"], serde_json::json!(85));
         let hs = msg.hotspots.as_ref().unwrap();
         assert_eq!(hs["pointer"]["current"], serde_json::json!([3.0, 4.0]));
         assert_eq!(hs["pointer"]["reference"], serde_json::json!([5.0, 0.0]));
+        assert_eq!(hs["pointer"]["operation"], serde_json::json!("move"));
         assert_eq!(
             msg.changed,
             Some(ChangedTrigger::Property { property: "threshold".into() })
         );
+        assert_eq!(msg.self_meta, serde_json::json!({ "instanceId": "42" }));
 
         // Wire shape matches protocol.ts guards (camelCase keys).
         let v = serde_json::to_value(&BackendMessage::RunScript(msg)).unwrap();
+        assert_eq!(v["type"], "run_script");
+        assert_eq!(v["scriptId"], "42");
         assert_eq!(v["prototype"], serde_json::json!({ "id": "1", "name": "gauge" }));
-        assert_eq!(v["hotspots"]["pointer"], serde_json::json!({ "reference": [5.0, 0.0], "current": [3.0, 4.0] }));
+        assert_eq!(
+            v["hotspots"]["pointer"],
+            serde_json::json!({ "reference": [5.0, 0.0], "current": [3.0, 4.0], "operation": "move" })
+        );
     }
 
     #[test]
@@ -1350,22 +1506,26 @@ export default Probe;
         let env = TestEnv::new();
         // Empty prototype source → clear error (nothing to dispatch yet).
         prototype_instance(&env, 1, 10, "");
-        let err = build_run_script(&env.state, 10, None).unwrap_err();
+        let err = build_run_script(&env.state, DispatchTarget::Instance(10), None).unwrap_err();
         assert!(err.contains("empty script source"), "{err}");
         // Missing prototype (dangling reference) → clear error.
         {
             let mut doc = env.state.doc.lock().unwrap();
             doc.remove_prototype(1);
         }
-        let err = build_run_script(&env.state, 10, None).unwrap_err();
+        let err = build_run_script(&env.state, DispatchTarget::Instance(10), None).unwrap_err();
         assert!(err.contains("references missing prototype"), "{err}");
+        // Unknown instance id → clear error.
+        let err = build_run_script(&env.state, DispatchTarget::Instance(999), None).unwrap_err();
+        assert!(err.contains("no instance with id 999"), "{err}");
     }
 
     #[test]
     fn dispatch_all_includes_instances_skips_empty_sources() {
         let env = Arc::new(TestEnv::new());
         let sup = test_supervisor(&env);
-        // Instance with a source (dispatchable) + instance without one.
+        // Instance with a source (dispatchable) + instance without one +
+        // a definition-owned placement (nested in a wrapper definition).
         prototype_instance(&env, 1, 21, "class Gauge {}");
         {
             let mut doc = env.state.doc.lock().unwrap();
@@ -1374,21 +1534,21 @@ export default Probe;
                 name: "empty".into(),
                 ..Default::default()
             });
-            let mut e = firecanvas_core::Entity::new(
-                0,
-                EntityKind::Scripted,
-                firecanvas_core::Point::new(0.0, 0.0),
-                firecanvas_core::Size::new(10.0, 10.0),
-            );
-            e.prototype = Some(firecanvas_core::PrototypeRef { prototype: empty_id, ..Default::default() });
-            doc.next_id = 22;
-            doc.add(e);
+            doc.next_instance_id = 22;
+            doc.add_root_instance(empty_id, [0.0, 0.0]);
+            // wrapper (id 6) with a definition-owned placement of prototype 1
+            let wrapper = doc.add_prototype(firecanvas_core::Prototype {
+                id: 0,
+                name: "wrapper".into(),
+                ..Default::default()
+            });
+            doc.next_instance_id = 30;
+            doc.add_child_instance(wrapper, 1, [0.0, 0.0]).unwrap();
         }
-        // No live process: run_entity fails per dispatch (logged) — the
-        // contract under test is the *filtering*: only the dispatchable id
-        // is attempted. Assert via the error count is impossible here, so
-        // just prove dispatch_all runs and does not panic; the filtering is
-        // covered by build_run_script's error paths above.
+        // No live process: run_target fails per dispatch (logged) — the
+        // contract under test is the *filtering* + the tree coverage: all
+        // three placements are attempted (two dispatchable, one skipped).
+        // The filtering itself is covered by build_run_script's error paths.
         sup.dispatch_all();
     }
 

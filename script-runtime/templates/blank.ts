@@ -38,23 +38,29 @@ export function onUpdate(args): DrawCmd[] {
 }
 
 // ---------------------------------------------------------------------------
-// SAMPLE: object prototypes — properties & hotspots (DESIGN.md §5.3, D-019).
+// SAMPLE: object prototypes — instances & hotspots (DESIGN.md §5.4, D-025).
 // Uncomment to activate. When this object is placed as an INSTANCE of a
 // prototype (prototype browser → instantiate), every hook additionally
 // receives:
 //
+//  - args.id        → THIS PLACEMENT's InstanceId (string) since M16 — the
+//                     entity id for plain non-prototype objects;
 //  - args.prototype  → { id, name } of the prototype (null for plain objects);
 //  - args.properties → resolved property values: the instance's own values
 //    (Instance scope, edited per instance) layered over the prototype's
 //    defaults (Prototype scope, shared and propagated);
 //  - args.hotspots   → resolved positions, prototype-local coordinates:
-//    { [key]: { reference: [x, y], current: [x, y] } } — `reference` is the
-//    prototype-level point, `current` is where the hotspot sits now
-//    (instance-dragged for mode: Instance; equal to `reference` for
-//    mode: Prototype);
+//    { [key]: { reference: [x, y], current: [x, y],
+//               operation: "move" | "scale" | "rotate" | "stretch" } } —
+//    `reference` is the prototype-level point, `current` is where the
+//    hotspot sits now (instance-dragged for mode: Instance; equal to
+//    `reference` for mode: Prototype), and `operation` is the hotspot's
+//    declared operator (default "move") — how to interpret `current`
+//    (see the hotspot-operator template for the full worked example);
 //  - args.changed    → on the onUpdate re-dispatch caused by a property set
 //    ({ property: key }) or a hotspot move ({ hotspot: key }) — absent on
-//    plain data refreshes, so you can react selectively.
+//    plain data refreshes, so you can react selectively. Prototype-level
+//    changes re-dispatch every placement recursively (instance tree).
 // ---------------------------------------------------------------------------
 
 // export function onUpdate(args): DrawCmd[] {
@@ -62,7 +68,7 @@ export function onUpdate(args): DrawCmd[] {
 //     canvas.rect(0, 0, args.width, args.height, { fill: "#1e222aff", radius: 8 }),
 //   ];
 //   if (args.prototype) {
-//     cmds.push(canvas.text(16, 32, `instance of “${args.prototype.name}”`, {
+//     cmds.push(canvas.text(16, 32, `instance of “${args.prototype.name}” (id ${args.id})`, {
 //       size: 14, color: "#e6e6e6ff",
 //     }));
 //   }
@@ -78,7 +84,7 @@ export function onUpdate(args): DrawCmd[] {
 //       fill: "#4cc2ffff",
 //     }));
 //   }
-//   // React selectively to WHAT changed (§5.3 change triggers):
+//   // React selectively to WHAT changed (§2.12 change triggers):
 //   if (args.changed?.property === "label") {
 //     // the label property was just set on this instance (or propagated)
 //   }
@@ -89,8 +95,9 @@ export function onUpdate(args): DrawCmd[] {
 // }
 //
 // A script can also MOVE an instance hotspot programmatically (async, through
-// the backend ops layer — a *cross-entity* move gives the moved-to instance
+// the backend ops layer — a *cross-instance* move gives the moved-to instance
 // onUpdate with args.changed = { hotspot: key }; moving your own does not
-// re-dispatch you):
+// re-dispatch you). The id addresses the target PLACEMENT (InstanceId string
+// since M16 — args.id is exactly this value for your own dispatch):
 //   import { model } from "firecanvas";
-//   await model.set_hotspot(args.self.entityId, "handle", [20, 30]);
+//   await model.set_hotspot(args.id, "handle", [20, 30]);
