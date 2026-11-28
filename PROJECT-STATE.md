@@ -9,18 +9,15 @@ first, then the code. Architecture & milestone definitions live in
 
 ## Status snapshot
 
-- **Phase:** M5 core complete (scaffold, backend commands, registry, icons,
-  viewport with interaction contract, uirender/Monaco registry). Remaining
-  M5: 5.8 (move/resize/rotate + hit-test), 5.9 (selection visuals), 5.10
-  (inspector editing + .fcx end-to-end), 5.11 (keybinding table).
-- **M6 script side complete** (`script-runtime/`, 74 tests green); M6
-  remaining: Rust-side RPC in src-tauri + sidecar spawn/supervision (6.1,
-  6.2-Rust), db bridge (9.8), `component.create` command + gallery (6.8 UI).
-- **M9 crate complete** (drivers pg/mysql/mariadb/sqlite/mssql/h2, oracle
-  stub); remaining: script bridge + keyring.
-- **v1 code:** archived in `legacy/` (detached workspace), `cargo check`
-  green there.
-- **Last updated:** 2025-11-26 (session 2 close; last commit `5b439bc`).
+- **Phase:** M5 complete (all 5.x done incl. editing UX + theme). M6
+  functionally complete (both RPC sides, model access e2e with real
+  sidecar); M6 leftovers: 6.7-UI panels polish, 6.8 gallery UI, 6.11
+  packaging (externalBin), 6.12 scripted-entity painting — assigned to the
+  `proto-ui` wave-3 lane. M9 crate done (bridge part of 9.8 next).
+- **Wave 3 running (2025-11-26):** M14 object prototypes & hotspots (D-019,
+  DESIGN §5.3): `proto-core` (core model + backend ops/commands),
+  `proto-ui` (6.12/6.8/14.4-14.8), `proto-script` (14.3 script args).
+- **Last updated:** 2025-11-26 (wave 2 integrated: `0216817`, `47495f1`).
 
 ## Verification commands
 
