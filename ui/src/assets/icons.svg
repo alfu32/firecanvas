@@ -36,6 +36,324 @@ component (ui/src/components/Icon.tsx) references entries by name:
     <symbol id="icon-output" viewBox="0 0 24 24">
       <path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6M10 12h11M17 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
+    <symbol id="icon-undo" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 7H5V3M5 7a8 8 0 1 1-1 8" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-redo" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M15 7h4V3M19 7a8 8 0 1 0 1 8" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-select-all" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 3" /><path d="M8.5 12.5l2.5 2.5 4.5-5" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-select-set" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 6h10M4 12h8M4 18h6M16 12l5 3-2.5.8L17 19z" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-duplicate" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 4H6a2 2 0 0 0-2 2v10" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-adjust" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-zoom-reset" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="7" /><path d="M16 16l5 5M9 9h2v5" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-panel" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16M5 8h2M5 11h2" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-stop" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="6" y="6" width="12" height="12" rx="2" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-component-add" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="4" width="9" height="9" rx="1" /><rect x="4" y="16" width="9" height="4" rx="1" /><path d="M18 10v8M14 14h8" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-components" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="4" width="7" height="7" rx="1" /><rect x="13" y="4" width="7" height="7" rx="1" /><rect x="4" y="13" width="7" height="7" rx="1" /><rect x="13" y="13" width="7" height="7" rx="1" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-new-prototype" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M11 3l7 4v5M11 3L4 7v9l7 4M4 7l7 4 7-4M11 11v9M18 15v7M14.5 18.5h7" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-from-selection" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="10" height="10" rx="1" stroke-dasharray="2.5 2.5" /><path d="M11 17h7M15 14l3 3-3 3" /><rect x="18" y="9" width="3" height="3" rx="0.5" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-library" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 4v16M9 4v16M13 5l5 14M3 20h18" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-library-add" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 4v16M9 4v16M3 20h9M17 9v8M13 13h8" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-prototype-list" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="5" height="5" rx="1" /><rect x="3" y="15" width="5" height="5" rx="1" /><path d="M12 6h9M12 17h9" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-prototype-save" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM8.5 12l2.5 2.5 4.5-5" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-delete-prototype" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M11 3l7 4v5M11 3L4 7v9l7 4M4 7l7 4 7-4M15 15l6 6M21 15l-6 6" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-delete-object" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="11" height="11" rx="1" stroke-dasharray="3 2" /><path d="M13 13l8 8M21 13l-8 8" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-place" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 21s6-5.5 6-11a6 6 0 0 0-12 0c0 5.5 6 11 6 11z" /><circle cx="12" cy="10" r="2" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-property" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 4h8l8 8-8 8-8-8z" /><circle cx="8.5" cy="8.5" r="1.3" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-property-add" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 3h7l5 5-7 7-5-5zM18 13v8M14 17h8" /><circle cx="7" cy="7" r="1" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-slot-value" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="7" width="18" height="10" rx="3" /><path d="M8 12h5M16 10v4" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-configure" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" /><circle cx="12" cy="12" r="3.5" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-tree" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="9" y="3" width="6" height="4" rx="1" /><rect x="3" y="17" width="6" height="4" rx="1" /><rect x="15" y="17" width="6" height="4" rx="1" /><path d="M12 7v5M6 17v-5h12v5" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-transform" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-add-child" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="3" stroke-dasharray="4 3" /><rect x="8" y="8" width="8" height="8" rx="1" /><path d="M12 10v4M10 12h4" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-edit-in-place" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 8V3h5M16 3h5v5M3 16v5h5M9 15l1-4 7-7 3 3-7 7z" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-edit-exit" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M15 8l4 4-4 4M19 12H9" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-explode" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 4l5 5M20 4l-5 5M4 20l5-5M20 20l-5-5M4 8V4h4M16 4h4v4M4 16v4h4M20 16v4h-4" /><circle cx="12" cy="12" r="1.5" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-revert" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11H9" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-rename" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 5v14M9 5h6M9 19h6M7 8H3v8h4M17 8h4v8h-4" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shapes" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M7 3l4 7H3z" /><circle cx="17" cy="7" r="4" /><rect x="8" y="14" width="9" height="7" rx="1" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-rounded-rect" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="6" width="18" height="12" rx="5" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-ellipse" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <ellipse cx="12" cy="12" rx="9" ry="6" /><path d="M12 11v2" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-triangle" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 4l9 16H3z" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-right-triangle" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 4v16h15z" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-polygon" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-star" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l2.6 6 6.4.6-4.9 4.2 1.5 6.3L12 16.7 6.4 20.1l1.5-6.3L3 9.6 9.4 9z" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-cross" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-arrow" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 9h10V4l8 8-8 8v-5H3z" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-double-arrow" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 12l6-7v4h8V5l6 7-6 7v-4H8v4z" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-chevron" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 5h11l7 7-7 7H3l6-7z" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-diamond" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l10 9-10 9-10-9z" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-parallelogram" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 6h13l-5 12H3z" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-trapezoid" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M7 6h10l4 12H3z" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-callout" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 4h18v12h-9l-6 5 1-5H3z" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-cylinder" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <ellipse cx="12" cy="6" rx="7" ry="3" /><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-stat-card" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9h5M7 15l3-3 2 2 5-4" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-bar-chart" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 21h18M6 21v-7M11 21V5M16 21v-11" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-readout" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="6" width="20" height="12" rx="2" /><path d="M7 10v4M11 10h3v4h-3zM17 10v4" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-clock" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="9" /><path d="M12 7v5l4 2" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-slider" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12h5M14 12h7" /><circle cx="11" cy="12" r="3" />
+      </g>
+    </symbol>
+
     <symbol id="icon-cursor" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M5.5 3.5 19 11.2l-6.6 1.6-3.1 6.2z" />

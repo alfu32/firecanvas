@@ -171,7 +171,7 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, frame, on
                   }}
                   disabled={!dirty || saving}
                 >
-                  <Icon name="refresh" size={13} /> Revert
+                  <Icon name="revert" size={13} /> Revert
                 </Button>
                 <Button size="sm" onClick={() => void save()} disabled={saving}>
                   <Icon name="save" size={13} /> {saving ? "Saving…" : "Save"}
@@ -460,7 +460,7 @@ function PropertyTable({
         </div>
       ))}
       <Button variant="outline" size="sm" className="h-6 self-start text-xs" onClick={add}>
-        <Icon name="plus" size={12} /> Add property
+        <Icon name="property-add" size={12} /> Add property
       </Button>
     </div>
   );

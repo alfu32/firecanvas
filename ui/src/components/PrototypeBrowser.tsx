@@ -45,7 +45,7 @@ import {
   updatePrototype,
   type PrototypesState,
 } from "@/prototypes/api";
-import type { LibraryEntry } from "@/actions";
+import { shapeIcon, type LibraryEntry } from "@/actions";
 import type { PrototypeSummary } from "@/types";
 
 export interface PrototypeBrowserProps {
@@ -127,7 +127,7 @@ export function PrototypeBrowser({
           In this document ({prototypes.length})
         </span>
         <Button variant="outline" size="sm" className="ml-auto h-6 gap-1 px-2 text-xs" onClick={onNew}>
-          <Icon name="plus" size={12} />
+          <Icon name="new-prototype" size={12} />
           New
         </Button>
         <Tooltip>
@@ -181,7 +181,7 @@ export function PrototypeBrowser({
                         setRenameDraft(p.name);
                       }}
                     >
-                      <Icon name="pencil" size={12} />
+                      <Icon name="rename" size={12} />
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent side="left">Rename (inline)</TooltipContent>
@@ -210,7 +210,7 @@ export function PrototypeBrowser({
                         void run("prototype.instantiate", () => instantiatePrototype(p.id, placement.x, placement.y))
                       }
                     >
-                      <Icon name="plus" size={12} />
+                      <Icon name="place" size={12} />
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent side="left">Instantiate at viewport center</TooltipContent>
@@ -224,7 +224,7 @@ export function PrototypeBrowser({
                       disabled={busy !== null}
                       onClick={() => setDeleteTarget(p)}
                     >
-                      <Icon name="trash" size={12} />
+                      <Icon name="delete-prototype" size={12} />
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent side="left">Delete prototype (warns about its instances)</TooltipContent>
@@ -257,14 +257,14 @@ export function PrototypeBrowser({
             <div
               key={entry.key}
               className="flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 hover:border-ring/50"
-              title="Double-click to insert at the centre of the view"
+              title="Double-click to draw it on the canvas"
               onDoubleClick={() => onInsertBuiltin(entry.key)}
             >
-              <Icon name="prototype" size={13} className="shrink-0 text-muted-foreground" />
+              <Icon name={shapeIcon(entry.key)} size={13} className="shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate text-xs">{entry.name}</span>
               <span className="text-[10px] text-muted-foreground">{entry.category}</span>
               <Button variant="ghost" size="icon-xs" aria-label={`Insert ${entry.name}`} title="Insert" onClick={() => onInsertBuiltin(entry.key)}>
-                <Icon name="plus" size={12} />
+                <Icon name="place" size={12} />
               </Button>
               <Button
                 variant="ghost"
@@ -273,7 +273,7 @@ export function PrototypeBrowser({
                 title="Add an editable copy to the document and open it"
                 onClick={() => onEditBuiltin(entry.key)}
               >
-                <Icon name="pencil" size={12} />
+                <Icon name="library-add" size={12} />
               </Button>
             </div>
           ))}

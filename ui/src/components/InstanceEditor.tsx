@@ -117,7 +117,7 @@ export function InstanceEditor({
                 disabled={!onEnterEditContext}
                 onClick={() => onEnterEditContext?.(instance.prototype)}
               >
-                <Icon name="pencil" size={13} />
+                <Icon name="edit-in-place" size={13} />
               </Button>
             </TooltipTrigger>
             <TooltipContent side="left">Edit this prototype's definition in place</TooltipContent>
@@ -125,7 +125,7 @@ export function InstanceEditor({
           <Tooltip>
             <TooltipTrigger asChild>
               <Button variant="ghost" size="icon-xs" aria-label="Explode instance" onClick={explode}>
-                <Icon name="layers" size={13} />
+                <Icon name="explode" size={13} />
               </Button>
             </TooltipTrigger>
             <TooltipContent side="left">
@@ -135,7 +135,7 @@ export function InstanceEditor({
           <Tooltip>
             <TooltipTrigger asChild>
               <Button variant="ghost" size="icon-xs" aria-label="Delete instance" onClick={remove}>
-                <Icon name="trash" size={13} />
+                <Icon name="delete-object" size={13} />
               </Button>
             </TooltipTrigger>
             <TooltipContent side="left">Delete this placement (instance.delete)</TooltipContent>

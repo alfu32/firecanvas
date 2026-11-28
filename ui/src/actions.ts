@@ -79,6 +79,11 @@ export interface ActionContext {
   toggleLeftPanel: () => void;
 }
 
+/** A built-in shape's own icon (`shape-<library key>` in the sprite). */
+export function shapeIcon(key: string): IconName {
+  return `shape-${key}` as IconName;
+}
+
 const FILTERS = [{ name: "FireCanvas document", extensions: ["fcx"] }];
 
 function tool(ctx: ActionContext, id: Tool, label: string, icon: IconName, title: string): UiAction {
@@ -140,7 +145,7 @@ export function buildActionGroups(ctx: ActionContext) {
       {
         id: "selection.all",
         label: "Select all",
-        icon: "cursor",
+        icon: "select-all",
         title: "Select everything in the scene",
         disabled: ctx.allTargets.length === 0,
         run: () => ctx.select(ctx.allTargets),
@@ -148,7 +153,7 @@ export function buildActionGroups(ctx: ActionContext) {
       {
         id: "selection.duplicate",
         label: "Duplicate",
-        icon: "layers",
+        icon: "duplicate",
         title: needsSelection("Duplicate the selection (Ctrl+D)"),
         disabled: !hasSelection,
         run: ctx.duplicate,
@@ -185,11 +190,11 @@ export function buildActionGroups(ctx: ActionContext) {
     id: "objects",
     label: "Prototypes",
     actions: [
-      { id: "prototype.create", label: "New prototype", icon: "plus", title: "Create a scripted prototype and open its editor", run: ctx.newPrototype },
+      { id: "prototype.create", label: "New prototype", icon: "new-prototype", title: "Create a scripted prototype and open its editor", run: ctx.newPrototype },
       {
         id: "prototype.create_from_selection",
         label: "From selection",
-        icon: "prototype",
+        icon: "from-selection",
         title: entityCount > 0 ? "Turn the selected entities into a prototype" : "Select drawn entities first",
         disabled: entityCount === 0,
         run: ctx.prototypeFromSelection,
@@ -197,7 +202,7 @@ export function buildActionGroups(ctx: ActionContext) {
       {
         id: "prototype.edit.enter",
         label: "Edit in place",
-        icon: "pencil",
+        icon: "edit-in-place",
         title: instance ? "Edit this object's prototype in place" : "Select one object instance first",
         disabled: !instance,
         run: () => instance && ctx.editPrototypeInPlace(instance.prototype),
@@ -213,7 +218,7 @@ export function buildActionGroups(ctx: ActionContext) {
       {
         id: "prototype.explode",
         label: "Explode",
-        icon: "layers",
+        icon: "explode",
         title: !instance
           ? "Select one object instance first"
           : instance.explodable
@@ -222,7 +227,7 @@ export function buildActionGroups(ctx: ActionContext) {
         disabled: !instance?.explodable,
         run: () => instance && ctx.dispatch("prototype.explode", { instanceId: instance.id }),
       },
-      { id: "component.create", label: "Components", icon: "script", title: "Scripted component templates", run: ctx.openComponents },
+      { id: "component.create", label: "Components", icon: "components", title: "Scripted component templates", run: ctx.openComponents },
     ],
   };
 
@@ -234,7 +239,7 @@ export function buildActionGroups(ctx: ActionContext) {
       .map((e) => ({
         id: `library.${e.key}`,
         label: e.name,
-        icon: "prototype" as const,
+        icon: shapeIcon(e.key),
         title: `Draw “${e.name}” by clicking on the canvas`,
         active: ctx.constructing === e.name,
         run: () => ctx.insertBuiltin(e.key),
@@ -247,9 +252,9 @@ export function buildActionGroups(ctx: ActionContext) {
     actions: [
       { id: "zoom.in", label: "Zoom in", icon: "zoom-in", title: "Zoom in", run: () => ctx.dispatch("zoom.in") },
       { id: "zoom.out", label: "Zoom out", icon: "zoom-out", title: "Zoom out", run: () => ctx.dispatch("zoom.out") },
-      { id: "zoom.reset", label: "Reset", icon: "refresh", title: "Reset zoom", run: () => ctx.dispatch("zoom.reset") },
+      { id: "zoom.reset", label: "Reset", icon: "zoom-reset", title: "Reset zoom", run: () => ctx.dispatch("zoom.reset") },
       { id: "view.snap", label: "Snap", icon: "grid", title: "Snap to the 25-unit grid", active: ctx.snap, run: ctx.toggleSnap },
-      { id: "view.panel", label: "Tool panel", icon: "monitor", title: "Show or hide the left tool panel", active: ctx.leftPanel, run: ctx.toggleLeftPanel },
+      { id: "view.panel", label: "Tool panel", icon: "panel", title: "Show or hide the left tool panel", active: ctx.leftPanel, run: ctx.toggleLeftPanel },
       {
         id: "view.theme",
         label: "Theme",

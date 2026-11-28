@@ -25,7 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CanvasView, type ContextMenuRequest } from "@/canvas/CanvasView";
 import { CommandPanelDialog, listenForCommandPanel } from "@/components/CommandPanelDialog";
-import { buildActionGroups, DEFAULT_TOOL, type LibraryEntry, type SelectedInstance, type Tool } from "@/actions";
+import { buildActionGroups, DEFAULT_TOOL, shapeIcon, type LibraryEntry, type SelectedInstance, type Tool } from "@/actions";
 import { ContextMenu, type MenuItem } from "@/components/ContextMenu";
 import { LeftPanel } from "@/components/LeftPanel";
 import { Ribbon } from "@/components/Ribbon";
@@ -505,12 +505,12 @@ export function App() {
       const insert: MenuItem = {
         id: "menu.insert",
         label: "Insert shape",
-        icon: "plus",
+        icon: "shapes",
         title: "Insert a built-in object here",
         children: library.map((e) => ({
           id: `menu.${e.key}`,
           label: e.name,
-          icon: "prototype",
+          icon: shapeIcon(e.key),
           title: e.category,
           run: () => insertBuiltin(e.key, world),
         })),

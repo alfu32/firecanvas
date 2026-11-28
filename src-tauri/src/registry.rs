@@ -386,14 +386,14 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "document.undo".into(),
                 title: "Undo".into(),
-                icon: "refresh".into(),
+                icon: "undo".into(),
                 category: "Document".into(),
                 args: serde_json::json!({}),
             },
             Command {
                 id: "document.redo".into(),
                 title: "Redo".into(),
-                icon: "refresh".into(),
+                icon: "redo".into(),
                 category: "Document".into(),
                 args: serde_json::json!({}),
             },
@@ -436,7 +436,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "entity.update".into(),
                 title: "Update entity".into(),
-                icon: "cursor".into(),
+                icon: "adjust".into(),
                 category: "Entity".into(),
                 args: patch_args,
             },
@@ -452,7 +452,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "selection.set".into(),
                 title: "Set selection".into(),
-                icon: "cursor".into(),
+                icon: "select-set".into(),
                 category: "Selection".into(),
                 args: selection_set_schema(),
             },
@@ -460,21 +460,21 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "selection.duplicate".into(),
                 title: "Duplicate selection".into(),
-                icon: "layers".into(),
+                icon: "duplicate".into(),
                 category: "Selection".into(),
                 args: selection_set_schema(),
             },
             Command {
                 id: "selection.bring_to_front".into(),
                 title: "Bring to front".into(),
-                icon: "layers".into(),
+                icon: "to-front".into(),
                 category: "Selection".into(),
                 args: selection_set_schema(),
             },
             Command {
                 id: "selection.send_to_back".into(),
                 title: "Send to back".into(),
-                icon: "layers".into(),
+                icon: "to-back".into(),
                 category: "Selection".into(),
                 args: selection_set_schema(),
             },
@@ -495,7 +495,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "zoom.reset".into(),
                 title: "Reset zoom".into(),
-                icon: "refresh".into(),
+                icon: "zoom-reset".into(),
                 category: "View".into(),
                 args: serde_json::json!({}),
             },
@@ -510,7 +510,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "script.stop".into(),
                 title: "Stop script".into(),
-                icon: "script".into(),
+                icon: "stop".into(),
                 category: "Script".into(),
                 args: serde_json::to_value(schema_for!(ScriptIdArgs)).expect("ScriptIdArgs schema"),
             },
@@ -518,7 +518,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "component.create".into(),
                 title: "Create scripted component…".into(),
-                icon: "script".into(),
+                icon: "component-add".into(),
                 category: "Components".into(),
                 args: serde_json::to_value(schema_for!(ComponentCreateArgs))
                     .expect("ComponentCreateArgs schema"),
@@ -526,7 +526,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "component.templates".into(),
                 title: "List component templates".into(),
-                icon: "command".into(),
+                icon: "components".into(),
                 category: "Components".into(),
                 args: serde_json::json!({}),
             },
@@ -537,7 +537,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "prototype.create_from_selection".into(),
                 title: "Prototype from selection".into(),
-                icon: "layers".into(),
+                icon: "from-selection".into(),
                 category: "Prototypes".into(),
                 args: serde_json::to_value(schema_for!(PrototypeCreateArgs))
                     .expect("PrototypeCreateArgs schema"),
@@ -545,7 +545,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "prototype.create".into(),
                 title: "New prototype".into(),
-                icon: "prototype".into(),
+                icon: "new-prototype".into(),
                 category: "Prototypes".into(),
                 args: serde_json::to_value(schema_for!(PrototypeCreateArgs))
                     .expect("PrototypeCreateArgs schema"),
@@ -553,14 +553,14 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "prototype.library.list".into(),
                 title: "List built-in prototypes".into(),
-                icon: "layers".into(),
+                icon: "library".into(),
                 category: "Prototypes".into(),
                 args: serde_json::json!({}),
             },
             Command {
                 id: "prototype.library.import".into(),
                 title: "Add built-in prototype to document".into(),
-                icon: "prototype".into(),
+                icon: "library-add".into(),
                 category: "Prototypes".into(),
                 args: serde_json::to_value(schema_for!(LibraryImportArgs))
                     .expect("LibraryImportArgs schema"),
@@ -568,21 +568,21 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "prototype.list".into(),
                 title: "List prototypes".into(),
-                icon: "layers".into(),
+                icon: "prototype-list".into(),
                 category: "Prototypes".into(),
                 args: serde_json::json!({}),
             },
             Command {
                 id: "prototype.update".into(),
                 title: "Update prototype".into(),
-                icon: "script".into(),
+                icon: "prototype-save".into(),
                 category: "Prototypes".into(),
                 args: prototype_update_schema(),
             },
             Command {
                 id: "prototype.delete".into(),
                 title: "Delete prototype".into(),
-                icon: "trash".into(),
+                icon: "delete-prototype".into(),
                 category: "Prototypes".into(),
                 args: serde_json::to_value(schema_for!(EntityIdArgs))
                     .expect("EntityIdArgs schema"),
@@ -590,7 +590,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "prototype.instantiate".into(),
                 title: "Place prototype instance".into(),
-                icon: "new".into(),
+                icon: "place".into(),
                 category: "Prototypes".into(),
                 args: serde_json::to_value(schema_for!(PrototypeInstantiateArgs))
                     .expect("PrototypeInstantiateArgs schema"),
@@ -598,7 +598,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "prototype.property.set".into(),
                 title: "Set prototype property".into(),
-                icon: "command".into(),
+                icon: "property".into(),
                 category: "Prototypes".into(),
                 args: serde_json::to_value(schema_for!(PropertySetArgs))
                     .expect("PropertySetArgs schema"),
@@ -606,7 +606,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "prototype.hotspot.set".into(),
                 title: "Move hotspot".into(),
-                icon: "cursor".into(),
+                icon: "hotspot".into(),
                 category: "Prototypes".into(),
                 args: serde_json::to_value(schema_for!(HotspotSetArgs))
                     .expect("HotspotSetArgs schema"),
@@ -614,7 +614,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "prototype.slot.set".into(),
                 title: "Set input value".into(),
-                icon: "command".into(),
+                icon: "slot-value".into(),
                 category: "Prototypes".into(),
                 args: serde_json::to_value(schema_for!(SlotSetArgs)).expect("SlotSetArgs schema"),
             },
@@ -635,7 +635,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "instance.configure".into(),
                 title: "Configure instance".into(),
-                icon: "cursor".into(),
+                icon: "configure".into(),
                 category: "Instances".into(),
                 args: serde_json::to_value(schema_for!(InstanceConfigureArgs))
                     .expect("InstanceConfigureArgs schema"),
@@ -644,14 +644,14 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "prototype.tree".into(),
                 title: "Show instance tree".into(),
-                icon: "layers".into(),
+                icon: "tree".into(),
                 category: "Prototypes".into(),
                 args: serde_json::json!({}),
             },
             Command {
                 id: "instance.transform".into(),
                 title: "Transform instance".into(),
-                icon: "cursor".into(),
+                icon: "transform".into(),
                 category: "Instances".into(),
                 args: serde_json::to_value(schema_for!(InstanceTransformArgs))
                     .expect("InstanceTransformArgs schema"),
@@ -659,7 +659,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "instance.delete".into(),
                 title: "Delete instance".into(),
-                icon: "trash".into(),
+                icon: "delete-object".into(),
                 category: "Instances".into(),
                 args: serde_json::to_value(schema_for!(InstanceDeleteArgs))
                     .expect("InstanceDeleteArgs schema"),
@@ -667,7 +667,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "instance.add_child".into(),
                 title: "Add child instance".into(),
-                icon: "layers".into(),
+                icon: "add-child".into(),
                 category: "Instances".into(),
                 args: serde_json::to_value(schema_for!(InstanceAddChildArgs))
                     .expect("InstanceAddChildArgs schema"),
@@ -675,7 +675,7 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "prototype.edit.enter".into(),
                 title: "Edit prototype in place".into(),
-                icon: "layers".into(),
+                icon: "edit-in-place".into(),
                 category: "Prototypes".into(),
                 args: serde_json::to_value(schema_for!(PrototypeEditEnterArgs))
                     .expect("PrototypeEditEnterArgs schema"),
@@ -683,14 +683,14 @@ pub fn registry() -> &'static [Command] {
             Command {
                 id: "prototype.edit.exit".into(),
                 title: "Close object (exit in-place editing)".into(),
-                icon: "layers".into(),
+                icon: "edit-exit".into(),
                 category: "Prototypes".into(),
                 args: serde_json::json!({}),
             },
             Command {
                 id: "prototype.explode".into(),
                 title: "Explode instance".into(),
-                icon: "layers".into(),
+                icon: "explode".into(),
                 category: "Instances".into(),
                 args: serde_json::to_value(schema_for!(PrototypeExplodeArgs))
                     .expect("PrototypeExplodeArgs schema"),
