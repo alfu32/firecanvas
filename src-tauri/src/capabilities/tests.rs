@@ -23,6 +23,7 @@ fn allow_pending(env: &TestEnv) -> String {
     request.label
 }
 
+#[cfg(unix)] // uses symbolic links
 #[test]
 fn files_need_a_grant_and_cannot_leave_the_folder() {
     let env = TestEnv::new();
@@ -138,4 +139,14 @@ fn grants_persist_per_document_path() {
     p.open(Some(&doc));
     assert!(!p.allows(&grant));
     std::fs::remove_dir_all(dir).ok();
+}
+
+/// TLS needs the network: `cargo test -p firecanvas -- --ignored https`.
+#[test]
+#[ignore = "network"]
+fn https_works_with_the_linked_crypto_libraries() {
+    let env = TestEnv::new();
+    env.state.permissions.lock().unwrap().grant(Grant::Net { host: "github.com:443".into() }, None).unwrap();
+    let reply = execute(&env, "http", "fetch", &json!({ "url": "https://github.com/robots.txt" })).unwrap();
+    assert_eq!(reply["status"], json!(200));
 }

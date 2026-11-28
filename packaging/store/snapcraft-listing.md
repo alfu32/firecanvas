@@ -22,7 +22,7 @@
         and the metainfo launchable. -->
 3. Upload + release:
    ```bash
-   snapcraft upload firecanvas_0.1.0_amd64.snap --release=stable
+   snapcraft upload firecanvas_0.2.0_amd64.snap --release=stable
    ```
 4. In the Snap Store dashboard, paste the listing fields above and upload the
    screenshots.

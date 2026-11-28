@@ -9,20 +9,28 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.1.0)
+## In this release (v0.2.0)
 
-- Tauri desktop shell: infinite canvas, ink/shapes/text/tables/images,
-  press-drag-release creation, marquee selection, middle-drag panning,
-  light/dark/system theme (canvas always white).
-- Scripted components: TypeScript/JavaScript in an embedded Bun runtime —
-  hooks return drawables and JSX panels; component UI panels render real app
-  components (Monaco included) and report control changes back to the script.
-- Object prototypes & hotspots: declared properties (instance- or
-  prototype-scoped), draggable hotspots, prototype browser + three-panel
-  editor, "prototype from selection", component template gallery.
-- Model access from scripts with re-entrancy and cascade guards.
-- Export to PNG, JPEG, GIF, PDF and self-contained HTML.
-- Documents: open `.fcx` format (v2, with prototype data).
+- New workspace: ribbon, searchable tool panel, canvas context menu.
+- Scripted objects declare their interface (`$TEXT`, `$NUMBER`, `$LIST`,
+  `$HOTSPOT`, `$INPUT`, `$OUTPUT`, `$REFRESH`, `$CONSTRUCTION`), shared by all
+  instances or per instance; the same can be edited in the prototype editor.
+- Built-in object library, drawn by clicking: shapes, arrows, diagram shapes.
+- Dashboards: web, file and database sources; table, bar, line, pie, gauge
+  and value widgets; slots linked on the canvas; live refresh.
+- Scripts ask before using the network, files or a database.
+- Window selection: left to right encloses, right to left also crosses.
+- Script editor completion and type help for the injected API.
+- Fixes: selection highlight and properties, live dragging, context menu,
+  scripted objects painting, pasting into the script editor.
+- Documents: `.fcx` format v3 (older documents open and are upgraded).
+
+**Security:** scripts are not sandboxed. The permission prompts cover the
+injected `fetch`, `fs` and `db` APIs only; a script can reach the runtime's own
+file and process APIs. Open only documents whose scripts you trust.
+
+**Not available yet:** undo / redo, screen capture, and exports from the new
+interface.
 
 ## Install
 

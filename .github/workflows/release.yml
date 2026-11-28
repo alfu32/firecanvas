@@ -168,6 +168,9 @@ jobs:
         shell: bash
         run: cd script-runtime && bash build.sh
       - name: Build app (msi + nsis)
+        env:
+          # aws-lc (TLS for the database drivers) would otherwise need NASM
+          AWS_LC_SYS_PREBUILT_NASM: '1'
         run: cd src-tauri; bunx @tauri-apps/cli build --bundles msi,nsis
       - uses: actions/upload-artifact@v4
         with:
