@@ -13,8 +13,8 @@ first, then the code. Architecture & milestone definitions live in
   declared object interface, properties, hotspots, slots and links, click
   construction, window selection, icons, editor completion, permission-gated
   data access with sources and widgets (DESIGN §5.5–5.7, D-028, D-029).
-- **Releases:** v0.1.0 is the latest published release. Nothing since
-  `c0cd52d` has been pushed.
+- **Releases:** v0.1.0 is the latest published release. Commits after
+  `92f5c12` are local (not pushed).
 - **Remote:** `origin = github.com/alfu32/firecanvas`; release flow: bump
   `src-tauri/tauri.conf.json` version → tag `vX.Y.Z` → push master + tag →
   CI builds + publishes (see `packaging/store/README.md`). AppImage is
