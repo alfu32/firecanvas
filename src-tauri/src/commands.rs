@@ -38,16 +38,33 @@ use crate::validate::validate;
 /// Event name the front-end listens on after any document mutation.
 pub const CHANGED_EVENT: &str = "document-changed";
 
-fn emit_changed(app: &AppHandle, reason: &str) {
-    // Front-end re-fetches the snapshot; payload is informational.
-    let _ = app.emit(CHANGED_EVENT, json!({ "reason": reason }));
+/// Where "the document changed" goes: the webview, or nowhere when headless.
+pub trait Events {
+    fn changed(&self, reason: &str);
+}
+
+impl Events for AppHandle {
+    fn changed(&self, reason: &str) {
+        // Front-end re-fetches the snapshot; payload is informational.
+        let _ = self.emit(CHANGED_EVENT, json!({ "reason": reason }));
+    }
+}
+
+impl<T: Events + ?Sized> Events for &T {
+    fn changed(&self, reason: &str) {
+        (**self).changed(reason)
+    }
+}
+
+fn emit_changed<E: Events + ?Sized>(app: &E, reason: &str) {
+    app.changed(reason);
 }
 
 /// Like [`emit_changed`], plus the RPC `document_changed { origin }` message
 /// to the script host (PROTOCOL.md §2.11): non-script document changes are
 /// tagged `worker: "external"`, `tick: 0` so watching components can track
 /// user-driven moves. Used for user edits that mutate document content.
-fn emit_changed_and_notify(app: &AppHandle, supervisor: &ScriptSupervisor, reason: &str) {
+fn emit_changed_and_notify<E: Events + ?Sized>(app: &E, supervisor: &ScriptSupervisor, reason: &str) {
     emit_changed(app, reason);
     let dispatched: Vec<String> = DISPATCHED.with(|d| d.borrow_mut().drain(..).collect());
     supervisor.with(|s| {
@@ -597,6 +614,18 @@ pub fn commands_run(
     id: String,
     args: Option<Value>,
 ) -> Result<Value, String> {
+    run_command(&state, &app, &supervisor, id, args)
+}
+
+/// Validate and run one registry command — the single path of the UI, the
+/// command line and the MCP server.
+pub fn run_command(
+    state: &AppState,
+    app: &dyn Events,
+    supervisor: &ScriptSupervisor,
+    id: String,
+    args: Option<Value>,
+) -> Result<Value, String> {
     let cmd = registry()
         .iter()
         .find(|c| c.id == id)
@@ -611,9 +640,9 @@ pub fn commands_run(
     // every command that changes the document becomes an undo step (D-032)
     DISPATCHED.with(|d| d.borrow_mut().clear());
     let before = records_history(&id).then(|| state.doc.lock().expect("document mutex poisoned").clone());
-    let result = dispatch_command(&state, app, supervisor, id, args)?;
+    let result = dispatch_command(state, app, supervisor, id, args)?;
     // whatever the command removed is no longer selected
-    ops::prune_selection(&state);
+    ops::prune_selection(state);
     if let Some(before) = before {
         let doc = state.doc.lock().expect("document mutex poisoned");
         state.history.lock().expect("history mutex poisoned").record(before, &doc);
@@ -628,9 +657,9 @@ fn records_history(id: &str) -> bool {
 }
 
 fn dispatch_command(
-    state: &State<AppState>,
-    app: AppHandle,
-    supervisor: State<ScriptSupervisor>,
+    state: &AppState,
+    app: &dyn Events,
+    supervisor: &ScriptSupervisor,
     id: String,
     args: Option<Value>,
 ) -> Result<Value, String> {

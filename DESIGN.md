@@ -644,6 +644,16 @@ actions (and argument-free registry commands) fuzzily; its second tab rebinds
 any entry of the single keybinding table (`ui/src/keybindings.ts`), kept per
 user in the webview's storage, refusing a combination already in use.
 
+### 8.3 Headless: command line and MCP (M13)
+
+`firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…
+[--save] [--output]` and `firecanvas --mcp [--doc f.fcx]` (JSON-RPC on stdio:
+`list_commands`, `run_command`, `get_document`, `get_script_output`) go through
+`commands::run_command`, the UI's own path, with scripts running in the usual
+host and the user's stored permissions. MCP clients cannot call `permission.*`
+or `connection.*`. Raster export needs the window (`pdf` and `html` work
+headless). Release builds on Windows have no console: use pipes.
+
 ### 8.2 Export (M12)
 
 `document.export {path, image?}`; the extension picks the format. PNG, JPEG and

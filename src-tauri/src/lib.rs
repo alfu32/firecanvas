@@ -9,6 +9,7 @@
 
 mod capabilities;
 mod commands;
+mod headless;
 mod history;
 mod ops;
 mod prototypes;
@@ -18,6 +19,12 @@ mod state;
 mod validate;
 
 use tauri::RunEvent;
+
+/// Handle a command-line or MCP invocation (M13). `None`: none of those —
+/// start the application with [`run`]. `Some`: the process exit code.
+pub fn headless(args: &[String]) -> Option<i32> {
+    headless::cli(args)
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

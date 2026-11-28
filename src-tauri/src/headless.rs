@@ -1,0 +1,389 @@
+//! FireCanvas without a window (M13): the `commands` / `run` command line and
+//! the `--mcp` server. Both drive the same registry commands as the UI, with
+//! the document's scripts running in their usual host.
+
+use std::io::{BufRead, Write};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Map, Value};
+
+use crate::commands::{run_command, Events};
+use crate::registry::registry;
+use crate::script::env::HostEnv;
+use crate::script::supervisor::ScriptSupervisor;
+use crate::state::AppState;
+
+const USAGE: &str = "FireCanvas
+
+  firecanvas                      open the application
+  firecanvas commands             list the commands (JSON)
+  firecanvas run <command> [opts] run one command without a window
+      --doc <file.fcx>            open this document first
+      --arg <key>=<value>         one argument (value: JSON, else text); repeatable
+      --args <json>               all arguments as a JSON object
+      --save                      save the document afterwards
+      --output                    also print what the scripts drew
+      --wait <ms>                 longest wait for scripts (default 5000)
+  firecanvas --mcp [--doc <file.fcx>]
+                                  serve the Model Context Protocol on stdio
+";
+
+/// Commands an agent may not call: they widen what scripts, or a connection
+/// test, may reach. Only the user grants that.
+fn denied_to_agents(id: &str) -> bool {
+    id.starts_with("permission.") || id.starts_with("connection.")
+}
+
+struct Headless {
+    state: Arc<AppState>,
+}
+
+impl HostEnv for Headless {
+    fn with_app_state(&self, f: &mut dyn FnMut(&AppState)) {
+        f(&self.state);
+    }
+    fn emit(&self, _event: &str, _payload: Value) {}
+}
+
+struct Quiet;
+
+impl Events for Quiet {
+    fn changed(&self, _reason: &str) {}
+}
+
+/// One headless document with its script host.
+pub struct Session {
+    state: Arc<AppState>,
+    supervisor: ScriptSupervisor,
+    wait: Duration,
+}
+
+impl Session {
+    /// A fresh document, or the one at `path`, with its scripts started.
+    pub fn open(path: Option<&str>, wait: Duration) -> Result<Self, String> {
+        let state = Arc::new(AppState::new());
+        if let Some(config) = dirs::config_dir() {
+            state.permissions.lock().expect("permissions mutex poisoned").store =
+                Some(config.join("firecanvas").join("permissions.json"));
+        }
+        if let Some(path) = path {
+            crate::ops::open_document(&state, std::path::Path::new(path))?;
+        }
+        let supervisor = ScriptSupervisor::new();
+        supervisor.start_with(Arc::new(Headless { state: state.clone() }));
+        let session = Self { state, supervisor, wait };
+        session.settle();
+        Ok(session)
+    }
+
+    /// Wait until every script target has drawn or failed (or time is up).
+    fn settle(&self) {
+        let deadline = Instant::now() + self.wait;
+        loop {
+            let waiting = {
+                let doc = self.state.doc.lock().expect("document mutex poisoned");
+                let frames = self.state.script_frames.lock().expect("frames mutex poisoned");
+                let entities = doc
+                    .entities
+                    .iter()
+                    .filter(|e| e.script.as_ref().is_some_and(|s| !s.source.is_empty()))
+                    .map(|e| e.id);
+                let instances = crate::prototypes::all_nodes(&doc).into_iter().filter(|id| {
+                    doc.find_instance(*id)
+                        .and_then(|n| doc.prototype(n.prototype))
+                        .is_some_and(|p| !p.source.is_empty())
+                });
+                entities
+                    .chain(instances)
+                    .any(|id| !frames.get(&id.to_string()).is_some_and(|f| f.draw.is_some() || f.error.is_some()))
+            };
+            if !waiting || Instant::now() >= deadline {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Run a registry command, then give the scripts it touched time to answer.
+    pub fn run(&self, id: &str, args: Value) -> Result<Value, String> {
+        let result = run_command(&self.state, &Quiet, &self.supervisor, id.to_string(), Some(args))?;
+        // frames of re-run scripts replace the old ones shortly after
+        std::thread::sleep(Duration::from_millis(60));
+        self.settle();
+        Ok(result)
+    }
+
+    pub fn document(&self) -> Value {
+        serde_json::to_value(&*self.state.doc.lock().expect("document mutex poisoned"))
+            .expect("documents serialize")
+    }
+
+    /// What each script drew last, and its errors.
+    pub fn script_output(&self) -> Value {
+        let frames = self.state.script_frames.lock().expect("frames mutex poisoned");
+        let mut list: Vec<_> = frames.values().collect();
+        list.sort_by(|a, b| a.script_id.cmp(&b.script_id));
+        serde_json::to_value(list).expect("frames serialize")
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.supervisor.shutdown();
+    }
+}
+
+fn commands_list() -> Value {
+    serde_json::to_value(registry()).expect("registry serializes")
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct Options {
+    doc: Option<String>,
+    args: Map<String, Value>,
+    save: bool,
+    output: bool,
+    wait: Option<u64>,
+}
+
+fn options(words: &[String]) -> Result<Options, String> {
+    let mut o = Options::default();
+    let mut rest = words.iter();
+    while let Some(word) = rest.next() {
+        let mut value = || rest.next().cloned().ok_or_else(|| format!("{word} needs a value"));
+        match word.as_str() {
+            "--doc" => o.doc = Some(value()?),
+            "--save" => o.save = true,
+            "--output" => o.output = true,
+            "--wait" => o.wait = Some(value()?.parse().map_err(|_| "--wait takes milliseconds")?),
+            "--arg" => {
+                let pair = value()?;
+                let (key, text) = pair.split_once('=').ok_or("--arg takes key=value")?;
+                let parsed = serde_json::from_str(text).unwrap_or_else(|_| json!(text));
+                o.args.insert(key.to_string(), parsed);
+            }
+            "--args" => match serde_json::from_str(&value()?) {
+                Ok(Value::Object(map)) => o.args.extend(map),
+                _ => return Err("--args takes a JSON object".into()),
+            },
+            other => return Err(format!("unknown option '{other}'")),
+        }
+    }
+    Ok(o)
+}
+
+fn run_once(command: &str, o: Options) -> Result<Value, String> {
+    if o.save && o.doc.is_none() {
+        return Err("--save needs --doc".into());
+    }
+    let session = Session::open(o.doc.as_deref(), Duration::from_millis(o.wait.unwrap_or(5000)))?;
+    let result = session.run(command, Value::Object(o.args))?;
+    if o.save {
+        session.run("document.save", json!({}))?;
+    }
+    let mut out = json!({ "result": result });
+    if o.output {
+        out["scripts"] = session.script_output();
+    }
+    Ok(out)
+}
+
+/// Handle a headless invocation. `None`: not one — start the application.
+pub fn cli(words: &[String]) -> Option<i32> {
+    let outcome = match words.first().map(String::as_str)? {
+        "commands" => Ok(commands_list()),
+        "run" => match words.get(1) {
+            Some(command) => options(&words[2..]).and_then(|o| run_once(command, o)),
+            None => Err("run needs a command id".into()),
+        },
+        "--mcp" => {
+            return Some(match options(&words[1..]).and_then(|o| serve_stdio(o.doc.as_deref())) {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("{e}");
+                    1
+                }
+            })
+        }
+        "--help" | "-h" | "help" => {
+            print!("{USAGE}");
+            return Some(0);
+        }
+        _ => return None,
+    };
+    Some(match outcome {
+        Ok(value) => {
+            println!("{}", serde_json::to_string_pretty(&value).expect("values serialize"));
+            0
+        }
+        Err(message) => {
+            eprintln!("{message}");
+            1
+        }
+    })
+}
+
+// ------------------------------------------------------------------ MCP
+
+fn tools() -> Value {
+    let object = |properties: Value, required: &[&str]| json!({ "type": "object", "properties": properties, "required": required });
+    json!([
+        { "name": "list_commands", "description": "The FireCanvas commands with their argument schemas.",
+          "inputSchema": object(json!({}), &[]) },
+        { "name": "run_command", "description": "Run one command (see list_commands). Use document.save to keep changes.",
+          "inputSchema": object(json!({ "id": { "type": "string" }, "args": { "type": "object" } }), &["id"]) },
+        { "name": "get_document", "description": "The open document: entities, prototypes, instances, links.",
+          "inputSchema": object(json!({}), &[]) },
+        { "name": "get_script_output", "description": "What each object script drew last, and its errors.",
+          "inputSchema": object(json!({}), &[]) },
+    ])
+}
+
+fn call_tool(session: &Session, name: &str, arguments: &Value) -> Result<Value, String> {
+    match name {
+        "list_commands" => {
+            let all = commands_list();
+            let allowed: Vec<&Value> = all
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|c| !denied_to_agents(c["id"].as_str().unwrap_or("")))
+                .collect();
+            Ok(json!(allowed))
+        }
+        "run_command" => {
+            let id = arguments["id"].as_str().ok_or("'id' must be a command id")?;
+            if denied_to_agents(id) {
+                return Err(format!("'{id}' is reserved for the user (data access and permissions)"));
+            }
+            let args = match &arguments["args"] {
+                Value::Null => json!({}),
+                other => other.clone(),
+            };
+            session.run(id, args)
+        }
+        "get_document" => Ok(session.document()),
+        "get_script_output" => Ok(session.script_output()),
+        other => Err(format!("unknown tool '{other}'")),
+    }
+}
+
+/// Answer one JSON-RPC message; `None` for notifications.
+fn respond(session: &Session, message: &Value) -> Option<Value> {
+    let id = message.get("id")?.clone();
+    let method = message["method"].as_str().unwrap_or("");
+    let params = &message["params"];
+    let result = match method {
+        "initialize" => Ok(json!({
+            "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2024-11-05"),
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "firecanvas", "version": env!("CARGO_PKG_VERSION") },
+        })),
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({ "tools": tools() })),
+        "tools/call" => {
+            let name = params["name"].as_str().unwrap_or("");
+            // a failing tool is a result the model reads, not a protocol error
+            let (text, failed) = match call_tool(session, name, &params["arguments"]) {
+                Ok(value) => (value.to_string(), false),
+                Err(message) => (message, true),
+            };
+            Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": failed }))
+        }
+        _ => Err((-32601, format!("method not found: {method}"))),
+    };
+    Some(match result {
+        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+        Err((code, message)) => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }),
+    })
+}
+
+fn serve(session: &Session, input: impl BufRead, mut output: impl Write) -> Result<(), String> {
+    for line in input.lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(message) => respond(session, &message),
+            Err(e) => Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": e.to_string() } })),
+        };
+        if let Some(reply) = reply {
+            writeln!(output, "{reply}").and_then(|()| output.flush()).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn serve_stdio(doc: Option<&str>) -> Result<(), String> {
+    let session = Session::open(doc, Duration::from_secs(5))?;
+    serve(&session, std::io::stdin().lock(), std::io::stdout().lock())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn arguments_are_json_or_text() {
+        let o = options(&words(&["--arg", "x=12", "--arg", "name=My object", "--args", r#"{"y":[1,2]}"#])).unwrap();
+        assert_eq!(Value::Object(o.args), json!({ "x": 12, "name": "My object", "y": [1, 2] }));
+        assert!(options(&words(&["--arg", "novalue"])).is_err());
+        assert!(options(&words(&["--wrong"])).is_err());
+        assert_eq!(cli(&words(&["some-file.fcx"])), None, "not a headless call");
+    }
+
+    #[test]
+    fn a_script_runs_headless_and_documents_round_trip() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let path = std::env::temp_dir().join(format!("fc-headless-{}.fcx", std::process::id()));
+        let wait = Duration::from_secs(20);
+        {
+            let session = Session::open(None, wait).unwrap();
+            let id = session.run("prototype.library.import", json!({ "key": "stat-card" })).unwrap()["prototypeId"].clone();
+            session.run("prototype.instantiate", json!({ "id": id, "x": 0, "y": 0 })).unwrap();
+            assert!(session.script_output().to_string().contains("Revenue"));
+            session.run("document.save", json!({ "path": path.display().to_string() })).unwrap();
+        }
+        let again = Session::open(path.to_str(), wait).unwrap();
+        assert!(again.script_output().to_string().contains("Revenue"));
+        assert_eq!(again.document()["instances"].as_array().unwrap().len(), 1);
+        std::fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn mcp_lists_calls_and_refuses_permissions() {
+        let session = Session::open(None, Duration::from_millis(200)).unwrap();
+        let requests = [
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }),
+            json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
+            json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "run_command",
+                    "arguments": { "id": "entity.create.rect", "args": { "x": 1, "y": 2, "w": 3, "h": 4 } } } }),
+            json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "run_command",
+                    "arguments": { "id": "permission.grant", "args": { "grant": { "kind": "net", "host": "x:80" } } } } }),
+            json!({ "jsonrpc": "2.0", "id": 5, "method": "nope" }),
+        ];
+        let input: String = requests.iter().map(|r| format!("{r}\n")).collect::<String>() + "not json\n";
+        let mut output = Vec::new();
+        serve(&session, input.as_bytes(), &mut output).unwrap();
+        let replies: Vec<Value> = String::from_utf8(output).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(replies.len(), 6, "the notification gets no reply");
+        assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 4);
+        assert_eq!(replies[2]["result"]["isError"], false);
+        assert_eq!(session.document()["entities"].as_array().unwrap().len(), 1);
+        assert_eq!(replies[3]["result"]["isError"], true);
+        assert!(session.state.permissions.lock().unwrap().list().granted.is_empty());
+        assert_eq!(replies[4]["error"]["code"], -32601);
+        assert_eq!(replies[5]["error"]["code"], -32700);
+    }
+}

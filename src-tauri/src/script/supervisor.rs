@@ -1131,7 +1131,11 @@ impl ScriptSupervisor {
 
     /// Create the supervisor against the running app and spawn the sidecar.
     pub fn start(&self, app: tauri::AppHandle) {
-        let env: Arc<dyn HostEnv> = Arc::new(TauriEnv { app });
+        self.start_with(Arc::new(TauriEnv { app }));
+    }
+
+    /// Spawn the sidecar against any environment (headless runs).
+    pub fn start_with(&self, env: Arc<dyn HostEnv>) {
         let supervisor = Supervisor::new(env);
         if let Err(e) = supervisor.ensure_running() {
             log(&format!("initial spawn failed: {e}"));
