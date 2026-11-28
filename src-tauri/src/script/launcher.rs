@@ -137,13 +137,9 @@ fn bundled_dist_dir() -> Option<PathBuf> {
     None
 }
 
-/// Root of the cached copies: `<cacheDir>/firecanvas/host`
-/// (`FC_HOST_CACHE_DIR` overrides it in tests).
+/// Root of the cached copies: `<cacheDir>/firecanvas/host`.
 fn cache_root() -> Option<PathBuf> {
-    match std::env::var_os("FC_HOST_CACHE_DIR") {
-        Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
-        _ => Some(dirs::cache_dir()?.join("firecanvas").join("host")),
-    }
+    Some(dirs::cache_dir()?.join("firecanvas").join("host"))
 }
 
 /// Resolve the packaged flavor from the **bundle resource** dist: materialize
@@ -388,26 +384,19 @@ mod tests {
             eprintln!("skipping: script-runtime/dist not built (run script-runtime/build.sh)");
             return;
         }
-        // Redirect the *bundled* lookup at the real dist, but materialize
-        // into a scratch cache so the test doesn't touch the user's.
-        let _env = ENV_LOCK.lock().unwrap();
+        // Materialize into a scratch cache. No environment variables: other
+        // tests resolve the host in parallel and must not see this one.
         let cache = std::env::temp_dir().join(format!("fc-host-cache-{}", std::process::id()));
-        std::env::set_var("FC_HOST_CACHE_DIR", &cache);
-        std::env::set_var("FC_BUNDLED_DIST_DIR", workspace_root().join("script-runtime/dist"));
-        let cmd = resolve_host_command().expect("packaged-cache flavor resolves");
-        assert_eq!(cmd.flavor, "packaged-cache");
-        // Materialized into the cache, with the dist tree beside the binary
-        // (worker/shim resolution depends on it, PROTOCOL §8).
-        assert!(Path::new(&cmd.program).starts_with(&cache));
-        assert!(cmd.cwd.join("src/worker.ts").is_file(), "worker sources beside binary");
-        assert!(cmd.cwd.join("node_modules/firecanvas").is_dir(), "shim beside binary");
-        std::env::remove_var("FC_BUNDLED_DIST_DIR");
-        std::env::remove_var("FC_HOST_CACHE_DIR");
+        let dir = materialize_dist(&workspace_root().join("script-runtime/dist"), &cache)
+            .expect("dist materializes");
+        assert!(dir.starts_with(&cache));
+        assert!(dir.join("src/worker.ts").is_file(), "worker sources beside binary");
+        assert!(dir.join("node_modules/firecanvas").is_dir(), "shim beside binary");
 
         // Spawn: a compiled host prints its ready line on stdout (§2.1).
         use std::io::BufRead;
-        let mut child = std::process::Command::new(&cmd.program)
-            .current_dir(&cmd.cwd)
+        let mut child = std::process::Command::new(dir.join(host_bin_name()))
+            .current_dir(&dir)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .spawn()
