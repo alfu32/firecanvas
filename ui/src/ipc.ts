@@ -5,11 +5,32 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
-import type { Camera, CommandInfo, ScriptFrameState, Snapshot, ViewportSize } from "./types";
+import type { Camera, CommandInfo, ScriptFrameState, SelectionTarget, Snapshot, ViewportSize } from "./types";
 
 /** Full snapshot of the open document (paint input). */
 export function fetchSnapshot(): Promise<Snapshot> {
-  return invoke("document_get");
+  return invoke<RawSnapshot>("document_get").then(normalizeSnapshot);
+}
+
+/** Wire snapshot: `selection` is a §5.4 target list (M16). */
+type RawSnapshot = Omit<Snapshot, "selection" | "selectionTargets"> & {
+  selection: Array<SelectionTarget | number>;
+};
+
+/**
+ * The backend selection is a `SelectionTarget[]`; the UI addresses entity ids
+ * through `snapshot.selection` (number[]) and keeps the raw list in
+ * `selectionTargets`. Tolerates the legacy number[] wire shape.
+ */
+export function normalizeSnapshot(raw: RawSnapshot): Snapshot {
+  const targets: SelectionTarget[] = (raw.selection ?? []).map((t) =>
+    typeof t === "number" ? { type: "entity", id: t } : t,
+  );
+  return {
+    ...raw,
+    selection: targets.filter((t) => t.type === "entity").map((t) => t.id),
+    selectionTargets: targets,
+  };
 }
 
 /** Dispatch a registry command; args are validated backend-side. */

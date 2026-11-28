@@ -102,7 +102,10 @@ export interface Document {
 /** Snapshot carried per scripted entity (src-tauri/src/state.rs). */
 export interface Snapshot {
   document: Document;
+  /** Entity ids of the selection (derived from `selectionTargets` in ipc.ts). */
   selection: number[];
+  /** Raw §5.4 target list (entities + instances). */
+  selectionTargets: SelectionTarget[];
   path: string | null;
   /** Latest script-host output per scripted entity (drawables/UI/errors). */
   script_frames: ScriptFrameState[];
