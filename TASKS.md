@@ -66,6 +66,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 - [x] 9.7 Oracle (stub: clear NotImplemented + 5-step OCI plan; heavy `oracle` crate deferred — needs system OCI libs)
 - [~] 9.8 `db.query/exec` end-to-end in scripts (RPC bridge + capability grant per connection)
 - [ ] 9.9 Data-bound demo component (self-scheduled refresh via timers)
+- [ ] 6.10 Script-side `model` API per DESIGN §5.2 / D-018 (`get/query/selection/update/create/delete`, async HostCall stubs, PROTOCOL.md section, tests with a fake backend)
 
 ## M10 — Graphing API
 

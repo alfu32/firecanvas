@@ -231,6 +231,44 @@ onUiInit(args) {
 - The UI panel is part of the component's state and persisted with `.fcx`
   (control values, not the tree — the tree is re-derived from the script).
 
+### 5.2 Model access (`model` — query + punctual mutations)
+
+Scripted objects can read the app model (the open document) and make
+**punctual changes** to *other* entities (D-018). Examples: a table component
+querying nearby shapes; a dimension-annotation object tracking two endpoints;
+an aggregate object recomputing when inputs move.
+
+Script-side API (all async — every call round-trips to the backend over the
+RPC bridge):
+
+```ts
+model.get(id): Promise<EntityView | null>
+model.query({ kind?, within?: Rect, contains?: [x,y], limit? }): Promise<EntityView[]>
+model.selection(): Promise<EntityId[]>
+model.update(id, patch: Partial<EntityView>): Promise<void>   // geometry/style/data only
+model.create(kind, anchor, size?, style?, data?): Promise<EntityId>
+model.delete(id): Promise<void>
+```
+
+- `EntityView = { id, kind, anchor, size, rotation, style, data }` — the
+  projection of a core `Entity`; `update` patches accept the same shape
+  partially (`anchor`, `size`, `rotation`, `style`, `data`; never `kind`).
+- `model.update/create/delete` may target **any** entity; a script mutating
+  itself is unnecessary (it already receives its data in `onUpdate`).
+- Wire shape: a `HostCall { type: "model", op, payload }` to the backend;
+  results come back as `HostCallResult`. The backend executes against the
+  open `Document` through the same ops layer as registry commands, emits
+  `document-changed` with a **change origin** tag.
+- **Re-entrancy guard (binding):** a mutation caused by worker W during tick
+  N does **not** re-dispatch `onUpdate` to W within the same tick; cross-worker
+  cascades are allowed but capped at depth 3, after which the host stops the
+  cascade and reports it to the entity error badge (prevents script ping-pong).
+- Capability model: reads are granted by default; mutations pass through the
+  backend ops layer (validated, journalled like any other document change —
+  the future undo stack covers them).
+- `model.*` is **not** in the command registry: it is a script-bridge
+  capability, deliberately separate from UI-agnostic commands (§8.1).
+
 ## 6. Graphing API
 
 Script-side module (runs in the worker, no backend involvement):
