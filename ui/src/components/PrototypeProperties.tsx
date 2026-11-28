@@ -26,7 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { setProperty } from "@/prototypes/api";
-import type { Entity, PrototypeProperty, PrototypeSummary, Rgba } from "@/types";
+import type { Entity, PrototypeProperty, PrototypeSummary } from "@/types";
 
 export interface PrototypePropertiesProps {
   /** The selected Scripted entity (with its `PrototypeRef`). */
@@ -248,28 +248,38 @@ function BooleanProp({ value, onCommit }: { value: boolean; onCommit: (v: boolea
   );
 }
 
-function ColorProp({ value, onCommit }: { value: unknown; onCommit: (v: Rgba | null) => void }) {
-  const rgba = Array.isArray(value) && value.length === 4 ? (value as Rgba) : null;
-  const hex =
-    rgba
-      ? `#${rgba.slice(0, 3).map((c) => (c as number).toString(16).padStart(2, "0")).join("")}`
-      : "#ffffff";
+/** Color properties are strings on the wire: `#rrggbb` or `#rrggbbaa`. */
+function ColorProp({ value, onCommit }: { value: unknown; onCommit: (v: string) => void }) {
+  const m = typeof value === "string" ? /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(value) : null;
+  const hex = m ? `#${m[1].toLowerCase()}` : "#ffffff";
+  const alpha = m?.[2] ?? "ff";
+  const [draft, setDraft] = useState(hex);
+  useEffect(() => setDraft(hex), [hex]);
   return (
     <div className="flex h-7 items-center gap-1.5">
-      <label className="relative h-7 w-9 shrink-0 cursor-pointer overflow-hidden rounded-md border" title={rgba ? hex : "none"}>
+      <label className="relative h-7 w-9 shrink-0 cursor-pointer overflow-hidden rounded-md border" title={m ? hex : "none"}>
         <input
           type="color"
           className="absolute -inset-2 h-[calc(100%+16px)] w-[calc(100%+16px)] cursor-pointer"
-          value={hex}
-          onChange={(e) => {
-            const m = /^#([0-9a-f]{6})$/i.exec(e.target.value);
-            if (!m) return;
-            const h = m[1];
-            onCommit([parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), rgba?.[3] ?? 255]);
-          }}
+          value={draft}
+          // preview while picking; commit once when the picker closes
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => draft !== hex && onCommit(`${draft}${alpha}`)}
         />
       </label>
-      <span className="font-mono text-[10px] text-muted-foreground">{rgba ? hex : "default"}</span>
+      <Input
+        className="h-7 w-28 px-1.5 font-mono text-xs"
+        aria-label="Color value"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        onBlur={() => {
+          if (/^#[0-9a-f]{6}$/i.test(draft)) {
+            if (draft.toLowerCase() !== hex) onCommit(`${draft}${alpha}`);
+          } else if (/^#[0-9a-f]{8}$/i.test(draft)) onCommit(draft);
+          else setDraft(hex);
+        }}
+      />
     </div>
   );
 }

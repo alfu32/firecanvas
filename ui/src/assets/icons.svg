@@ -11,6 +11,18 @@ component (ui/src/components/Icon.tsx) references entries by name:
 -->
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
   <defs>
+    <symbol id="icon-to-front" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 20h16M12 16V4M7 9l5-5 5 5" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-to-back" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 4h16M12 8v12M7 15l5 5 5-5" />
+      </g>
+    </symbol>
+
     <symbol id="icon-cursor" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M5.5 3.5 19 11.2l-6.6 1.6-3.1 6.2z" />

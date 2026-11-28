@@ -86,6 +86,32 @@ function items(payload: unknown): unknown[] {
   return [];
 }
 
+/**
+ * Wire → UI property. Core serializes the value type as a nested tagged object
+ * (`kind: {kind: "enum", options}`) and the scope in lowercase.
+ */
+export function normalizeProperty(raw: unknown): PrototypeProperty {
+  const p = raw as Record<string, unknown>;
+  const kind = p.kind as { kind?: string; options?: string[] } | string | undefined;
+  const nested = typeof kind === "object" && kind !== null ? kind : null;
+  return {
+    ...(p as unknown as PrototypeProperty),
+    kind: nested?.kind ?? (typeof kind === "string" ? kind : "text"),
+    options: nested?.options ?? (p.options as string[] | undefined),
+    scope: String(p.scope).toLowerCase() === "prototype" ? "Prototype" : "Instance",
+  };
+}
+
+/** UI → wire property (inverse of [`normalizeProperty`]). */
+export function wireProperty(p: PrototypeProperty): Record<string, unknown> {
+  const { options, kind, scope, ...rest } = p;
+  return {
+    ...rest,
+    kind: kind === "enum" ? { kind, options: options ?? [] } : { kind },
+    scope: scope.toLowerCase(),
+  };
+}
+
 /** Normalize one `prototype.list` entry into [`PrototypeSummary`]. */
 function normalizeProto(raw: unknown): PrototypeSummary | null {
   if (!raw || typeof raw !== "object") return null;
@@ -97,8 +123,10 @@ function normalizeProto(raw: unknown): PrototypeSummary | null {
     name: typeof r.name === "string" ? r.name : `Prototype ${id}`,
     source: typeof r.source === "string" ? r.source : "",
     drawing: Array.isArray(r.drawing) ? (r.drawing as PrototypeSummary["drawing"]) : [],
-    properties: Array.isArray(r.properties) ? (r.properties as PrototypeProperty[]) : [],
-    hotspots: Array.isArray(r.hotspots) ? (r.hotspots as HotspotDef[]) : [],
+    properties: Array.isArray(r.properties) ? r.properties.map(normalizeProperty) : [],
+    hotspots: Array.isArray(r.hotspots)
+      ? (r.hotspots as HotspotDef[]).map((h) => ({ ...h, mode: String(h.mode).toLowerCase() === "prototype" ? "Prototype" : "Instance" }))
+      : [],
     // M16 (§5.4): recursive placement count + definition children — read
     // defensively; absent until the m16-backend lane lands.
     occurrences: num(r.occurrences) ?? undefined,
@@ -123,7 +151,7 @@ export async function listPrototypes(): Promise<PrototypeSummary[]> {
 export function prototypesFromSnapshot(
   document: { prototypes?: PrototypeSummary[] } | null | undefined,
 ): PrototypeSummary[] {
-  return (document?.prototypes ?? []).filter((p) => p && typeof p.id === "number");
+  return (document?.prototypes ?? []).map(normalizeProto).filter((p): p is PrototypeSummary => p != null);
 }
 
 // ------------------------------------------------------------ write side
@@ -165,7 +193,16 @@ export async function updatePrototype(
   prototypeId: number,
   patch: Partial<Pick<PrototypeSummary, "name" | "source" | "drawing" | "hotspots" | "properties">>,
 ): Promise<void> {
-  await runTolerant("prototype.update", { id: prototypeId, patch });
+  await runTolerant("prototype.update", {
+    id: prototypeId,
+    patch: {
+      ...patch,
+      ...(patch.properties ? { properties: patch.properties.map(wireProperty) } : {}),
+      ...(patch.hotspots
+        ? { hotspots: patch.hotspots.map((h) => ({ ...h, mode: String(h.mode).toLowerCase() })) }
+        : {}),
+    },
+  });
 }
 
 export async function deletePrototype(prototypeId: number): Promise<void> {

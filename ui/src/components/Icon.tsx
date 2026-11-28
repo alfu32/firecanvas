@@ -36,7 +36,9 @@ export type IconName =
   | "hotspot"
   | "pencil"
   | "plus"
-  | "eye";
+  | "eye"
+  | "to-front"
+  | "to-back";
 
 export interface IconProps {
   name: IconName;

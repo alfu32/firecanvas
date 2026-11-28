@@ -18,7 +18,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { drawEntity, drawHotspotHandle, CANVAS_BG } from "@/canvas/draw";
+import { drawDrawCmds, drawEntity, drawHotspotHandle, CANVAS_BG } from "@/canvas/draw";
+import { drawCmdsBBox } from "@/canvas/instances";
 import { pickEntity } from "@/canvas/hittest";
 import { Icon } from "@/components/Icon";
 import { Button } from "@/components/ui/button";
@@ -31,7 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { updatePrototype } from "@/prototypes/api";
-import type { Entity, HotspotDef, PrototypeSummary } from "@/types";
+import type { DrawCmd, Entity, HotspotDef, PrototypeProperty, PrototypeSummary, ScriptFrameState } from "@/types";
 import { UiEditor } from "@/uirender/UiEditor";
 
 export interface PrototypeEditorProps {
@@ -39,6 +40,8 @@ export interface PrototypeEditorProps {
   onOpenChange: (open: boolean) => void;
   /** The prototype being edited (browser passes the current list entry). */
   prototype: PrototypeSummary | null;
+  /** Latest script output of one placement of this prototype, if any. */
+  frame?: ScriptFrameState;
   /** Called after a successful save (App refreshes the prototype list). */
   onSaved: () => void;
 }
@@ -49,6 +52,7 @@ interface WorkingCopy {
   source: string;
   drawing: Entity[];
   hotspots: HotspotDef[];
+  properties: PrototypeProperty[];
 }
 
 /** Reset the working copy whenever a (different) prototype is opened. */
@@ -58,10 +62,11 @@ function copyOf(p: PrototypeSummary): WorkingCopy {
     source: p.source,
     drawing: (p.drawing ?? []).map((e) => ({ ...e })),
     hotspots: (p.hotspots ?? []).map((h) => ({ ...h })),
+    properties: (p.properties ?? []).map((q) => ({ ...q })),
   };
 }
 
-export function PrototypeEditorDialog({ open, onOpenChange, prototype, onSaved }: PrototypeEditorProps) {
+export function PrototypeEditorDialog({ open, onOpenChange, prototype, frame, onSaved }: PrototypeEditorProps) {
   const [work, setWork] = useState<WorkingCopy | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -75,7 +80,8 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, onSaved }
       setError(null);
       setUnavailable(false);
     }
-  }, [open, prototype]);
+    // keyed on the id: a list refresh must not discard edits in progress
+  }, [open, prototype?.id]);
 
   const patch = (p: Partial<WorkingCopy>) => {
     setWork((w) => (w ? { ...w, ...p } : w));
@@ -92,6 +98,7 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, onSaved }
         source: work.source,
         drawing: work.drawing,
         hotspots: work.hotspots,
+        properties: work.properties,
       });
       setDirty(false);
       onSaved();
@@ -108,7 +115,7 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, onSaved }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[95vw] w-[95vw] max-h-[92vh] p-0">
+      <DialogContent className="w-[95vw] max-w-[95vw] gap-2 p-0 sm:max-w-[95vw]">
         <DialogHeader className="px-4 pt-4">
           <DialogTitle className="flex items-center gap-2">
             <Icon name="prototype" size={16} />
@@ -119,9 +126,9 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, onSaved }
             {dirty && <span className="text-[10px] font-medium text-amber-500">• unsaved</span>}
           </DialogTitle>
           <DialogDescription>
-            Code (Monaco) · preview (live local render) · drawing canvas (base
-            drawing + hotspot <em>reference</em> points — movable only here,
-            DESIGN §5.3). Saves through <code className="font-mono text-[10px]">prototype.update</code>.
+            The script draws every placement of this object. Declared properties
+            appear in the Properties panel and reach the script as{" "}
+            <code className="font-mono text-[10px]">args.properties</code>.
           </DialogDescription>
         </DialogHeader>
 
@@ -130,9 +137,7 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, onSaved }
             role="alert"
             className="mx-4 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive"
           >
-            Save failed — the <code className="font-mono">prototype.update</code> backend
-            command is not available yet (proto-core lane). Your edits are kept in
-            this dialog. Detail: {error}
+            Save failed; your edits are kept in this dialog. {error}
           </div>
         )}
 
@@ -164,37 +169,43 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, onSaved }
               </div>
             </div>
 
-            {/* three panels */}
-            <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-[1.1fr_1fr] gap-3">
-              {/* ---- 1. code (Monaco), spans both rows on the left ---- */}
-              <div className="row-span-2 flex min-h-0 flex-col rounded-lg border bg-card p-2">
-                <PanelLabel icon="script">Code</PanelLabel>
+            <div className="grid min-h-0 flex-1 grid-cols-[1.5fr_1fr] grid-rows-[1fr_1fr_1fr] gap-3">
+              {/* ---- 1. code (Monaco), spans all rows on the left ---- */}
+              <div className="row-span-3 flex min-h-0 min-w-0 flex-col rounded-lg border bg-card p-2">
+                <PanelLabel icon="script">Script</PanelLabel>
                 <div className="min-h-0 flex-1">
-                  <UiEditor
-                    value={work.source}
-                    height="100%"
-                    onChange={(v) => patch({ source: v })}
-                  />
+                  <UiEditor value={work.source} height="100%" onChange={(v) => patch({ source: v })} />
                 </div>
               </div>
 
-              {/* ---- 2. preview: local render of drawing + hotspots ---- */}
+              {/* ---- 2. preview: base drawing + latest script output ---- */}
               <div className="flex min-h-0 flex-col rounded-lg border bg-card p-2">
                 <PanelLabel icon="eye">
                   Preview
                   <span className="ml-1 font-normal normal-case text-muted-foreground">
-                    (local render — script drawables need the running host)
+                    {frame ? "(script output as of the last save)" : "(place it on the canvas to see script output)"}
                   </span>
                 </PanelLabel>
-                <PreviewCanvas drawing={work.drawing} hotspots={work.hotspots} />
+                {frame?.error && (
+                  <div role="alert" className="mb-1 max-h-16 overflow-auto font-mono text-[10px] text-destructive">
+                    {frame.error.message}
+                  </div>
+                )}
+                <PreviewCanvas drawing={work.drawing} hotspots={work.hotspots} cmds={frame?.draw ?? []} />
               </div>
 
-              {/* ---- 3. drawing canvas: base drawing + reference points ---- */}
+              {/* ---- 3. declared properties (the object's interface) ---- */}
+              <div className="flex min-h-0 flex-col rounded-lg border bg-card p-2">
+                <PanelLabel icon="command">Properties</PanelLabel>
+                <PropertyTable properties={work.properties} onChange={(properties) => patch({ properties })} />
+              </div>
+
+              {/* ---- 4. drawing canvas: base drawing + reference points ---- */}
               <div className="flex min-h-0 flex-col rounded-lg border bg-card p-2">
                 <PanelLabel icon="pencil">
-                  Drawing canvas
+                  Base drawing
                   <span className="ml-1 font-normal normal-case text-muted-foreground">
-                    (drag entities · drag/place hotspot references)
+                    (drag entities and hotspot points)
                   </span>
                 </PanelLabel>
                 <DrawingCanvas
@@ -210,11 +221,94 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, onSaved }
   );
 }
 
-function PanelLabel({ icon, children }: { icon: "script" | "eye" | "pencil"; children: React.ReactNode }) {
+function PanelLabel({ icon, children }: { icon: "script" | "eye" | "pencil" | "command"; children: React.ReactNode }) {
   return (
     <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
       <Icon name={icon} size={12} />
       {children}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ properties
+
+const KINDS = ["number", "text", "boolean", "color", "enum"];
+
+/** A valid starting default for each value type. */
+function defaultFor(kind: string, options: string[]): unknown {
+  if (kind === "number") return 0;
+  if (kind === "boolean") return false;
+  if (kind === "color") return "#93c5fdff";
+  if (kind === "enum") return options[0] ?? "";
+  return "";
+}
+
+/** Typed text → the property's wire value. */
+function parseDefault(kind: string, text: string): unknown {
+  if (kind === "number") return Number(text) || 0;
+  if (kind === "boolean") return text === "true";
+  return text;
+}
+
+function PropertyTable({
+  properties,
+  onChange,
+}: {
+  properties: PrototypeProperty[];
+  onChange: (properties: PrototypeProperty[]) => void;
+}) {
+  const update = (i: number, p: Partial<PrototypeProperty>) =>
+    onChange(properties.map((q, j) => (j === i ? { ...q, ...p } : q)));
+  const add = () => {
+    let n = properties.length + 1;
+    while (properties.some((p) => p.key === `property${n}`)) n++;
+    onChange([...properties, { key: `property${n}`, label: `Property ${n}`, kind: "number", default: 0, scope: "Instance" }]);
+  };
+  const cell = "h-6 min-w-0 appearance-none rounded border bg-background px-1 font-mono text-[11px] text-foreground";
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-auto">
+      {properties.map((p, i) => (
+        <div key={i} className="grid grid-cols-[1fr_1fr_5.5rem_1fr_auto] gap-1">
+          <input className={cell} aria-label="Property key" value={p.key} onChange={(e) => update(i, { key: e.target.value })} />
+          <input className={cell} aria-label="Property label" value={p.label} onChange={(e) => update(i, { label: e.target.value })} />
+          <select
+            className={cell}
+            aria-label="Property type"
+            value={p.kind}
+            onChange={(e) => {
+              const kind = e.target.value;
+              const options = kind === "enum" ? (p.options ?? ["a", "b"]) : undefined;
+              update(i, { kind, options, default: defaultFor(kind, options ?? []) });
+            }}
+          >
+            {KINDS.map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
+          <input
+            className={cell}
+            aria-label={p.kind === "enum" ? "Options, comma separated" : "Default value"}
+            title={p.kind === "enum" ? "Options, comma separated (the first is the default)" : "Default value"}
+            value={p.kind === "enum" ? (p.options ?? []).join(",") : String(p.default ?? "")}
+            onChange={(e) => {
+              if (p.kind !== "enum") return update(i, { default: parseDefault(p.kind, e.target.value) });
+              const options = e.target.value.split(",");
+              update(i, { options, default: options[0] });
+            }}
+          />
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Remove ${p.key}`}
+            onClick={() => onChange(properties.filter((_, j) => j !== i))}
+          >
+            <Icon name="trash" size={12} />
+          </Button>
+        </div>
+      ))}
+      <Button variant="outline" size="sm" className="h-6 self-start text-xs" onClick={add}>
+        <Icon name="plus" size={12} /> Add property
+      </Button>
     </div>
   );
 }
@@ -290,14 +384,18 @@ function paintScene(
 
 // ------------------------------------------------------------------ preview
 
-/** Read-only preview: the drawing entities + hotspot points, fit to the box. */
-function PreviewCanvas({ drawing, hotspots }: { drawing: Entity[]; hotspots: HotspotDef[] }) {
+/** Read-only preview: base drawing, script output and hotspots, fit to the box. */
+function PreviewCanvas({ drawing, hotspots, cmds }: { drawing: Entity[]; hotspots: HotspotDef[]; cmds: DrawCmd[] }) {
   const [boxRef, size] = useElementSize();
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const cam = useMemo(
-    () => fitCamera(drawing, hotspots, Math.max(80, size.width), Math.max(60, size.height)),
-    [drawing, hotspots, size],
+    () => {
+      const box = drawCmdsBBox(cmds);
+      const nodes = box ? [...drawing, { anchor: { x: box.x, y: box.y }, size: { width: box.w, height: box.h } }] : drawing;
+      return fitCamera(nodes, hotspots, Math.max(80, size.width), Math.max(60, size.height));
+    },
+    [drawing, hotspots, cmds, size],
   );
 
   useEffect(() => {
@@ -311,7 +409,8 @@ function PreviewCanvas({ drawing, hotspots }: { drawing: Entity[]; hotspots: Hot
       canvas.height = size.height * dpr;
     }
     paintScene(ctx, drawing, hotspots, cam, size.width, size.height, dpr);
-  }, [drawing, hotspots, cam, size]);
+    drawDrawCmds(ctx, cmds, { x: 0, y: 0 }, cam);
+  }, [drawing, hotspots, cmds, cam, size]);
 
   return (
     <div ref={boxRef} className="min-h-0 flex-1 overflow-hidden rounded-md border bg-white">

@@ -43,6 +43,7 @@
 //!   outside targets are rejected with a clear error. Entity mutations are
 //!   confined in [`crate::ops`].
 
+pub mod library;
 #[cfg(test)]
 mod tests;
 
@@ -649,6 +650,15 @@ pub fn prototype_explode(
         return Err(format!("no instance with id {instance_id}"));
     }
     confinement_error(&doc, instance_id)?;
+    // A purely script-drawn object has no geometry to explode into — removing
+    // the placement would silently delete what is on screen.
+    let script_only = doc
+        .find_instance(instance_id)
+        .and_then(|n| doc.prototype(n.prototype))
+        .is_some_and(|p| p.drawing.is_empty() && p.children.is_empty() && !p.source.is_empty());
+    if script_only {
+        return Err("prototype.explode: this object is drawn by its script; there is no static geometry to explode into".into());
+    }
     firecanvas_core::explode_instance(&mut doc, instance_id)
         .map_err(|e| format!("prototype.explode: {e}"))
 }

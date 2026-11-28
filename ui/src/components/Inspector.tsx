@@ -32,13 +32,17 @@ import { runCommand, scriptUiEvent } from "@/ipc";
 import type { Entity, InstanceNode, Rgba, Snapshot } from "@/types";
 import type { PrototypesState } from "@/prototypes/api";
 import type { PrototypeSummary } from "@/types";
+import type { LibraryEntry } from "@/actions";
 import { UiTreeRenderer } from "@/uirender/Renderer";
-import { DEMO_UI_TREE } from "@/uirender/demo";
 import type { UiEvent } from "@/uirender/types";
 import type { ScriptFrameState } from "@/types";
 import { InstanceEditor } from "@/components/InstanceEditor";
 
 interface InspectorProps {
+  onNewPrototype: () => void;
+  library: LibraryEntry[];
+  onInsertBuiltin: (key: string) => void;
+  onEditBuiltin: (key: string) => void;
   snapshot: Snapshot | null;
   /** Prototype registry state (App-owned hook; shared with the canvas). */
   prototypes: PrototypesState;
@@ -73,6 +77,10 @@ export function Inspector({
   editContextId,
   onEnterEditContext,
   onInstanceSelectionChange,
+  onNewPrototype,
+  library,
+  onInsertBuiltin,
+  onEditBuiltin,
 }: InspectorProps) {
   const selected = (snapshot?.document.entities ?? []).filter((e) =>
     (snapshot?.selection ?? []).includes(e.id),
@@ -93,7 +101,6 @@ export function Inspector({
       <Tabs defaultValue="properties" className="flex h-full flex-col gap-0">
         <TabsList className="mx-2 mt-2">
           <TabsTrigger value="properties">Properties</TabsTrigger>
-          <TabsTrigger value="component-ui">Component UI</TabsTrigger>
           <TabsTrigger value="prototypes">Prototypes</TabsTrigger>
         </TabsList>
 
@@ -143,21 +150,6 @@ export function Inspector({
           </ScrollArea>
         </TabsContent>
 
-        <TabsContent value="component-ui" className="min-h-0 flex-1">
-          <ScrollArea className="h-full">
-            <div className="flex flex-col gap-3 p-3">
-              <p className="text-xs text-muted-foreground">
-                Demo of <code className="font-mono">ui/src/uirender</code>: a
-                serialized <code className="font-mono">UiNode</code> tree
-                reconciled against the ComponentRegistry into the app's real
-                shadcn/ui components (D-014/D-015). Live scripted-entity
-                panels render per entity in the Properties tab (M6.12).
-              </p>
-              <ComponentUiDemo />
-            </div>
-          </ScrollArea>
-        </TabsContent>
-
         <TabsContent value="prototypes" className="min-h-0 flex-1">
           <PrototypeBrowser
             state={prototypes}
@@ -165,6 +157,10 @@ export function Inspector({
             onEdit={onEditPrototype}
             onInsertPlacement={onInsertPlacement}
             onCommandRun={onCommandRun}
+            onNew={onNewPrototype}
+            library={library}
+            onInsertBuiltin={onInsertBuiltin}
+            onEditBuiltin={onEditBuiltin}
           />
         </TabsContent>
       </Tabs>
@@ -394,7 +390,7 @@ function EntityEditor({
       )}
 
       {/* ---- prototype properties (14.6) for scripted instances ---- */}
-      {entity.kind === "Scripted" && (
+      {entity.kind === "Scripted" && entity.prototype && (
         <PrototypeProperties
           entity={entity}
           prototypes={prototypes.prototypes}
@@ -523,7 +519,7 @@ function ScriptPanel({ frame, onCommandRun }: { frame: ScriptFrameState; onComma
     <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
       <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
         <Icon name="script" size={12} />
-        Component UI
+        Controls
         <span className="ml-auto font-mono normal-case">
           {frame.placement} · rev {frame.ui_revision}
         </span>
@@ -553,33 +549,6 @@ function ScriptPanel({ frame, onCommandRun }: { frame: ScriptFrameState; onComma
             <code className="font-mono">onUiChanged</code>.
           </div>
         )
-      )}
-    </div>
-  );
-}
-
-/** Renders the demo UiNode tree; events are echoed into a log list. */
-function ComponentUiDemo() {
-  const [events, setEvents] = useState<string[]>([]);
-  const onUiEvent = (ev: UiEvent) => {
-    setEvents((prev) =>
-      [`${ev.component}(${ev.key}) → ${JSON.stringify(ev.value)}`, ...prev].slice(0, 8),
-    );
-  };
-  return (
-    <div className="flex flex-col gap-3">
-      <UiTreeRenderer nodes={DEMO_UI_TREE} onUiEvent={onUiEvent} />
-      {events.length > 0 && (
-        <div className="rounded-lg border bg-card p-3">
-          <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            UiEvent log (→ backend → script in M6)
-          </div>
-          <ul className="flex flex-col gap-1 font-mono text-[11px] text-muted-foreground">
-            {events.map((line, i) => (
-              <li key={i}>{line}</li>
-            ))}
-          </ul>
-        </div>
       )}
     </div>
   );

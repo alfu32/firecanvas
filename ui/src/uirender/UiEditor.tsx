@@ -38,7 +38,11 @@ export function UiEditor(props: UiEditorProps) {
   }, []);
 
   return (
-    <div className="overflow-hidden rounded-md border border-border">
+    <div
+      className="overflow-hidden rounded-md border border-border"
+      // a percentage height resolves against this wrapper, so it needs one too
+      style={typeof props.height === "string" ? { height: props.height } : undefined}
+    >
       <Editor
         height={props.height ?? 240}
         language={props.language ?? "typescript"}

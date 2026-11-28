@@ -45,6 +45,7 @@ import {
   updatePrototype,
   type PrototypesState,
 } from "@/prototypes/api";
+import type { LibraryEntry } from "@/actions";
 import type { PrototypeSummary } from "@/types";
 
 export interface PrototypeBrowserProps {
@@ -56,9 +57,27 @@ export interface PrototypeBrowserProps {
   /** M16 (16.4): double-click a row → start insert-placement mode. */
   onInsertPlacement?: (prototype: PrototypeSummary) => void;
   onCommandRun: () => void;
+  /** Create a new scripted prototype and open its editor. */
+  onNew: () => void;
+  /** Built-in definitions (`prototype.library.list`). */
+  library: LibraryEntry[];
+  /** Copy a built-in into the document and place it. */
+  onInsertBuiltin: (key: string) => void;
+  /** Copy a built-in into the document and open its editor. */
+  onEditBuiltin: (key: string) => void;
 }
 
-export function PrototypeBrowser({ state, placement, onEdit, onInsertPlacement, onCommandRun }: PrototypeBrowserProps) {
+export function PrototypeBrowser({
+  state,
+  placement,
+  onEdit,
+  onInsertPlacement,
+  onCommandRun,
+  onNew,
+  library,
+  onInsertBuiltin,
+  onEditBuiltin,
+}: PrototypeBrowserProps) {
   const { prototypes, unavailable, error, refresh } = state;
   const [renaming, setRenaming] = useState<number | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -105,8 +124,12 @@ export function PrototypeBrowser({ state, placement, onEdit, onInsertPlacement, 
       )}
       <div className="flex items-center justify-between">
         <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-          Prototypes ({prototypes.length})
+          In this document ({prototypes.length})
         </span>
+        <Button variant="outline" size="sm" className="ml-auto h-6 gap-1 px-2 text-xs" onClick={onNew}>
+          <Icon name="plus" size={12} />
+          New
+        </Button>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button variant="ghost" size="icon-xs" aria-label="Refresh prototype list" onClick={refresh}>
@@ -222,11 +245,38 @@ export function PrototypeBrowser({ state, placement, onEdit, onInsertPlacement, 
           ))}
           {prototypes.length === 0 && !error && (
             <div className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">
-              No prototypes yet. Select entities and press{" "}
-              <span className="font-medium">Prototype</span> in the toolbar to
-              create one from the selection (14.8).
+              No prototypes in this document yet. Press <span className="font-medium">New</span>,
+              turn a selection into one (Objects ▸ From selection), or use a built-in below.
             </div>
           )}
+
+          <span className="mt-3 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            Built-in library
+          </span>
+          {library.map((entry) => (
+            <div
+              key={entry.key}
+              className="flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 hover:border-ring/50"
+              title="Double-click to insert at the centre of the view"
+              onDoubleClick={() => onInsertBuiltin(entry.key)}
+            >
+              <Icon name="prototype" size={13} className="shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate text-xs">{entry.name}</span>
+              <span className="text-[10px] text-muted-foreground">{entry.category}</span>
+              <Button variant="ghost" size="icon-xs" aria-label={`Insert ${entry.name}`} title="Insert" onClick={() => onInsertBuiltin(entry.key)}>
+                <Icon name="plus" size={12} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`Edit a copy of ${entry.name}`}
+                title="Add an editable copy to the document and open it"
+                onClick={() => onEditBuiltin(entry.key)}
+              >
+                <Icon name="pencil" size={12} />
+              </Button>
+            </div>
+          ))}
         </div>
       </ScrollArea>
 

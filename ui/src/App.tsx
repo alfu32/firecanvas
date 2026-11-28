@@ -23,9 +23,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { CanvasView } from "@/canvas/CanvasView";
+import { CanvasView, type ContextMenuRequest } from "@/canvas/CanvasView";
 import { CommandPanelDialog, listenForCommandPanel } from "@/components/CommandPanelDialog";
-import { DEFAULT_TOOL, type Tool, Toolbar } from "@/components/Toolbar";
+import { buildActionGroups, DEFAULT_TOOL, type LibraryEntry, type SelectedInstance, type Tool } from "@/actions";
+import { ContextMenu, type MenuItem } from "@/components/ContextMenu";
+import { LeftPanel } from "@/components/LeftPanel";
+import { Ribbon } from "@/components/Ribbon";
 import { EditContextBar } from "@/components/EditContextBar";
 import { Inspector } from "@/components/Inspector";
 import { PrototypeEditorDialog } from "@/components/PrototypeEditorDialog";
@@ -34,19 +37,23 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { fetchSnapshot, onDocumentChanged, onScriptFrames, runCommand } from "@/ipc";
 import {
-  createFromSelection,
   enterEditContext as enterEditContextApi,
   exitEditContext,
+  instantiatePrototype,
+  prototypesFromSnapshot,
   usePrototypes,
 } from "@/prototypes/api";
 import { handleKeybinding } from "@/keybindings";
-import type { PrototypeSummary, ScriptFrameState, Snapshot } from "@/types";
-import { applyTheme, loadTheme, saveTheme, type AppTheme } from "@/theme";
+import type { PrototypeSummary, ScriptFrameState, SelectionTarget, Snapshot } from "@/types";
+import { selectionTarget } from "@/types";
+import { applyTheme, loadTheme, saveTheme, themeToggleMeta, type AppTheme } from "@/theme";
 
 /** localStorage id the resizable layout persists under. */
-const LAYOUT_ID = "firecanvas-main-layout";
+const LAYOUT_ID = "firecanvas-workspace-layout";
 /** localStorage key of the snap-to-grid toggle (25-unit grid, default on). */
 const SNAP_KEY = "firecanvas-snap";
+/** localStorage key of the left tool panel visibility. */
+const PANEL_KEY = "firecanvas-left-panel";
 
 /** Viewport fallback before CanvasView reports its real size. */
 const DEFAULT_VIEWPORT = { width: 1280, height: 800 };
@@ -114,7 +121,7 @@ export function App() {
   const protoSyncKey = `${snapshot?.path ?? ""}#${snapshot?.document.next_id ?? 0}#${snapshot?.document.entities.length ?? 0}`;
   const protoState = usePrototypes(protoSyncKey);
   const prototypes = useMemo(
-    () => (protoState.prototypes.length > 0 ? protoState.prototypes : snapshot?.document.prototypes ?? []),
+    () => (protoState.prototypes.length > 0 ? protoState.prototypes : prototypesFromSnapshot(snapshot?.document)),
     [protoState.prototypes, snapshot?.document.prototypes],
   );
   const protoApi = useMemo(() => ({ ...protoState, prototypes }), [protoState, prototypes]);
@@ -134,10 +141,25 @@ export function App() {
     });
   }, []);
 
+  // A `script-frames` event can overtake a snapshot fetch that is already in
+  // flight: each fetch collects the frames that arrive meanwhile and re-applies
+  // them, and a response older than one already shown is dropped.
+  const inFlight = useRef(new Set<Map<string, ScriptFrameState>>());
+  const fetchSeq = useRef(0);
+  const shownSeq = useRef(0);
   const reload = useCallback(() => {
+    const seq = ++fetchSeq.current;
+    const live = new Map<string, ScriptFrameState>();
+    inFlight.current.add(live);
     void fetchSnapshot()
-      .then(setSnapshot)
-      .catch((err) => console.error("document_get failed:", err));
+      .then((next) => {
+        if (seq < shownSeq.current) return;
+        shownSeq.current = seq;
+        const frames = [...live.values()].reduce(mergeFrame, next.script_frames ?? []);
+        setSnapshot({ ...next, script_frames: frames });
+      })
+      .catch((err) => console.error("document_get failed:", err))
+      .finally(() => inFlight.current.delete(live));
   }, []);
 
   // initial load + keep in sync with backend mutations
@@ -153,6 +175,7 @@ export function App() {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     void onScriptFrames((frame) => {
+      for (const live of inFlight.current) live.set(frame.script_id, frame);
       setSnapshot((s) => (s ? { ...s, script_frames: mergeFrame(s.script_frames ?? [], frame) } : s));
     }).then((u) => (unlisten = u));
     return () => unlisten?.();
@@ -190,6 +213,9 @@ export function App() {
     [reload],
   );
 
+  /** Late-bound: the duplicate action is declared with the shared actions. */
+  const duplicateRef = useRef<(() => void) | null>(null);
+
   // ---- the ONE key handler: dispatch over the keybinding table (5.11)
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -203,6 +229,7 @@ export function App() {
         runCommand,
         onChanged: reload,
         openCommandPanel: () => setPaletteOpen(true),
+        duplicate: () => duplicateRef.current?.(),
         inTextField,
         // M16 Escape semantics (§5.4): Esc cancels the active tool (the
         // table's `tool.escape` → select); with Select ALREADY active, Esc
@@ -235,19 +262,238 @@ export function App() {
 
   // ---- 14.8: prototype from selection (toolbar button)
   const prototypeFromSelection = useCallback(() => {
-    void createFromSelection()
-      .then(() => {
+    void runCommand("prototype.create_from_selection", {})
+      .then((out) => {
+        // select the object that replaced the selection
+        setSelectedInstances([(out as { instanceId: number }).instanceId]);
         protoState.refresh();
         reload();
       })
       .catch((err) => console.error("prototype.create_from_selection failed (proto-core lane?):", err));
   }, [protoState, reload]);
 
+  // ---- built-in library + shared selection actions (ribbon / panel / menu)
+  const [library, setLibrary] = useState<LibraryEntry[]>([]);
+  useEffect(() => {
+    void runCommand("prototype.library.list")
+      .then((out) => setLibrary(out as LibraryEntry[]))
+      .catch((err) => console.error("prototype.library.list failed:", err));
+  }, []);
+
+  const [leftPanel, setLeftPanel] = useState(() => localStorage.getItem(PANEL_KEY) !== "off");
+  const toggleLeftPanel = useCallback(() => {
+    setLeftPanel((open) => {
+      localStorage.setItem(PANEL_KEY, open ? "off" : "on");
+      return !open;
+    });
+  }, []);
+  const [menu, setMenu] = useState<ContextMenuRequest | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+
+  const refreshAll = useCallback(() => {
+    protoState.refresh();
+    reload();
+  }, [protoState.refresh, reload]);
+
+  const dispatch = useCallback(
+    (commandId: string, args?: unknown) => {
+      void runCommand(commandId, args)
+        .then(() => {
+          // a different document: UI-held selection / edit context are stale
+          if (commandId === "document.new" || commandId === "document.open") {
+            setSelectedInstances([]);
+            setEditContextId(null);
+          }
+          // the exploded placement no longer exists
+          if (commandId === "prototype.explode") setSelectedInstances([]);
+          refreshAll();
+        })
+        .catch((err) => console.error(`command ${commandId} failed:`, err));
+    },
+    [refreshAll],
+  );
+
+  /** Replace the selection (both halves of the §5.4 target set). */
+  const select = useCallback(
+    (targets: SelectionTarget[]) => {
+      setSelectedInstances(targets.filter((t) => t.type === "instance").map((t) => t.id));
+      dispatch("selection.set", { targets });
+    },
+    [dispatch],
+  );
+
+  const selectionTargets = useMemo(
+    () => [
+      ...(snapshot?.selection ?? []).map((id) => selectionTarget("entity", id)),
+      ...selectedInstances.map((id) => selectionTarget("instance", id)),
+    ],
+    [snapshot?.selection, selectedInstances],
+  );
+
+  const duplicate = useCallback(
+    (targets: SelectionTarget[]) => {
+      if (targets.length === 0) return;
+      void runCommand("selection.duplicate", { targets })
+        .then((out) => {
+          const created = (out as { targets: SelectionTarget[] }).targets;
+          setSelectedInstances(created.filter((t) => t.type === "instance").map((t) => t.id));
+          refreshAll();
+        })
+        .catch((err) => console.error("selection.duplicate failed:", err));
+    },
+    [refreshAll],
+  );
+
+  duplicateRef.current = () => duplicate(selectionTargets);
+
+  const deleteTargets = useCallback(
+    (targets: SelectionTarget[]) => {
+      void Promise.allSettled(
+        targets.map((t) =>
+          t.type === "entity"
+            ? runCommand("entity.delete", { id: t.id })
+            : runCommand("instance.delete", { instanceId: t.id }),
+        ),
+      ).then(() => {
+        setSelectedInstances([]);
+        refreshAll();
+      });
+    },
+    [refreshAll],
+  );
+
+  /** Create / copy a prototype, place it (so it is visible) and open its editor. */
+  const openEditor = useCallback(
+    (commandId: string, args: unknown) => {
+      void (async () => {
+        const { prototypeId } = (await runCommand(commandId, args)) as { prototypeId: number };
+        const placed = snapshot?.document.instances?.some((n) => n.prototype === prototypeId);
+        if (!placed) await instantiatePrototype(prototypeId, placement.x - 70, placement.y - 45);
+        refreshAll();
+        setEditorProtoId(prototypeId);
+      })().catch((err) => console.error(`${commandId} failed:`, err));
+    },
+    [refreshAll, snapshot?.document.instances, placement],
+  );
+  const newPrototype = useCallback(
+    () => openEditor("prototype.create", { name: `Prototype ${prototypes.length + 1}` }),
+    [openEditor, prototypes.length],
+  );
+  const editBuiltin = useCallback((key: string) => openEditor("prototype.library.import", { key }), [openEditor]);
+
+  /** Copy a built-in into the document, place it and select the placement. */
+  const insertBuiltin = useCallback(
+    (key: string, at?: { x: number; y: number }) => {
+      void (async () => {
+        const { prototypeId } = (await runCommand("prototype.library.import", { key })) as { prototypeId: number };
+        // without a point: roughly centred in the view
+        const point = at ?? { x: placement.x - 60, y: placement.y - 50 };
+        const id = await instantiatePrototype(prototypeId, point.x, point.y);
+        await runCommand("selection.set", { targets: [] });
+        setSelectedInstances(id == null ? [] : [id]);
+        setTool("select");
+        refreshAll();
+      })().catch((err) => console.error("insert built-in failed:", err));
+    },
+    [placement, refreshAll],
+  );
+
+  const describeInstance = useCallback(
+    (node: { id: number; prototype: number }) => {
+      const proto = prototypes.find((p) => p.id === node.prototype);
+      const explodable = (proto?.drawing?.length ?? 0) > 0 || (proto?.children?.length ?? 0) > 0;
+      return { id: node.id, prototype: node.prototype, explodable };
+    },
+    [prototypes],
+  );
+
+  const singleInstance = useMemo(() => {
+    if (selectedInstances.length !== 1) return null;
+    const roots = [...(snapshot?.document.instances ?? []), ...prototypes.flatMap((p) => p.children ?? [])];
+    const node = roots.find((n) => n.id === selectedInstances[0]);
+    return node ? describeInstance(node) : null;
+  }, [selectedInstances, snapshot?.document.instances, prototypes, describeInstance]);
+
+  const actionsFor = (targets: SelectionTarget[], instance: SelectedInstance | null) =>
+    buildActionGroups({
+      path: snapshot?.path ?? null,
+      tool,
+      setTool,
+      targets,
+      instance,
+      allTargets: [
+        ...(snapshot?.document.entities ?? []).map((e) => selectionTarget("entity", e.id)),
+        ...(snapshot?.document.instances ?? []).map((n) => selectionTarget("instance", n.id)),
+      ],
+      dispatch,
+      select,
+      duplicate: () => duplicate(targets),
+      deleteSelection: () => deleteTargets(targets),
+      newPrototype,
+      prototypeFromSelection,
+      editPrototypeInPlace: enterEditContext,
+      editPrototypeScript: setEditorProtoId,
+      library,
+      insertBuiltin,
+      openComponents: () => setGalleryOpen(true),
+      openCommands: () => setPaletteOpen(true),
+      snap,
+      toggleSnap,
+      theme,
+      nextTheme: () => setTheme(themeToggleMeta(theme).next),
+      leftPanel,
+      toggleLeftPanel,
+    });
+  const groups = actionsFor(selectionTargets, singleInstance);
+
+  /** Right-click menu for the picked targets (or the empty canvas). */
+  const menuSections = (request: ContextMenuRequest): MenuItem[][] => {
+    const { targets, world } = request;
+    const only = targets.length === 1 && targets[0].type === "instance" ? targets[0].id : null;
+    const node = only == null ? undefined : snapshot?.document.instances?.find((n) => n.id === only);
+    const g = actionsFor(targets, node ? describeInstance(node) : null);
+    const byId = (list: MenuItem[], ...ids: string[]) => list.filter((a) => ids.includes(a.id));
+    if (targets.length === 0) {
+      const insert: MenuItem = {
+        id: "menu.insert",
+        label: "Insert shape",
+        icon: "plus",
+        title: "Insert a built-in object here",
+        children: library.map((e) => ({
+          id: `menu.${e.key}`,
+          label: e.name,
+          icon: "prototype",
+          title: e.category,
+          run: () => insertBuiltin(e.key, world),
+        })),
+        run: () => {},
+      };
+      return [
+        [insert],
+        g.draw.actions,
+        [...byId(g.edit.actions, "selection.all"), ...byId(g.view.actions, "zoom.reset", "view.snap")],
+      ];
+    }
+    return [
+      byId(g.edit.actions, "selection.duplicate", "selection.delete"),
+      byId(g.edit.actions, "selection.bring_to_front", "selection.send_to_back"),
+      node
+        ? byId(g.objects.actions, "prototype.edit.enter", "prototype.script", "prototype.explode")
+        : byId(g.objects.actions, "prototype.create_from_selection"),
+    ];
+  };
+
   // prototype currently open in the editor (kept across list refreshes)
   const editorPrototype = useMemo(
     () => prototypes.find((p) => p.id === editorProtoId) ?? null,
     [prototypes, editorProtoId],
   );
+
+  // latest script output of the first placement of the edited prototype
+  const editorFrame = useMemo(() => {
+    const node = snapshot?.document.instances?.find((n) => n.prototype === editorProtoId);
+    return node && snapshot?.script_frames?.find((f) => f.entity_id == null && f.script_id === String(node.id));
+  }, [snapshot, editorProtoId]);
 
   // ---- M16 (16.4) derived state
   const insertPrototype = useMemo(
@@ -266,18 +512,7 @@ export function App() {
   return (
     <TooltipProvider delayDuration={200}>
       <div className="flex h-screen flex-col">
-        <Toolbar
-          snapshot={snapshot}
-          tool={tool}
-          onToolChange={setTool}
-          onCommandRun={reload}
-          theme={theme}
-          onThemeChange={setTheme}
-          snap={snap}
-          onSnapToggle={toggleSnap}
-          onOpenTemplateGallery={() => setGalleryOpen(true)}
-          onPrototypeFromSelection={prototypeFromSelection}
-        />
+        <Ribbon groups={groups} title={snapshot?.path ?? "untitled"} />
         {editContextPrototype && (
           <EditContextBar
             path={["Root", editContextPrototype.name]}
@@ -287,7 +522,15 @@ export function App() {
         )}
         <div className="min-h-0 flex-1">
           <ResizablePanelGroup direction="horizontal" autoSaveId={LAYOUT_ID}>
-            <ResizablePanel defaultSize={76} minSize={30}>
+            {leftPanel && (
+              <>
+                <ResizablePanel id="tools" order={1} defaultSize={15} minSize={10} maxSize={30}>
+                  <LeftPanel groups={[groups.draw, groups.edit, groups.objects, ...groups.shapes, groups.view]} />
+                </ResizablePanel>
+                <ResizableHandle withHandle />
+              </>
+            )}
+            <ResizablePanel id="canvas" order={2} defaultSize={61} minSize={30}>
               <CanvasView
                 snapshot={snapshot}
                 tool={tool}
@@ -300,10 +543,11 @@ export function App() {
                 onEnterEditContext={enterEditContext}
                 onCommandRun={reload}
                 onViewportChange={setViewport}
+                onContextMenu={setMenu}
               />
             </ResizablePanel>
             <ResizableHandle withHandle />
-            <ResizablePanel defaultSize={24} minSize={14} maxSize={45}>
+            <ResizablePanel id="inspector" order={3} defaultSize={24} minSize={14} maxSize={45}>
               <Inspector
                 snapshot={snapshot}
                 prototypes={protoApi}
@@ -316,11 +560,16 @@ export function App() {
                 editContextId={editContextId}
                 onEnterEditContext={enterEditContext}
                 onInstanceSelectionChange={setSelectedInstances}
+                onNewPrototype={newPrototype}
+                library={library}
+                onInsertBuiltin={insertBuiltin}
+                onEditBuiltin={editBuiltin}
               />
             </ResizablePanel>
           </ResizablePanelGroup>
         </div>
-        <StatusBar snapshot={snapshot} prototypes={prototypes.length} />
+        <StatusBar snapshot={snapshot} selected={selectionTargets.length} prototypes={prototypes.length} />
+        {menu && <ContextMenu x={menu.x} y={menu.y} sections={menuSections(menu)} onClose={closeMenu} />}
         <CommandPanelDialog
           openState={paletteOpen}
           onOpenChange={setPaletteOpen}
@@ -338,6 +587,7 @@ export function App() {
             if (!open) setEditorProtoId(null);
           }}
           prototype={editorPrototype}
+          frame={editorFrame}
           onSaved={() => {
             protoState.refresh();
             reload();
@@ -348,14 +598,14 @@ export function App() {
   );
 }
 
-function StatusBar({ snapshot, prototypes }: { snapshot: Snapshot | null; prototypes: number }) {
+function StatusBar({ snapshot, selected, prototypes }: { snapshot: Snapshot | null; selected: number; prototypes: number }) {
   return (
     <div className="flex h-7 items-center gap-4 border-t bg-background px-3 font-mono text-[11px] text-muted-foreground">
       <span className="font-semibold text-foreground">FireCanvas</span>
       <span>{snapshot?.path ?? "untitled"}</span>
       <span className="ml-auto">
         {snapshot?.document.entities.length ?? 0} entities ·{" "}
-        {snapshot?.selection.length ?? 0} selected · {prototypes} prototypes
+        {snapshot?.document.instances?.length ?? 0} objects · {selected} selected · {prototypes} prototypes
       </span>
     </div>
   );

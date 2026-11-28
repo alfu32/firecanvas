@@ -34,9 +34,9 @@ import {
   instantiatePrototype,
   setInstanceHotspot,
 } from "@/prototypes/api";
-import type { Entity, InstanceNode, PrototypeSummary, Snapshot } from "@/types";
+import type { DrawCmd, Entity, InstanceNode, PrototypeSummary, SelectionTarget, Snapshot } from "@/types";
 import { selectionTarget } from "@/types";
-import type { Tool } from "@/components/Toolbar";
+import type { Tool } from "@/actions";
 import {
   ROTATE_SNAP_STEP,
   SNAP_GRID,
@@ -103,6 +103,16 @@ interface CanvasViewProps {
   onCommandRun: () => void;
   /** Report the viewport size up (App uses it to compute placement points). */
   onViewportChange?: (size: { width: number; height: number }) => void;
+  /** Right click: pointer position, world point and the targets it applies to. */
+  onContextMenu?: (request: ContextMenuRequest) => void;
+}
+
+export interface ContextMenuRequest {
+  x: number;
+  y: number;
+  world: { x: number; y: number };
+  /** The selection the menu acts on ([] = empty canvas). */
+  targets: SelectionTarget[];
 }
 
 /** In-progress creation: press point + current drag point (+ ink path). */
@@ -201,6 +211,7 @@ export function CanvasView({
   onEnterEditContext,
   onCommandRun,
   onViewportChange,
+  onContextMenu,
 }: CanvasViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -234,16 +245,26 @@ export function CanvasView({
     if (!ih) return undefined;
     return new Map([[ih.instanceId, new Map([[ih.key, ih.local]])]]);
   }, [preview]);
+  // instance-dispatch frames: entity_id null, script_id = InstanceId string
+  const instanceFrames = useMemo(() => {
+    const out = new Map<number, DrawCmd[]>();
+    for (const f of snapshot?.script_frames ?? []) {
+      const n = Number(f.script_id);
+      if (f.entity_id == null && Number.isFinite(n) && f.draw) out.set(n, f.draw);
+    }
+    return out;
+  }, [snapshot?.script_frames]);
   const resolution = useMemo(
     () =>
       resolveInstances({
         instances: snapshot?.document.instances ?? [],
         prototypes,
         editContext: editContextId ?? null,
+        scriptFrames: instanceFrames,
         originOverride,
         hotspotOverride,
       }),
-    [snapshot, prototypes, editContextId, originOverride, hotspotOverride],
+    [snapshot, prototypes, editContextId, originOverride, hotspotOverride, instanceFrames],
   );
   const occurrenceById = useMemo(
     () => new Map(resolution.occurrences.map((o) => [o.instanceId, o] as const)),
@@ -521,7 +542,11 @@ export function CanvasView({
     // ---- the ACTIVE (pickable/selectable) entity set: the edited
     // definition's drawing while editing, the root scene otherwise.
     const painted = activeEntities.map(applyPreview);
-    for (const e of painted) drawEntity(ctx, e, camera);
+    for (const e of painted) {
+      // a scripted entity's own frame replaces the placeholder box
+      if (e.kind === "Scripted" && snapshot?.script_frames?.some((f) => f.entity_id === e.id && f.draw?.length)) continue;
+      drawEntity(ctx, e, camera);
+    }
 
     // ---- scripted entities (M6.12): paint the latest DrawList frame,
     // translated by the instance anchor + camera. Frame lookup from the
@@ -1235,6 +1260,36 @@ export function CanvasView({
     [tool, screenToWorld, pickInstanceOccurrence, onEnterEditContext],
   );
 
+  // right click: pick under the pointer; a hit outside the current selection
+  // replaces it, a hit inside keeps the whole selection.
+  const handleContextMenu = (ev: React.MouseEvent) => {
+    ev.preventDefault();
+    const cam = cameraRef.current;
+    const world = screenToWorld(ev.clientX, ev.clientY, cam);
+    const tolerance = PICK_TOLERANCE_PX / cam.zoom;
+    const entityIds = snapshot?.selection ?? [];
+    const instanceIds = selectedInstances ?? [];
+    const hit = pickEntity(activeEntities, world, tolerance);
+    const occ = hit ? null : pickInstanceOccurrence(world, tolerance);
+    let targets: SelectionTarget[] = [];
+    if (hit || occ) {
+      const inSelection = hit ? entityIds.includes(hit.id) : instanceIds.includes(occ!.instanceId);
+      if (inSelection) {
+        targets = [
+          ...entityIds.map((id) => selectionTarget("entity", id)),
+          ...instanceIds.map((id) => selectionTarget("instance", id)),
+        ];
+      } else {
+        targets = [hit ? selectionTarget("entity", hit.id) : selectionTarget("instance", occ!.instanceId)];
+        onInstanceSelectionChange?.(occ ? [occ.instanceId] : []);
+        void runCommand("selection.set", { targets: hit ? targets : [] })
+          .then(onCommandRun)
+          .catch(() => {});
+      }
+    }
+    onContextMenu?.({ x: ev.clientX, y: ev.clientY, world, targets });
+  };
+
   // entity.update with a resolver needs the CURRENT entity list — wrap the
   // resolver pattern: the move path builds args from the fresh snapshot.
   async function runEntityUpdates(ids: number[], resolve: (e: Entity) => Record<string, unknown> | null) {
@@ -1277,7 +1332,7 @@ export function CanvasView({
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
         onDoubleClick={onDoubleClick}
-        onContextMenu={(ev) => ev.preventDefault()}
+        onContextMenu={handleContextMenu}
       />
       {tool === "insert" && !insertPrototype && (
         <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded bg-muted/80 px-2 py-1 text-[11px] text-muted-foreground">
@@ -1290,8 +1345,7 @@ export function CanvasView({
         </div>
       )}
       <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-muted/70 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
-        {zoomLabel} · {snapshot?.document.entities.length ?? 0} entities ·{" "}
-        {snapshot?.selection.length ?? 0} selected{snap ? " · snap 25" : ""}
+        {zoomLabel}{snap ? " · snap 25" : ""}
       </div>
     </div>
   );

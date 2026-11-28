@@ -129,3 +129,18 @@ Wave plan: 16.1 first (contract owner); 16.2/16.3/16.4 parallel against the §5.
 - [x] 16.4 UI shell (`ui/`): prototype browser v2 (occurrence count, delete-warning dialog, double-click insert), insert placement tool (wireframe preview follows pointer, click commits, Escape cancels), edit-context chrome (breadcrumb + Close Object, faded outside, Escape semantics), hotspot handle shapes
 - [x] 16.5 UI wiring: instance tree rendering in CanvasView (transformed drawing + script frames keyed by instance id), instance selection + hit-testing, in-place enter/exit on double-click, hotspot operator dragging (instance handles), inspector (placement editors, instance vs prototype vs root distinction)
 - [x] 16.6 Integration: all four surfaces verified green (core 42 / firecanvas 90 / bun 107 / ui tsc -b + vite build); release binary boots clean (smoke screenshot); docs close-out. Interactive UX review by the user pending (like M14). Known follow-ups recorded in PROJECT-STATE (model.selection entity-ids-only; script-frame id-collision attribution).
+
+## M17 — Workspace overhaul and interaction fixes (D-026)
+
+- [x] 17.1 Selection highlight, properties and live drag (`SelectionTarget[]` wire normalised)
+- [x] 17.2 Ribbon, left tool panel, canvas context menu; Toolbar and demo tab removed
+- [x] 17.3 Built-in library (17 scripted prototypes) + `prototype.create`; duplicate and z-order commands
+- [x] 17.4 Scripted objects paint, highlight, pick and drag; stale-fetch frame race fixed; text drawables use their size and baseline
+- [x] 17.5 Prototype editor: usable size, script editor, script preview, property table
+- [ ] 17.6 Dashboard platform: data binding for objects (needs 9.8 db/http host calls), data widgets (table, line, pie, gauge), live refresh
+- [ ] 17.7 Undo/redo (backend returns NotImplemented)
+- [ ] 17.8 Backend-owned instance selection (UI still holds it)
+- [ ] 17.9 Resize/rotate handles for object instances; more primitives (Bezier/path editing, connectors)
+- [ ] 17.10 Inline editing of text entities (verify / add)
+- [ ] 17.11 Edit-in-place of script-drawn objects shows an empty definition — show the script output or open the editor instead
+

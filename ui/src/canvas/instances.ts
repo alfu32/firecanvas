@@ -381,6 +381,11 @@ export interface ResolutionOptions {
   prototypes: PrototypeSummary[];
   /** Active edit context (prototype id) — null/undefined = root scene only. */
   editContext?: number | null;
+  /**
+   * Latest script frame per instance id (prototype-local DrawCmds): scripted
+   * objects have no static drawing, so their bounds come from the frame.
+   */
+  scriptFrames?: Map<number, DrawCmd[]>;
   /** Live drag previews: instanceId → {origin, hotspot key → current}. */
   originOverride?: Map<number, [number, number]>;
   hotspotOverride?: Map<number, Map<string, [number, number]>>;
@@ -480,7 +485,10 @@ export function resolveInstances(opts: ResolutionOptions): Resolution {
       depth,
       world,
       entities,
-      bbox: entitiesBBox(entities),
+      bbox: unionBBox(
+        entitiesBBox(entities),
+        drawCmdsBBox(transformDrawCmds(opts.scriptFrames?.get(node.id) ?? [], transforms, world)),
+      ),
       hotspotTransforms: transforms,
       inside,
       broken: false,
@@ -558,6 +566,49 @@ export function entitiesBBox(entities: Entity[]): { x: number; y: number; w: num
 }
 
 // ------------------------------------------------------------ draw cmds (scripts)
+
+type BBox = { x: number; y: number; w: number; h: number };
+
+/** Smallest box covering both (either may be absent). */
+export function unionBBox(a: BBox | null, b: BBox | null): BBox | null {
+  if (!a || !b) return a ?? b;
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+}
+
+/**
+ * Bounds of already-transformed DrawCmds. Text has no measured width here, so
+ * it is estimated from the size (0.6 em per character, baseline-left).
+ */
+export function drawCmdsBBox(cmds: DrawCmd[]): BBox | null {
+  const pts: [number, number][] = [];
+  for (const cmd of cmds) {
+    switch (cmd.type) {
+      case "line":
+        pts.push([cmd.x1, cmd.y1], [cmd.x2, cmd.y2]);
+        break;
+      case "rect":
+        pts.push([cmd.x, cmd.y], [cmd.x + cmd.w, cmd.y + cmd.h]);
+        break;
+      case "circle":
+        pts.push([cmd.cx - cmd.r, cmd.cy - cmd.r], [cmd.cx + cmd.r, cmd.cy + cmd.r]);
+        break;
+      case "path":
+        pts.push(...cmd.points);
+        break;
+      case "text":
+        pts.push([cmd.x, cmd.y - cmd.size], [cmd.x + cmd.content.length * cmd.size * 0.6, cmd.y]);
+        break;
+    }
+  }
+  if (pts.length === 0) return null;
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
 
 /**
  * Transform a script frame's DrawCmds from prototype-local coords into world

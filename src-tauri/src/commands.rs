@@ -22,7 +22,7 @@ use crate::prototypes::{
 };
 use crate::registry::{
     self, registry, ComponentCreateArgs, EntityCreateArgs, EntityIdArgs, HotspotSetArgs,
-    InstanceAddChildArgs, InstanceDeleteArgs, InstanceTransformArgs, PathArgs,
+    InstanceAddChildArgs, LibraryImportArgs, InstanceDeleteArgs, InstanceTransformArgs, PathArgs,
     PropertySetArgs, PrototypeCreateArgs, PrototypeEditEnterArgs, PrototypeExplodeArgs,
     PrototypeInstantiateArgs, SelectionSetArgsCompat,
 };
@@ -664,6 +664,23 @@ pub fn commands_run(
             }
             Ok(json!({ "deleted": removed }))
         }
+        "selection.duplicate" => {
+            let a: SelectionSetArgsCompat = from_args(args, &id)?;
+            let created = ops::duplicate(&state, &a.into_targets());
+            for target in &created {
+                if let firecanvas_core::SelectionTarget::Instance { id } = target {
+                    notify_target(&supervisor, &state, DispatchTarget::Instance(*id));
+                }
+            }
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(json!({ "targets": created }))
+        }
+        "selection.bring_to_front" | "selection.send_to_back" => {
+            let a: SelectionSetArgsCompat = from_args(args, &id)?;
+            ops::reorder(&state, &a.into_targets(), id == "selection.bring_to_front");
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(Value::Null)
+        }
         "selection.set" => {
             let a: SelectionSetArgsCompat = from_args(args, &id)?;
             ops::set_selection(&state, a.into_targets());
@@ -743,6 +760,21 @@ pub fn commands_run(
                 "prototypeId": result.prototype_id,
                 "instanceId": result.instance_id,
             }))
+        }
+        "prototype.create" => {
+            let a: PrototypeCreateArgs = from_args(args, &id)?;
+            let name = a.name.as_deref().unwrap_or("Prototype");
+            let prototype = prototypes::library::create_blank(&state, name);
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(json!({ "prototypeId": prototype }))
+        }
+        "prototype.library.list" => Ok(serde_json::to_value(prototypes::library::list())
+            .expect("library serialize")),
+        "prototype.library.import" => {
+            let a: LibraryImportArgs = from_args(args, &id)?;
+            let prototype = prototypes::library::import(&state, &a.key)?;
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(json!({ "prototypeId": prototype }))
         }
         "prototype.list" => Ok(serde_json::to_value(prototypes::list(&state))
             .expect("prototypes serialize")),

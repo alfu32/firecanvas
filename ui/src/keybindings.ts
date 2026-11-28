@@ -19,12 +19,12 @@
  */
 
 import type { Entity } from "@/types";
-import type { Tool } from "@/components/Toolbar";
+import type { Tool } from "@/actions";
 
 export type BindingTarget =
   | { kind: "tool"; tool: Tool }
   | { kind: "command"; commandId: string }
-  | { kind: "ui"; action: "commandPanel" };
+  | { kind: "ui"; action: "commandPanel" | "duplicate" };
 
 export interface KeybindingEntry {
   /** Stable name (keybinding editor / display). */
@@ -129,6 +129,14 @@ export const KEYBINDINGS: KeybindingEntry[] = [
     description: "Redo (placeholder — undo stack pending)",
   },
 
+  {
+    id: "selection.duplicate",
+    key: "d",
+    ctrl: true,
+    target: { kind: "ui", action: "duplicate" },
+    description: "Duplicate the selection",
+  },
+
   // ---- nudge selection (arrows = 1 unit, shift+arrows = 10 units) ----------
   ...nudgeEntries(),
 ];
@@ -204,6 +212,8 @@ export interface KeybindingContext {
   /** Refresh the snapshot after mutations. */
   onChanged: () => void;
   openCommandPanel: () => void;
+  /** Duplicate the whole selection (entities + instances). */
+  duplicate?: () => void;
   /** True when the event focus is inside a text-entry widget. */
   inTextField: boolean;
   /** The active canvas tool (lets Escape entries reason about state). */
@@ -252,6 +262,7 @@ export function handleKeybinding(ev: KeyboardEvent, ctx: KeybindingContext): voi
       return;
     case "ui":
       if (entry.target.action === "commandPanel") ctx.openCommandPanel();
+      if (entry.target.action === "duplicate") ctx.duplicate?.();
       return;
     case "command": {
       const { commandId } = entry.target;

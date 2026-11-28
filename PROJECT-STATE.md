@@ -26,7 +26,7 @@ first, then the code. Architecture & milestone definitions live in
 ## Verification commands
 
 - Core: `cargo test -p firecanvas-core` (42 tests)
-- Backend + e2e (real Bun sidecar): `cargo test -p firecanvas` (91 tests,
+- Backend + e2e (real Bun sidecar): `cargo test -p firecanvas` (99 tests,
   incl. sidecar + packaged-cache e2e; self-skip only when bun is absent)
 - UI: `cd ui && bunx --bun tsc -b && bun run build`
 - Script host: `cd script-runtime && bun test` (107 tests) + `./build.sh`
@@ -46,12 +46,13 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
-Nothing mid-flight. Open (priority order): **first tag push** (`v0.1.0`) =
-live CI verification of the release matrix (15.2); **9.8** (db/http/fs
-host-call executor), **M7** (firecanvas.d.ts + Monaco intelligence),
-**14.10/14.11** (prototype re-dispatch dedupe + inspector empty-state text),
-**15.4** (snap build unverified), **15.6** (license + snap-name decisions).
-Interactive UX review of M14 by the user still pending.
+Nothing mid-flight. **M17** (workspace overhaul, D-026) is done up to 17.5;
+open: 17.6–17.11 (TASKS.md), plus 9.8, M7, 14.10/14.11, 15.4, 15.6.
+
+Visual checking: `target/visual/app.sh` builds and runs the app on a virtual
+X display, `target/visual/xin.py` drives it (XTest + screenshots). Both live
+under git-ignored `target/` (recreate if cleaned). Not visually checked:
+save/open file dialogs, hotspot dragging, rotate/resize handles, light theme.
 
 ## Known issues / risks
 
@@ -81,6 +82,11 @@ Interactive UX review of M14 by the user still pending.
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- **2026-11-28 (session 8 — M17):** user reported the UI as superficially
+  working. Fixed and rebuilt per D-026 (see TASKS M17), checking behaviour on
+  a virtual display. Verified: cargo test (firecanvas 99, core 42, db 18+),
+  bun test 107, tsc -b + vite build.
 
 - **2026-11-28 (session 7 — finish M16 selection fix):** picked up an
   unfinished uncommitted change: `selection.set` moved to

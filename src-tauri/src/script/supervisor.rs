@@ -1603,6 +1603,45 @@ export default Gauge;
     }
 
     #[test]
+    fn e2e_every_builtin_prototype_draws() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping e2e: bun not available");
+            return;
+        }
+        let env = Arc::new(TestEnv::new());
+        let placed: Vec<(&str, u64)> = crate::prototypes::library::list()
+            .iter()
+            .map(|entry| {
+                let proto = crate::prototypes::library::import(&env.state, entry.key).unwrap();
+                let id = crate::prototypes::instantiate(&env.state, proto, 0.0, 0.0).unwrap();
+                (entry.key, id)
+            })
+            .collect();
+        let sup = test_supervisor(&env);
+        sup.ensure_running().expect("sidecar spawns");
+
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let pending: Vec<String> = {
+                let frames = env.state.script_frames.lock().unwrap();
+                placed
+                    .iter()
+                    .filter_map(|(key, id)| match frames.get(&id.to_string()) {
+                        Some(f) if f.draw.as_ref().is_some_and(|d| !d.is_empty()) => None,
+                        f => Some(format!("{key}: {:?}", f.and_then(|f| f.error.as_ref()))),
+                    })
+                    .collect()
+            };
+            if pending.is_empty() {
+                break;
+            }
+            assert!(Instant::now() < deadline, "built-ins without a frame: {pending:#?}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        sup.shutdown();
+    }
+
+    #[test]
     fn salvaged_host_call_yields_protocol_error_reply() {
         // Bad capability string → typed parse fails; salvage must still
         // attempt a reply with the same id (no hang until the 30s timeout).

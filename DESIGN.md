@@ -86,19 +86,19 @@ enum DbDriver { Postgres, Mysql, Mariadb, Sqlite, Mssql, Oracle, H2 }
 - **The select tool owns the left button**: press on an entity = drag-move;
   press on empty space = **marquee (window) selection**; click = select /
   clear selection.
-- The toolbar always contains an explicit **select tool** (arrow); it is the
-  default tool.
+- The ribbon and tool panel always offer an explicit **select tool**
+  (arrow); it is the default tool.
 - Ink strokes record the real pointer path (min-distance filtered), not an
   interpolated straight line between press and release.
-- Toolbar buttons show **icon + text label** (icon from the sheet, D-008);
+- Ribbon and tool-panel buttons show **icon + text label** (icon from the sheet, D-008);
   tooltips optional, labels mandatory for tools.
 - Side panels (inspector etc.) are **resizable via a working drag handle**
   (shadcn Resizable or equivalent), persisted per session.
 - Selection visuals per §4 selection UX (contrast outline, handles, marquee).
 - **Canvas surface is always white** (`#ffffff`), independent of the app
   theme; grid/selection colors are tuned for that fixed background.
-- **App theme** (dark / light / system) is a user setting cycled in the
-  toolbar (`ui/src/theme.ts`, localStorage-persisted, `system` follows the
+- **App theme** (dark / light / system) is a user setting cycled from the
+  title row (`ui/src/theme.ts`, localStorage-persisted, `system` follows the
   OS preference live); it affects app chrome only. A fuller settings dialog
   arrives with later milestones.
 
@@ -125,6 +125,31 @@ enum DbDriver { Postgres, Mysql, Mariadb, Sqlite, Mssql, Oracle, H2 }
   - object-field suggestions from TS types of instance data.
 - **Inspector**: properties, per-entity script error badges, connection
   manager (create/test connections, driver pick, keyring-backed secrets).
+
+### 4.1.1 Workspace layout, context menu and built-ins (M17, D-026)
+
+- **Layout** (ArtCraft style): title row (file actions, document path, theme,
+  command panel) → **ribbon** (Home / Insert / Objects / View, one
+  horizontally scrolling strip) → **left tool panel** (search + collapsible
+  sections, hideable) | canvas | **inspector** (Properties, Prototypes).
+- **One action list** (`ui/src/actions.ts`) feeds the ribbon, the tool panel
+  and the canvas context menu.
+- **Right click**: picks the object under the pointer (keeping a multi-
+  selection it belongs to) and offers duplicate, delete, z-order and object
+  actions; empty canvas offers "Insert shape" at that point, tools, view.
+- **Selection** on the wire is `SelectionTarget[]`; `ui/src/ipc.ts` derives
+  entity ids from it. Instance selection is still held by the UI.
+- **Scripted objects** have no static geometry: their bounds (highlight,
+  picking, marquee) come from the latest script frame. Explode is refused for
+  them.
+- **Built-in library** (`src-tauri/src/prototypes/library.rs`): read-only
+  definitions copied into the document on first use
+  (`prototype.library.list` / `.import`, reused by name), then ordinary
+  editable scripted prototypes with declared instance properties.
+- **Prototype editor**: script, preview (latest frame of a placement),
+  declared-property table, base drawing.
+- Property wire shape (`kind: {kind}`, lowercase scope/hotspot mode) is
+  normalised only in `ui/src/prototypes/api.ts`.
 
 ### 4.1 Icon sheet
 
@@ -505,7 +530,9 @@ through the OS keyring at query time. API returns columnar JSON
 
 ## 8. Backend command surface (Tauri)
 
-`document.open/save`, `entity.*` CRUD, `selection.set`, `script.run/stop`,
+`document.open/save`, `entity.*` CRUD,
+`selection.set/duplicate/bring_to_front/send_to_back`,
+`prototype.create`, `prototype.library.list/import`, `script.run/stop`,
 `db.connections.*`, `db.query`, `http.fetch` (script-bridge internal), `fs.*`
 (jailed), `windows.list` (screenshot sources), `capture.*`, `export.*`.
 

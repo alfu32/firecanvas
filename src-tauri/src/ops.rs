@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use firecanvas_core::{
-    load_document, save_document as save_document_file, Camera, Document, Entity, EntityKind,
+    load_document, save_document as save_document_file, Camera, Document, Entity, EntityKind, InstanceNode,
     EntityId, Point, ScriptData, SelectionTarget, Size, Style, TextData,
 };
 
@@ -36,6 +36,7 @@ pub fn new_document(state: &AppState) {
     *state.doc.lock().expect("document mutex poisoned") = doc;
     *state.file_path.lock().expect("path mutex poisoned") = None;
     state.selection.lock().expect("selection mutex poisoned").clear();
+    state.script_frames.lock().expect("frames mutex poisoned").clear();
 }
 
 /// Load a `.fcx` file into the open document (core persistence).
@@ -46,6 +47,7 @@ pub fn open_document(state: &AppState, path: &Path) -> Result<(), String> {
     *state.doc.lock().expect("document mutex poisoned") = loaded;
     *state.file_path.lock().expect("path mutex poisoned") = Some(path.to_path_buf());
     state.selection.lock().expect("selection mutex poisoned").clear();
+    state.script_frames.lock().expect("frames mutex poisoned").clear();
     Ok(())
 }
 
@@ -431,6 +433,69 @@ pub fn set_selection(state: &AppState, targets: Vec<SelectionTarget>) {
     *state.selection.lock().expect("selection mutex poisoned") = known;
 }
 
+// ------------------------------------------------------- arrange / duplicate
+
+/// World offset of a duplicate from its source.
+const DUPLICATE_OFFSET: f32 = 25.0;
+
+/// Give `node` and its descendants fresh instance ids.
+fn reassign_instance_ids(doc: &mut Document, node: &mut InstanceNode) {
+    node.id = doc.allocate_instance_id();
+    for child in &mut node.children {
+        reassign_instance_ids(doc, child);
+    }
+}
+
+/// Duplicate the root-scene `targets` (entities and root instances), offset
+/// down-right; the copies become the selection. Returns the new targets.
+/// Targets that are not in the root scene are skipped.
+pub fn duplicate(state: &AppState, targets: &[SelectionTarget]) -> Vec<SelectionTarget> {
+    let mut doc = state.doc.lock().expect("document mutex poisoned");
+    let mut created = Vec::new();
+    for target in targets {
+        match *target {
+            SelectionTarget::Entity { id } => {
+                let Some(mut e) = doc.get(id).cloned() else { continue };
+                if let Some(points) = e.line_points() {
+                    e.data = json!(points
+                        .iter()
+                        .map(|p| [p.x + DUPLICATE_OFFSET, p.y + DUPLICATE_OFFSET])
+                        .collect::<Vec<_>>());
+                }
+                e.anchor = Point::new(e.anchor.x + DUPLICATE_OFFSET, e.anchor.y + DUPLICATE_OFFSET);
+                created.push(SelectionTarget::Entity { id: doc.add(e) });
+            }
+            SelectionTarget::Instance { id } => {
+                let Some(mut node) = doc.instances.iter().find(|n| n.id == id).cloned() else {
+                    continue;
+                };
+                node.origin[0] += DUPLICATE_OFFSET;
+                node.origin[1] += DUPLICATE_OFFSET;
+                reassign_instance_ids(&mut doc, &mut node);
+                created.push(SelectionTarget::Instance { id: node.id });
+                doc.instances.push(node);
+            }
+        }
+    }
+    drop(doc);
+    *state.selection.lock().expect("selection mutex poisoned") = created.clone();
+    created
+}
+
+/// Move the root-scene `targets` to the front (painted last) or the back of
+/// their layer, keeping their relative order.
+pub fn reorder(state: &AppState, targets: &[SelectionTarget], to_front: bool) {
+    let mut doc = state.doc.lock().expect("document mutex poisoned");
+    let picked_entity = |id| targets.contains(&SelectionTarget::Entity { id });
+    let (picked, rest): (Vec<_>, Vec<_>) =
+        std::mem::take(&mut doc.entities).into_iter().partition(|e| picked_entity(e.id));
+    doc.entities = if to_front { [rest, picked].concat() } else { [picked, rest].concat() };
+    let picked_instance = |id| targets.contains(&SelectionTarget::Instance { id });
+    let (picked, rest): (Vec<_>, Vec<_>) =
+        std::mem::take(&mut doc.instances).into_iter().partition(|n| picked_instance(n.id));
+    doc.instances = if to_front { [rest, picked].concat() } else { [picked, rest].concat() };
+}
+
 // ------------------------------------------------------------------ camera
 
 /// Store the camera + viewport size as reported by the front-end.
@@ -728,5 +793,37 @@ mod tests {
         // exit → root mutations work again
         state.doc.lock().unwrap().edit_context = None;
         assert!(update_entity(&state, 100, &EntityPatch { x: Some(3.0), ..Default::default() }).is_ok());
+    }
+
+    #[test]
+    fn duplicate_offsets_copies_and_selects_them() {
+        let state = AppState::new();
+        let a = create_entity(&state, "line", 0.0, 0.0, 1.0, 1.0, None, Some(vec![[0.0, 0.0], [10.0, 5.0]])).unwrap();
+        let node = {
+            let mut doc = state.doc.lock().unwrap();
+            let proto = doc.add_prototype(Default::default());
+            doc.add_root_instance(proto, [5.0, 5.0])
+        };
+        let out = duplicate(&state, &[SelectionTarget::Entity { id: a }, SelectionTarget::Instance { id: node }]);
+        assert_eq!(out.len(), 2);
+        assert_eq!(*state.selection.lock().unwrap(), out);
+        let doc = state.doc.lock().unwrap();
+        assert_eq!(doc.entities.len(), 2);
+        assert_eq!(doc.entities[1].line_points().unwrap()[0], Point::new(25.0, 25.0));
+        assert_eq!(doc.instances[1].origin, [30.0, 30.0]);
+        assert_ne!(doc.instances[0].id, doc.instances[1].id);
+    }
+
+    #[test]
+    fn reorder_moves_targets_to_either_end() {
+        let state = AppState::new();
+        let ids: Vec<_> = (0..3)
+            .map(|_| create_entity(&state, "rect", 0.0, 0.0, 5.0, 5.0, None, None).unwrap())
+            .collect();
+        let order = |s: &AppState| s.doc.lock().unwrap().entities.iter().map(|e| e.id).collect::<Vec<_>>();
+        reorder(&state, &[SelectionTarget::Entity { id: ids[0] }], true);
+        assert_eq!(order(&state), vec![ids[1], ids[2], ids[0]]);
+        reorder(&state, &[SelectionTarget::Entity { id: ids[0] }], false);
+        assert_eq!(order(&state), vec![ids[0], ids[1], ids[2]]);
     }
 }

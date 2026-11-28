@@ -148,6 +148,14 @@ pub struct PrototypeCreateArgs {
     pub name: Option<String>,
 }
 
+/// `prototype.library.import` — copy a built-in definition into the document.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryImportArgs {
+    /// Built-in key, as returned by `prototype.library.list`.
+    pub key: String,
+}
+
 /// `prototype.instantiate` — place a new instance of a prototype.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -399,6 +407,27 @@ pub fn registry() -> &'static [Command] {
             },
             // ---- zoom --------------------------------------------------------
             Command {
+                id: "selection.duplicate".into(),
+                title: "Duplicate selection".into(),
+                icon: "layers".into(),
+                category: "Selection".into(),
+                args: selection_set_schema(),
+            },
+            Command {
+                id: "selection.bring_to_front".into(),
+                title: "Bring to front".into(),
+                icon: "layers".into(),
+                category: "Selection".into(),
+                args: selection_set_schema(),
+            },
+            Command {
+                id: "selection.send_to_back".into(),
+                title: "Send to back".into(),
+                icon: "layers".into(),
+                category: "Selection".into(),
+                args: selection_set_schema(),
+            },
+            Command {
                 id: "zoom.in".into(),
                 title: "Zoom in".into(),
                 icon: "zoom-in".into(),
@@ -461,6 +490,29 @@ pub fn registry() -> &'static [Command] {
                 category: "Prototypes".into(),
                 args: serde_json::to_value(schema_for!(PrototypeCreateArgs))
                     .expect("PrototypeCreateArgs schema"),
+            },
+            Command {
+                id: "prototype.create".into(),
+                title: "New prototype".into(),
+                icon: "prototype".into(),
+                category: "Prototypes".into(),
+                args: serde_json::to_value(schema_for!(PrototypeCreateArgs))
+                    .expect("PrototypeCreateArgs schema"),
+            },
+            Command {
+                id: "prototype.library.list".into(),
+                title: "List built-in prototypes".into(),
+                icon: "layers".into(),
+                category: "Prototypes".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
+                id: "prototype.library.import".into(),
+                title: "Add built-in prototype to document".into(),
+                icon: "prototype".into(),
+                category: "Prototypes".into(),
+                args: serde_json::to_value(schema_for!(LibraryImportArgs))
+                    .expect("LibraryImportArgs schema"),
             },
             Command {
                 id: "prototype.list".into(),

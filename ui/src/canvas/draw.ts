@@ -395,8 +395,12 @@ export function drawDrawCmds(
       case "text": {
         const color = cmdColor(cmd.color) ?? "#1f2937";
         ctx.fillStyle = color;
-        ctx.font = `${cmd.weight} ${Math.max(6, S(cmd.size))}px ${cmd.family}, sans-serif`;
-        ctx.textBaseline = "top";
+        // an empty family would make the whole font string invalid (and the
+        // canvas silently keep the previous font)
+        const family = cmd.family ? `${cmd.family}, sans-serif` : "sans-serif";
+        ctx.font = `${cmd.weight} ${Math.max(6, S(cmd.size))}px ${family}`;
+        // PROTOCOL: text (x, y) is baseline-left
+        ctx.textBaseline = "alphabetic";
         for (const [i, line] of cmd.content.split("\n").entries()) {
           ctx.fillText(line, X(cmd.x), Y(cmd.y) + i * S(cmd.size) * 1.3);
         }
