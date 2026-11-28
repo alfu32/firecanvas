@@ -36,11 +36,11 @@ let showLabel = true;
 // sized to the placement's own draw surface (args.width × args.height).
 // ---------------------------------------------------------------------------
 
-export function onCreate(args) {
+export function onCreate(args: HookArgs) {
   return drawFrame(args);
 }
 
-export function onUpdate(args) {
+export function onUpdate(args: HookArgs) {
   return drawFrame(args);
 }
 
@@ -99,7 +99,7 @@ export function onUiInit(): UiNode {
   );
 }
 
-export function onUiChanged(args): { draw: DrawCmd[]; ui: null } {
+export function onUiChanged(args: HookArgs): { draw: DrawCmd[]; ui: null } {
   if (args.changed.key === "padding") {
     padding = Number(args.changed.value) || 0;
     return { draw: drawFrame(args), ui: null };

@@ -1,0 +1,273 @@
+/**
+ * FireCanvas object scripts — the injected API.
+ *
+ * This file is the single source of editor completion, hover help and argument
+ * hints (Monaco loads it as is). Keep it in step with `src/`: the UI test
+ * `tests/dts.test.ts` fails when an injected name is missing here.
+ *
+ * Type your hooks to get completion on their argument:
+ * `export function onCreate(args: HookArgs) { … }`
+ */
+
+// ------------------------------------------------------------------ drawing
+
+/** `#rgb(a)` / `#rrggbb(aa)`, `[r, g, b, a?]` (0–255) or `{ r, g, b, a? }`. */
+type ColorInput = string | number[] | { r: number; g: number; b: number; a?: number } | null | undefined;
+type Point = [number, number] | { x: number; y: number };
+
+/** One primitive to paint. Build them with `canvas.*` and return them. */
+interface DrawCmd {
+  type: "line" | "rect" | "circle" | "path" | "text";
+  [field: string]: unknown;
+}
+
+interface CanvasApi {
+  /** Line segment (default width 2). */
+  line(x1: number, y1: number, x2: number, y2: number, opts?: { color?: ColorInput; width?: number }): DrawCmd;
+  /** Axis-aligned rectangle (no stroke unless given). */
+  rect(x: number, y: number, w: number, h: number, opts?: { fill?: ColorInput; stroke?: ColorInput; strokeWidth?: number; radius?: number }): DrawCmd;
+  /** Circle centred at (cx, cy). */
+  circle(cx: number, cy: number, r: number, opts?: { fill?: ColorInput; stroke?: ColorInput; strokeWidth?: number }): DrawCmd;
+  /** Polyline; `close: true` with `fill` paints a polygon. */
+  path(points: Point[], opts?: { color?: ColorInput; width?: number; close?: boolean; fill?: ColorInput }): DrawCmd;
+  /** Text; (x, y) is the left end of the baseline (default size 14). */
+  text(x: number, y: number, content: string | number, opts?: { size?: number; color?: ColorInput; weight?: number; family?: string }): DrawCmd;
+  /** An empty surface. */
+  clear(): DrawCmd[];
+  /** Keep the previous frame: nothing to draw this time. */
+  done(): symbol;
+  /** Flatten several drawables into one list. */
+  list(...nodes: Array<DrawCmd | DrawCmd[]>): DrawCmd[];
+}
+
+interface GraphOptions {
+  width?: number;
+  height?: number;
+  padding?: number;
+  axes?: boolean;
+  legend?: boolean;
+  title?: string;
+  gridColor?: ColorInput;
+  axisColor?: ColorInput;
+  labelSize?: number;
+}
+type Row = Record<string, unknown>;
+
+/** Charts built from rows; each call returns drawables to return from a hook. */
+interface GraphApi {
+  line(rows: Row[], opts: GraphOptions & { xKey: string; yKey: string | string[] }): DrawCmd[];
+  bar(rows: Row[], opts: GraphOptions & { xKey: string; yKeys: string | string[]; stacked?: boolean }): DrawCmd[];
+  pie(rows: Row[], opts: Omit<GraphOptions, "axes" | "legend"> & { labelKey: string; valueKey: string }): DrawCmd[];
+  scatter(rows: Row[], opts: GraphOptions & { xKey: string; yKey: string; sizeKey?: string }): DrawCmd[];
+}
+
+/** A component-panel element (JSX). */
+interface UiNode {
+  type: string;
+  props: Record<string, unknown>;
+  children: Array<UiNode | string | number>;
+}
+
+// ------------------------------------------------------------------ data
+
+interface FetchInit {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+interface FetchResponse {
+  ok: boolean;
+  status: number;
+  statusText: string;
+  headers: Record<string, string>;
+  text(): Promise<string>;
+  json(): Promise<any>;
+}
+
+/**
+ * HTTP(S) request. The first request to a host asks the user for permission;
+ * until then it fails with `permission required: …`.
+ */
+declare function fetch(url: string, init?: FetchInit): Promise<FetchResponse>;
+
+interface HttpApi {
+  fetch: typeof fetch;
+}
+
+/** Text files in folders the user allowed. Relative paths start at the document. */
+interface FsApi {
+  readFile(path: string, encoding?: "utf8"): Promise<string>;
+  writeFile(path: string, content: string): Promise<void>;
+  /** Names in a directory, sorted. */
+  list(path: string): Promise<string[]>;
+  exists(path: string): Promise<boolean>;
+}
+
+/** Database connections defined under Data access, allowed per connection. */
+interface DbApi {
+  /**
+   * Read rows. Placeholders are the engine's own: `?` (SQLite, MySQL),
+   * `$1` (PostgreSQL, H2), `@P1` (SQL Server).
+   */
+  query(connection: string, sql: string, params?: unknown[]): Promise<{ columns: string[]; rows: Array<Record<string, any>> }>;
+  /** Run a statement; resolves with the number of affected rows. */
+  exec(connection: string, sql: string, params?: unknown[]): Promise<{ affected: number }>;
+}
+
+interface XmlElement {
+  name: string;
+  attributes: Record<string, string>;
+  children: XmlElement[];
+  /** This element's own text, trimmed. */
+  text: string;
+}
+interface XmlApi {
+  /** Parse a document and return its root element; throws when malformed. */
+  parse(source: string): XmlElement;
+  /** Every descendant (including `element`) with this name. */
+  findAll(element: XmlElement, name: string): XmlElement[];
+}
+/** XML reader (JSON is the built-in `JSON.parse`). */
+declare const xml: XmlApi;
+
+// ------------------------------------------------------------------ model
+
+interface EntityView {
+  id: number;
+  kind: "Rect" | "Ellipse" | "Line" | "Ink" | "Text" | "Image" | "Table" | "Screenshot" | "Scripted";
+  anchor: { x: number; y: number };
+  size: { width: number; height: number };
+  rotation: number;
+  style: Record<string, any>;
+  data: any;
+}
+
+/** Read and change the other objects of the document. */
+interface ModelApi {
+  get(id: number): Promise<EntityView | null>;
+  query(filter?: { kind?: EntityView["kind"]; within?: { origin: { x: number; y: number }; size: { width: number; height: number } }; contains?: [number, number]; limit?: number }): Promise<EntityView[]>;
+  selection(): Promise<number[]>;
+  update(id: number, patch: Partial<Pick<EntityView, "anchor" | "size" | "rotation" | "style" | "data">>): Promise<void>;
+  create(kind: EntityView["kind"], anchor: { x: number; y: number }, size?: { width: number; height: number }, style?: Record<string, unknown>, data?: unknown): Promise<number>;
+  delete(id: number): Promise<void>;
+  /** Move a hotspot of an object (object-local coordinates). */
+  set_hotspot(id: number | string, key: string, current: [number, number]): Promise<void>;
+}
+
+// ------------------------------------------------------------------ hooks
+
+interface HotspotValue {
+  /** Where the hotspot was declared, object-local. */
+  reference: [number, number];
+  /** Where it is now, object-local. */
+  current: [number, number];
+  operation?: "move" | "scale" | "rotate" | "stretch" | null;
+}
+
+/** What every hook receives. */
+interface HookArgs {
+  /** This instance's id. */
+  id: string;
+  canvas: CanvasApi;
+  graph: GraphApi;
+  http: HttpApi;
+  fs: FsApi;
+  db: DbApi;
+  xml: XmlApi;
+  model: ModelApi;
+  /** Ask for another `onUpdate` pass. */
+  refresh(): void;
+  width: number;
+  height: number;
+  data: any;
+  init: any;
+  self: any;
+  prototype: { id: string; name: string } | null;
+  /** Declared property values, by id. */
+  properties: Record<string, any>;
+  /** Declared hotspots, by id. */
+  hotspots: Record<string, HotspotValue>;
+  /** Input slot values: the linked output, else the value set by hand. */
+  inputs: Record<string, any>;
+  /** Assign here to publish output slot values. */
+  outputs: Record<string, any>;
+  /** Why this `onUpdate` runs, when a property, hotspot or input changed. */
+  changed?: { property?: string; hotspot?: string; slot?: string; key?: string; value?: unknown };
+  /** Component panel state (`onUiChanged`). */
+  ui?: any;
+}
+
+/** Request another `onUpdate` for the running instance. */
+declare function refresh(): void;
+
+declare function setTimeout(callback: () => void, ms?: number): number;
+declare function clearTimeout(handle: number | undefined): void;
+declare function setInterval(callback: () => void, ms?: number): number;
+declare function clearInterval(handle: number | undefined): void;
+declare const console: { log(...data: unknown[]): void; warn(...data: unknown[]): void; error(...data: unknown[]): void };
+
+// ------------------------------------------------------------------ declarations
+// At the top level of the script: one value shared by all instances.
+// Inside onCreate: a value per instance.
+
+/** A text property. */
+declare function $TEXT(id: string, label?: string, defaultValue?: string): void;
+/** A number property. */
+declare function $NUMBER(id: string, label?: string, defaultValue?: number): void;
+/** A yes / no property. */
+declare function $CHECKBOX(id: string, label?: string, defaultValue?: boolean): void;
+/** A color property (`#rrggbb` or `#rrggbbaa`). */
+declare function $COLOR(id: string, label?: string, defaultValue?: string): void;
+/** A choice among keys (or a `{ key: label }` map); default: the first. */
+declare function $LIST(id: string, values: string[] | Record<string, string>, label?: string, defaultValue?: string): void;
+
+type HotspotShape = "circle" | "square" | "diamond" | "triangleUp" | "triangleDown";
+declare const $HOTSPOT_SHAPE_CIRCLE: HotspotShape;
+declare const $HOTSPOT_SHAPE_RECTANGLE: HotspotShape;
+declare const $HOTSPOT_SHAPE_DIAMOND: HotspotShape;
+declare const $HOTSPOT_SHAPE_TRIANGLE: HotspotShape;
+declare const $HOTSPOT_SHAPE_TRIANGLE_DOWN: HotspotShape;
+
+/**
+ * A draggable point on the object. `anchor` measures the position from a
+ * fraction of width / height (`[1, 0]` = top-right) so it follows a resize.
+ */
+declare function $HOTSPOT(
+  position: Point,
+  id: string,
+  label?: string,
+  shape?: HotspotShape,
+  color?: string,
+  options?: { operation?: "move" | "scale" | "rotate" | "stretch"; anchor?: [number, number] },
+): void;
+/** A slot a link can feed; read `args.inputs[id]`. */
+declare function $INPUT(id: string, label?: string, defaultValue?: unknown): void;
+/** A slot links can read; assign `args.outputs[id]`. */
+declare function $OUTPUT(id: string, label?: string, defaultValue?: unknown): void;
+/** Call `onUpdate` every `ms` milliseconds (at least 50). */
+declare function $REFRESH(ms: number): void;
+/** How clicks place a new object; then one click per hotspot id. */
+declare function $CONSTRUCTION(base: "point" | "box" | "segment" | "circle", ...hotspotIds: string[]): void;
+
+// ------------------------------------------------------------------ module
+
+declare module "firecanvas" {
+  export const canvas: CanvasApi;
+  export const graph: GraphApi;
+  export const http: HttpApi;
+  export const fs: FsApi;
+  export const db: DbApi;
+  export const xml: XmlApi;
+  export const model: ModelApi;
+  export type DrawCmd = globalThis.DrawCmd;
+  export type UiNode = globalThis.UiNode;
+  export function Fragment(): never;
+}
+
+// Component panels written in JSX.
+declare namespace JSX {
+  interface Element {}
+  interface IntrinsicElements {
+    [element: string]: any;
+  }
+}

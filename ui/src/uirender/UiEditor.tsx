@@ -9,10 +9,35 @@
 
 import Editor, { loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor";
+import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
+import TypeScriptWorker from "monaco-editor/esm/vs/language/typescript/ts.worker?worker";
 import { useEffect } from "react";
+
+// the injected script API, as the script runtime documents it
+import scriptApi from "../../../script-runtime/firecanvas.d.ts?raw";
 
 // Use the bundled monaco instead of the CDN loader (offline-safe).
 loader.config({ monaco });
+
+// language services (completion, hover, diagnostics) run in bundled workers
+self.MonacoEnvironment = {
+  getWorker: (_, label) => (label === "typescript" || label === "javascript" ? new TypeScriptWorker() : new EditorWorker()),
+};
+
+const typescript = monaco.languages.typescript;
+for (const defaults of [typescript.typescriptDefaults, typescript.javascriptDefaults]) {
+  defaults.setCompilerOptions({
+    target: typescript.ScriptTarget.ES2020,
+    module: typescript.ModuleKind.ESNext,
+    moduleResolution: typescript.ModuleResolutionKind.NodeJs,
+    // the script sandbox is not a browser: only the declared globals exist
+    lib: ["es2020"],
+    jsx: typescript.JsxEmit.Preserve,
+    allowNonTsExtensions: true,
+    strict: false,
+  });
+  defaults.addExtraLib(scriptApi, "file:///firecanvas.d.ts");
+}
 
 // Monaco's paste keybinding reads the clipboard through an API the desktop
 // webview refuses (it pasted nothing). Unbinding it lets the key reach the
@@ -56,6 +81,13 @@ export function UiEditor(props: UiEditorProps) {
       <Editor
         height={props.height ?? 240}
         language={props.language ?? "typescript"}
+        // a .tsx model: component scripts use JSX
+        path={props.language && props.language !== "typescript" ? undefined : "file:///object-script.tsx"}
+        onMount={(editor) => {
+          editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () =>
+            editor.trigger("keyboard", "editor.action.triggerSuggest", {}),
+          );
+        }}
         value={props.value}
         theme="firecanvas-dark"
         onChange={(v) => props.onChange?.(v ?? "")}

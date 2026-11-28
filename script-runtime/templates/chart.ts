@@ -25,11 +25,11 @@ let options = { kind: "line", xKey: "month", yKeys: ["revenue", "cost"] };
 // before any data is connected. Replace the body with your visual.
 // ---------------------------------------------------------------------------
 
-export function onCreate(args) {
+export function onCreate(args: HookArgs) {
   return draw(args);
 }
 
-export function onUpdate(args) {
+export function onUpdate(args: HookArgs) {
   return draw(args);
 }
 
@@ -72,7 +72,7 @@ function draw(args): DrawCmd[] {
 // webview ComponentRegistry. Events come back through onUiChanged.
 // ---------------------------------------------------------------------------
 
-export function onUiInit(args) {
+export function onUiInit(args: HookArgs) {
   return (
     <panel title="Chart">
       <select key="kind" label="Chart kind" options={["line", "bar", "pie", "scatter"]} value={options.kind} />
@@ -83,7 +83,7 @@ export function onUiInit(args) {
 }
 
 // `args.changed = { key, value }`; `args.ui` holds the full control state.
-export function onUiChanged(args): { draw: DrawCmd[]; ui: UiNode } {
+export function onUiChanged(args: HookArgs): { draw: DrawCmd[]; ui: UiNode } {
   if (args.changed.key === "kind") options = { ...options, kind: args.changed.value };
   // Keep the panel as-is: returning null for `ui` emits no UiFrame this tick.
   return { draw: draw({ ...args, data: args.data }), ui: null };

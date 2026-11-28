@@ -565,6 +565,16 @@ Built-ins: sources **Web data**, **File data**, **Database query** (output
 **Table**, **Line**, **Pie**, **Bar chart**, **Gauge**, **Stat card**,
 **Value display**, fed through slot links.
 
+### 5.7 Editor language support
+
+`script-runtime/firecanvas.d.ts` is the single declaration of the injected API.
+The UI loads it into Monaco's TypeScript worker (bundled, offline), giving
+completion (Ctrl+Space / Ctrl+Enter), argument hints, hover help and type
+diagnostics. Hooks get completion on their argument when it is typed
+`args: HookArgs` (built-ins and templates are). Bun ships no TypeScript language
+server, so the editor's own service is used. `ui/tests/dts.test.ts` fails when
+an injected name is missing from the declarations.
+
 ## 6. Graphing API
 
 Script-side module (runs in the worker, no backend involvement):

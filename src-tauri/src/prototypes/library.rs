@@ -750,11 +750,13 @@ fn script(b: &Builtin) -> String {
 // $COLOR, $LIST, $HOTSPOT, $INPUT and $OUTPUT: at the top level a value is
 // shared by every instance, inside onCreate each instance has its own.
 // Return the drawables, in local coordinates (0,0 = the instance origin).
+// Typing a hook's argument as HookArgs gives completion (Ctrl+Space or
+// Ctrl+Enter).
 import {{ canvas }} from "firecanvas";
 
 {top}
 
-{draw} draw(args) {{
+{draw} draw(args: HookArgs) {{
   const num = (key, fallback) => {{
     const v = Number(args.properties[key] ?? fallback);
     return Number.isFinite(v) ? v : fallback;
@@ -774,12 +776,12 @@ import {{ canvas }} from "firecanvas";
   {body}
 }}
 
-export function onCreate(args) {{
+export function onCreate(args: HookArgs) {{
   {declared}
   return draw(args);
 }}
 
-export function onUpdate(args) {{
+export function onUpdate(args: HookArgs) {{
   return draw(args);
 }}
 "##,

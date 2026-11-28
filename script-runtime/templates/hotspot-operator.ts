@@ -83,11 +83,11 @@ function deriveFromHotspot(handle): void {
 // backend composites it with the prototype's base drawing + child instances.
 // ---------------------------------------------------------------------------
 
-export function onCreate(args) {
+export function onCreate(args: HookArgs) {
   return draw(args);
 }
 
-export function onUpdate(args) {
+export function onUpdate(args: HookArgs) {
   return draw(args);
 }
 
@@ -118,7 +118,7 @@ function draw(args): DrawCmd[] {
 // onUiChanged as `args.changed = { key, value }`.
 // ---------------------------------------------------------------------------
 
-export function onUiInit(args): UiNode {
+export function onUiInit(args: HookArgs): UiNode {
   return (
     <panel title="Hotspot operator">
       <slider key="baseWidth" label="Base width" min={80} max={400} value={baseWidth} />
@@ -127,7 +127,7 @@ export function onUiInit(args): UiNode {
   );
 }
 
-export function onUiChanged(args): { draw: DrawCmd[]; ui: null } {
+export function onUiChanged(args: HookArgs): { draw: DrawCmd[]; ui: null } {
   if (args.changed.key === "baseWidth") {
     baseWidth = Number(args.changed.value) || BASE_WIDTH_DEFAULT;
     return { draw: draw(args), ui: null };

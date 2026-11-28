@@ -20,7 +20,7 @@ import { canvas, type DrawCmd } from "firecanvas";
 // has nothing to draw. Below is working sample code — replace it.
 // ---------------------------------------------------------------------------
 
-export function onCreate(args): DrawCmd[] {
+export function onCreate(args: HookArgs): DrawCmd[] {
   const { width, height } = args;
   return [
     canvas.rect(0, 0, width, height, { fill: "#1e222aff", radius: 8 }),
@@ -30,7 +30,7 @@ export function onCreate(args): DrawCmd[] {
 
 // Called whenever the instance data changes (or refresh() is requested).
 // Returning `canvas.done()` keeps the previous frame untouched (D-010).
-export function onUpdate(args): DrawCmd[] {
+export function onUpdate(args: HookArgs): DrawCmd[] {
   return [
     canvas.rect(0, 0, args.width, args.height, { fill: "#1e222aff", radius: 8 }),
     canvas.text(16, 32, JSON.stringify(args.data ?? {}), { size: 12, color: "#9aa0a6ff", family: "monospace" }),
@@ -63,7 +63,7 @@ export function onUpdate(args): DrawCmd[] {
 //    changes re-dispatch every placement recursively (instance tree).
 // ---------------------------------------------------------------------------
 
-// export function onUpdate(args): DrawCmd[] {
+// export function onUpdate(args: HookArgs): DrawCmd[] {
 //   const cmds = [
 //     canvas.rect(0, 0, args.width, args.height, { fill: "#1e222aff", radius: 8 }),
 //   ];

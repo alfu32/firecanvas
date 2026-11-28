@@ -21,11 +21,11 @@ const PAD = 10;
 // MANDATORY: the draw hook. Replace the body with your visual.
 // ---------------------------------------------------------------------------
 
-export function onCreate(args) {
+export function onCreate(args: HookArgs) {
   return drawTable(args);
 }
 
-export function onUpdate(args) {
+export function onUpdate(args: HookArgs) {
   return drawTable(args);
 }
 
@@ -84,7 +84,7 @@ function drawTable(args): DrawCmd[] {
 // Component UI panel: column picker.
 // ---------------------------------------------------------------------------
 
-export function onUiInit(args) {
+export function onUiInit(args: HookArgs) {
   return (
     <panel title="Table">
       <select key="columns" label="Columns" options={columns} value={columns[0]} />
@@ -93,7 +93,7 @@ export function onUiInit(args) {
   );
 }
 
-export function onUiChanged(args) {
+export function onUiChanged(args: HookArgs) {
   if (args.changed.key === "refresh") {
     args.refresh(); // request an onUpdate pass (self-scheduled refresh, D-006)
   }

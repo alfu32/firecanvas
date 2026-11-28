@@ -125,7 +125,15 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, frame, on
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[95vw] max-w-[95vw] gap-2 p-0 sm:max-w-[95vw]">
+      <DialogContent
+        className="w-[95vw] max-w-[95vw] gap-2 p-0 sm:max-w-[95vw]"
+        // Escape belongs to the editor (closing suggestions, hovers, search)
+        // while it has focus; unsaved edits are not thrown away by it either
+        onEscapeKeyDown={(ev) => {
+          if (dirty || (ev.target as HTMLElement | null)?.closest?.(".monaco-editor")) ev.preventDefault();
+        }}
+        onInteractOutside={(ev) => dirty && ev.preventDefault()}
+      >
         <DialogHeader className="px-4 pt-4">
           <DialogTitle className="flex items-center gap-2">
             <Icon name="prototype" size={16} />

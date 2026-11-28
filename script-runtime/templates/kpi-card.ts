@@ -15,11 +15,11 @@ let threshold = 0.1; // delta beyond ±10% highlights
 // MANDATORY: the draw hook. Reads `args.data = { label, value, delta? }`.
 // ---------------------------------------------------------------------------
 
-export function onCreate(args) {
+export function onCreate(args: HookArgs) {
   return drawKpi(args);
 }
 
-export function onUpdate(args) {
+export function onUpdate(args: HookArgs) {
   return drawKpi(args);
 }
 
@@ -72,7 +72,7 @@ export function onUiInit() {
   );
 }
 
-export function onUiChanged(args) {
+export function onUiChanged(args: HookArgs) {
   if (args.changed.key === "threshold") {
     threshold = Number(args.changed.value) / 100;
     return { draw: drawKpi({ width: 220, height: 120, data: args.data }), ui: null };

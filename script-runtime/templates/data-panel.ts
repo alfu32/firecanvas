@@ -29,12 +29,12 @@ let error: string | null = null;
 // for the lifetime of the object. Poll → db.query → refresh() → onUpdate.
 // ---------------------------------------------------------------------------
 
-export function onCreate(args) {
+export function onCreate(args: HookArgs) {
   startPolling();
   return drawPanel(args);
 }
 
-export function onUpdate(args) {
+export function onUpdate(args: HookArgs) {
   return drawPanel(args);
 }
 
@@ -115,7 +115,7 @@ function drawPanel(args): DrawCmd[] {
 // }
 //
 // Hooks may be async — fold the summary into the panel caption:
-//   export async function onUpdate(args) {
+//   export async function onUpdate(args: HookArgs) {
 //     const summary = await siblingSummary(args);
 //     return drawPanel(args); // drawPanel could render `summary`
 //   }
@@ -157,7 +157,7 @@ function drawPanel(args): DrawCmd[] {
 // the user drag where the panel "zooms" its data — e.g. re-run the query
 // filtered around the dragged point:
 //
-// export async function onUpdate(args) {
+// export async function onUpdate(args: HookArgs) {
 //   const focus = args.hotspots?.focus?.current;
 //   if (focus && args.changed?.hotspot === "focus") {
 //     // the user just dragged the hotspot — re-query around the new point
@@ -187,7 +187,7 @@ export function onUiInit() {
   );
 }
 
-export function onUiChanged(args) {
+export function onUiChanged(args: HookArgs) {
   if (args.changed.key === "intervalMs") {
     CONFIG.intervalMs = Number(args.changed.value) * 1000;
     if (timer) clearInterval(timer);
