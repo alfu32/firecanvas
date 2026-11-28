@@ -31,6 +31,11 @@ first, then the code. Architecture & milestone definitions live in
 - UI: `cd ui && bunx --bun tsc -b && bun run build`
 - Script host: `cd script-runtime && bun test` (107 tests) + `./build.sh`
 
+- Visual checks: `target/visual/agent.sh` (git-ignored) builds into
+  `target/agent` and runs on a virtual X display, so a running copy of the app
+  is left alone. `cargo build` also rebuilds `script-runtime/dist` when stale.
+- Monaco in WebKitGTK: paste needs `pasteAs.enabled = false` and the default
+  paste keybinding removed (`ui/src/uirender/UiEditor.tsx`).
 - **Run the app — one command** (plain build embeds the UI automatically;
   build.rs runs `bun run build` in ui/ when dist is missing/stale and
   re-embeds on UI source changes):

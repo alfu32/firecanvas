@@ -1,4 +1,8 @@
-//! Build script: ensures the embedded frontend exists, then runs tauri-build.
+//! Build script: ensures the embedded frontend and the bundled script host are
+//! current, then runs tauri-build.
+//!
+//! `script-runtime/dist/` ships as a resource and the app prefers it over the
+//! TypeScript sources, so it is rebuilt whenever those sources are newer.
 //!
 //! The `custom-protocol` feature (DEFAULT) embeds `../ui/dist` into the
 //! binary — the executable is fully self-contained. If `ui/dist` is missing
@@ -28,7 +32,36 @@ fn main() {
         }
         ensure_frontend();
     }
+    for p in ["../script-runtime/src", "../script-runtime/templates", "../script-runtime/build.sh"] {
+        println!("cargo:rerun-if-changed={p}");
+    }
+    ensure_script_host();
     tauri_build::build();
+}
+
+fn ensure_script_host() {
+    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../script-runtime");
+    let binary = if cfg!(windows) { "firecanvas-script-host.exe" } else { "firecanvas-script-host" };
+    let built = std::fs::metadata(runtime.join("dist").join(binary)).and_then(|m| m.modified());
+    let stale = match built {
+        Ok(at) => ["src", "templates"]
+            .iter()
+            .any(|dir| newer_than_dist(&runtime.join(dir), at)),
+        Err(_) => true,
+    };
+    if !stale {
+        return;
+    }
+    let out = Command::new("bash").arg("build.sh").current_dir(&runtime).output();
+    let failure = match out {
+        Ok(o) if o.status.success() => return,
+        Ok(o) => String::from_utf8_lossy(&o.stderr).into_owned(),
+        Err(e) => e.to_string(),
+    };
+    panic!(
+        "script-runtime/dist is missing or stale and `bash build.sh` failed: {failure}\n\
+         Fix manually: cd script-runtime && ./build.sh"
+    );
 }
 
 fn custom_protocol_enabled() -> bool {

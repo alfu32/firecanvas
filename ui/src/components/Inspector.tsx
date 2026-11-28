@@ -130,6 +130,8 @@ export function Inspector({
                   key={`instance-${n.id}`}
                   instance={n}
                   prototype={prototypes.prototypes.find((p) => p.id === n.prototype)}
+                  prototypes={prototypes.prototypes}
+                  snapshot={snapshot}
                   editContextId={editContextId}
                   onEnterEditContext={onEnterEditContext}
                   onCommandRun={onCommandRun}

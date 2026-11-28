@@ -32,6 +32,9 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  createLink,
+  deleteLink,
+  setSlotValue,
   explodeInstance,
   instanceDelete,
   instanceTransform,
@@ -39,13 +42,17 @@ import {
   setProperty,
 } from "@/prototypes/api";
 import { placementSimilarity, placementOf } from "@/canvas/instances";
-import type { InstanceNode, PrototypeProperty, PrototypeSummary } from "@/types";
+import type { InstanceNode, PrototypeProperty, PrototypeSummary, Snapshot } from "@/types";
 
 export interface InstanceEditorProps {
   /** The selected instance node (from the document payload / tree). */
   instance: InstanceNode;
   /** Its prototype definition (may be missing until the backend lands). */
   prototype?: PrototypeSummary;
+  /** Document + slot values, for the inputs / outputs section. */
+  snapshot: Snapshot | null;
+  /** The prototype registry (link sources). */
+  prototypes: PrototypeSummary[];
   /** Active edit context — owning definition, for the "owned by" line. */
   editContextId?: number | null;
   onEnterEditContext?: (prototypeId: number) => void;
@@ -58,6 +65,8 @@ export interface InstanceEditorProps {
 export function InstanceEditor({
   instance,
   prototype,
+  snapshot,
+  prototypes,
   editContextId,
   onEnterEditContext,
   onCommandRun,
@@ -161,6 +170,16 @@ export function InstanceEditor({
 
       {prototype && <InstanceProperties instance={instance} prototype={prototype} onCommandRun={onCommandRun} />}
 
+      {prototype && (prototype.slots?.length ?? 0) > 0 && (
+        <InstanceSlots
+          instance={instance}
+          prototype={prototype}
+          prototypes={prototypes}
+          snapshot={snapshot}
+          onCommandRun={onCommandRun}
+        />
+      )}
+
       {editContextId != null && (
         <div className="text-[10px] text-muted-foreground">
           owned by the definition being edited in place
@@ -229,6 +248,150 @@ function InstanceProperties({
         );
       })}
     </div>
+  );
+}
+
+// ------------------------------------------------------------ slots & links
+
+/** Text typed into an input → its value: JSON when it parses, else the text. */
+export function parseSlotText(text: string): unknown {
+  if (text.trim() === "") return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+const showValue = (v: unknown) =>
+  v === null || v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v);
+
+/**
+ * Inputs and outputs of the selected object. An input is either linked (choose
+ * or remove its source here, or drag between ports on the canvas) or typed.
+ */
+function InstanceSlots({
+  instance,
+  prototype,
+  prototypes,
+  snapshot,
+  onCommandRun,
+}: {
+  instance: InstanceNode;
+  prototype: PrototypeSummary;
+  prototypes: PrototypeSummary[];
+  snapshot: Snapshot | null;
+  onCommandRun: () => void;
+}) {
+  const nodes = snapshot?.document.instances ?? [];
+  const protoOf = new Map(prototypes.map((p) => [p.id, p]));
+  const values = snapshot?.slot_values?.[String(instance.id)];
+  const run = (op: Promise<void>) =>
+    void op.then(onCommandRun).catch((err) => console.error("slot command failed:", err));
+
+  /** Outputs of every other object, as link sources. */
+  const sources = nodes
+    .filter((n) => n.id !== instance.id)
+    .flatMap((n) =>
+      (protoOf.get(n.prototype)?.slots ?? [])
+        .filter((s) => s.direction === "output")
+        .map((s) => ({ instance: n.id, slot: s.key, name: `#${n.id} ${protoOf.get(n.prototype)?.name} · ${s.label || s.key}` })),
+    );
+  const linkInto = (key: string, shared: boolean) =>
+    (snapshot?.document.links ?? []).find(
+      (l) =>
+        l.to.slot === key &&
+        (l.to.instance === instance.id ||
+          (shared && nodes.find((n) => n.id === l.to.instance)?.prototype === instance.prototype)),
+    );
+
+  const badge = (
+    <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+      shared by all
+    </span>
+  );
+
+  return (
+    <>
+      {(["input", "output"] as const).map((direction) => {
+        const slots = (prototype.slots ?? []).filter((s) => s.direction === direction);
+        if (slots.length === 0) return null;
+        return (
+          <Section key={direction} title={direction === "input" ? "Inputs" : "Outputs"}>
+            {slots.map((slot) => {
+              const shared = slot.scope === "Prototype";
+              const link = direction === "input" ? linkInto(slot.key, shared) : undefined;
+              const value = values?.[direction === "input" ? "inputs" : "outputs"]?.[slot.key];
+              const targets = (snapshot?.document.links ?? []).filter(
+                (l) => l.from.instance === instance.id && l.from.slot === slot.key,
+              );
+              return (
+                <div key={slot.key} className="flex flex-col gap-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs">{slot.label || slot.key}</span>
+                    <span className="font-mono text-[10px] text-muted-foreground">{slot.key}</span>
+                    {shared && <span className="ml-auto">{badge}</span>}
+                  </div>
+                  {direction === "input" ? (
+                    <>
+                      <SlotInput value={value} disabled={!!link} onCommit={(v) => run(setSlotValue(instance.id, slot.key, v))} />
+                      <select
+                        className="h-7 appearance-none rounded border bg-background px-2 text-xs text-foreground"
+                        aria-label={`Source of ${slot.key}`}
+                        value={link ? `${link.from.instance}:${link.from.slot}` : ""}
+                        onChange={(e) => {
+                          const source = sources.find((s) => `${s.instance}:${s.slot}` === e.target.value);
+                          if (source) run(createLink({ instance: source.instance, slot: source.slot }, { instance: instance.id, slot: slot.key }));
+                          else if (link) run(deleteLink(link.id));
+                        }}
+                      >
+                        <option value="">not linked</option>
+                        {sources.map((s) => (
+                          <option key={`${s.instance}:${s.slot}`} value={`${s.instance}:${s.slot}`}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </>
+                  ) : (
+                    <>
+                      <div className="truncate rounded border bg-muted/40 px-2 py-1 font-mono text-[11px]" title={showValue(value)}>
+                        {showValue(value) || "—"}
+                      </div>
+                      {targets.map((l) => (
+                        <div key={l.id} className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                          <span className="flex-1">→ #{l.to.instance} · {l.to.slot}</span>
+                          <Button variant="ghost" size="icon-xs" aria-label="Remove link" onClick={() => run(deleteLink(l.id))}>
+                            <Icon name="unlink" size={12} />
+                          </Button>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </Section>
+        );
+      })}
+    </>
+  );
+}
+
+function SlotInput({ value, disabled, onCommit }: { value: unknown; disabled: boolean; onCommit: (v: unknown) => void }) {
+  const [text, setText] = useState(showValue(value));
+  useEffect(() => setText(showValue(value)), [showValue(value)]);
+  return (
+    <Input
+      className="h-7 px-2 font-mono text-xs"
+      aria-label="Input value"
+      placeholder={disabled ? "from the link" : "value (text or JSON)"}
+      disabled={disabled}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => text !== showValue(value) && onCommit(parseSlotText(text))}
+      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+    />
   );
 }
 

@@ -14,6 +14,16 @@ import { useEffect } from "react";
 // Use the bundled monaco instead of the CDN loader (offline-safe).
 loader.config({ monaco });
 
+// Monaco's paste keybinding reads the clipboard through an API the desktop
+// webview refuses (it pasted nothing). Unbinding it lets the key reach the
+// browser, whose native paste event Monaco handles.
+for (const keybinding of [
+  monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyV,
+  monaco.KeyMod.Shift | monaco.KeyCode.Insert,
+]) {
+  monaco.editor.addKeybindingRule({ keybinding, command: "-editor.action.clipboardPasteAction" });
+}
+
 export interface UiEditorProps {
   value?: string;
   /** Monaco language id ("typescript" | "javascript" | …). */
@@ -56,6 +66,9 @@ export function UiEditor(props: UiEditorProps) {
           lineNumbers: "on",
           scrollBeyondLastLine: false,
           automaticLayout: true,
+          // its paste controller drops text in WebKit webviews (the clipboard
+          // lists no types there); the plain paste handler works
+          pasteAs: { enabled: false },
         }}
       />
     </div>

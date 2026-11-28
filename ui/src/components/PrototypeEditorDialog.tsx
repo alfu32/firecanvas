@@ -32,7 +32,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { updatePrototype } from "@/prototypes/api";
-import type { DrawCmd, Entity, HotspotDef, PrototypeProperty, PrototypeSummary, ScriptFrameState } from "@/types";
+import type { DrawCmd, Entity, HotspotDef, PrototypeProperty, PrototypeSummary, ScriptFrameState, SlotDef } from "@/types";
+import { parseSlotText } from "@/components/InstanceEditor";
 import { UiEditor } from "@/uirender/UiEditor";
 
 export interface PrototypeEditorProps {
@@ -53,6 +54,7 @@ interface WorkingCopy {
   drawing: Entity[];
   hotspots: HotspotDef[];
   properties: PrototypeProperty[];
+  slots: SlotDef[];
 }
 
 /** Reset the working copy whenever a (different) prototype is opened. */
@@ -63,6 +65,7 @@ function copyOf(p: PrototypeSummary): WorkingCopy {
     drawing: (p.drawing ?? []).map((e) => ({ ...e })),
     hotspots: (p.hotspots ?? []).map((h) => ({ ...h })),
     properties: (p.properties ?? []).map((q) => ({ ...q })),
+    slots: (p.slots ?? []).map((q) => ({ ...q })),
   };
 }
 
@@ -83,6 +86,12 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, frame, on
     // keyed on the id: a list refresh must not discard edits in progress
   }, [open, prototype?.id]);
 
+  // without unsaved edits, follow the prototype (a saved script re-declares
+  // its interface a moment later)
+  useEffect(() => {
+    if (open && prototype && !dirty) setWork(copyOf(prototype));
+  }, [prototype]);
+
   const patch = (p: Partial<WorkingCopy>) => {
     setWork((w) => (w ? { ...w, ...p } : w));
     setDirty(true);
@@ -99,6 +108,7 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, frame, on
         drawing: work.drawing,
         hotspots: work.hotspots,
         properties: work.properties,
+        slots: work.slots,
       });
       setDirty(false);
       onSaved();
@@ -169,7 +179,7 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, frame, on
               </div>
             </div>
 
-            <div className="grid min-h-0 flex-1 grid-cols-[1.5fr_1fr] grid-rows-[1fr_1fr_1fr] gap-3">
+            <div className="grid min-h-0 flex-1 grid-cols-[1.5fr_1fr] grid-rows-[1fr_1.8fr_1fr] gap-3">
               {/* ---- 1. code (Monaco), spans all rows on the left ---- */}
               <div className="row-span-3 flex min-h-0 min-w-0 flex-col rounded-lg border bg-card p-2">
                 <PanelLabel icon="script">Script</PanelLabel>
@@ -196,8 +206,12 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, frame, on
 
               {/* ---- 3. declared properties (the object's interface) ---- */}
               <div className="flex min-h-0 flex-col rounded-lg border bg-card p-2">
-                <PanelLabel icon="command">Properties</PanelLabel>
-                <PropertyTable properties={work.properties} onChange={(properties) => patch({ properties })} />
+                <PanelLabel icon="command">Interface</PanelLabel>
+                <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto">
+                  <PropertyTable properties={work.properties} onChange={(properties) => patch({ properties })} />
+                  <SlotTable slots={work.slots} onChange={(slots) => patch({ slots })} />
+                  <HotspotTable hotspots={work.hotspots} onChange={(hotspots) => patch({ hotspots })} />
+                </div>
               </div>
 
               {/* ---- 4. drawing canvas: base drawing + reference points ---- */}
@@ -226,6 +240,146 @@ function PanelLabel({ icon, children }: { icon: "script" | "eye" | "pencil" | "c
     <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
       <Icon name={icon} size={12} />
       {children}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ interface
+
+const cell =
+  "h-6 min-w-0 appearance-none rounded border bg-background px-1 font-mono text-[11px] text-foreground disabled:opacity-60";
+
+const FROM_SCRIPT = "Declared by the script: change it there (a default may be edited here)";
+
+function TableTitle({ children }: { children: React.ReactNode }) {
+  return <div className="text-[10px] font-semibold text-muted-foreground">{children}</div>;
+}
+
+/** Instance = a value per object (field); Prototype = shared by all (static). */
+function ScopeSelect({ value, disabled, onChange }: { value: string; disabled?: boolean; onChange: (v: string) => void }) {
+  return (
+    <select
+      className={cell}
+      aria-label="Scope"
+      title="Instance: a value per object. Shared: one value for all objects of this prototype."
+      disabled={disabled}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      <option value="Instance">instance</option>
+      <option value="Prototype">shared</option>
+    </select>
+  );
+}
+
+function RemoveButton({ declared, name, onClick }: { declared?: boolean; name: string; onClick: () => void }) {
+  return (
+    <Button variant="ghost" size="icon-xs" aria-label={`Remove ${name}`} disabled={declared} onClick={onClick}>
+      <Icon name={declared ? "script" : "trash"} size={12} />
+    </Button>
+  );
+}
+
+/** The first unused `prefixN` key. */
+function freeKey(prefix: string, taken: { key: string }[]): string {
+  let n = 1;
+  while (taken.some((t) => t.key === `${prefix}${n}`)) n++;
+  return `${prefix}${n}`;
+}
+
+function SlotTable({ slots, onChange }: { slots: SlotDef[]; onChange: (slots: SlotDef[]) => void }) {
+  const update = (i: number, p: Partial<SlotDef>) => onChange(slots.map((q, j) => (j === i ? { ...q, ...p } : q)));
+  const add = (direction: "input" | "output") => {
+    const key = freeKey(direction, slots);
+    onChange([...slots, { key, label: key, direction, scope: "Instance", default: null }]);
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <TableTitle>Slots (read args.inputs, assign args.outputs)</TableTitle>
+      {slots.map((s, i) => (
+        <div key={i} title={s.declared ? FROM_SCRIPT : undefined} className="grid grid-cols-[1fr_1fr_5rem_1fr_5.5rem_auto] gap-1">
+          <input className={cell} aria-label="Slot key" disabled={s.declared} value={s.key} onChange={(e) => update(i, { key: e.target.value })} />
+          <input className={cell} aria-label="Slot label" disabled={s.declared} value={s.label} onChange={(e) => update(i, { label: e.target.value })} />
+          <span className="self-center font-mono text-[11px] text-muted-foreground">{s.direction}</span>
+          <input
+            className={cell}
+            aria-label="Default value"
+            title="Default value (text or JSON)"
+            value={s.default === null || s.default === undefined ? "" : typeof s.default === "string" ? s.default : JSON.stringify(s.default)}
+            onChange={(e) => update(i, { default: parseSlotText(e.target.value) })}
+          />
+          <ScopeSelect disabled={s.declared} value={s.scope} onChange={(scope) => update(i, { scope })} />
+          <RemoveButton declared={s.declared} name={s.key} onClick={() => onChange(slots.filter((_, j) => j !== i))} />
+        </div>
+      ))}
+      <div className="flex gap-1">
+        <Button variant="outline" size="sm" className="h-6 text-xs" onClick={() => add("input")}>
+          <Icon name="input" size={12} /> Add input
+        </Button>
+        <Button variant="outline" size="sm" className="h-6 text-xs" onClick={() => add("output")}>
+          <Icon name="output" size={12} /> Add output
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const SHAPES = ["circle", "square", "diamond", "triangleUp", "triangleDown"];
+const OPERATIONS = ["move", "scale", "rotate", "stretch"];
+
+/** Hotspots: new ones are placed on the drawing canvas below. */
+function HotspotTable({ hotspots, onChange }: { hotspots: HotspotDef[]; onChange: (hotspots: HotspotDef[]) => void }) {
+  const update = (i: number, p: Partial<HotspotDef>) => onChange(hotspots.map((q, j) => (j === i ? { ...q, ...p } : q)));
+  const add = () => {
+    const key = freeKey("hotspot", hotspots);
+    onChange([...hotspots, { key, label: key, reference: [0, 0], mode: "Instance", shape: "circle", operation: "move" }]);
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <TableTitle>Hotspots (read args.hotspots)</TableTitle>
+      {hotspots.map((h, i) => (
+        <div key={i} title={h.declared ? FROM_SCRIPT : undefined} className="grid grid-cols-[1fr_1fr_3.5rem_3.5rem_5rem_5rem_5.5rem_auto] gap-1">
+          <input className={cell} aria-label="Hotspot key" disabled={h.declared} value={h.key} onChange={(e) => update(i, { key: e.target.value })} />
+          <input className={cell} aria-label="Hotspot label" disabled={h.declared} value={h.label} onChange={(e) => update(i, { label: e.target.value })} />
+          {([0, 1] as const).map((axis) => (
+            <input
+              key={axis}
+              type="number"
+              className={cell}
+              aria-label={axis === 0 ? "Hotspot x" : "Hotspot y"}
+              disabled={h.declared}
+              value={h.reference?.[axis] ?? 0}
+              onChange={(e) => {
+                const reference: [number, number] = [h.reference?.[0] ?? 0, h.reference?.[1] ?? 0];
+                reference[axis] = Number(e.target.value) || 0;
+                update(i, { reference });
+              }}
+            />
+          ))}
+          <select className={cell} aria-label="Shape" disabled={h.declared} value={h.shape ?? "square"} onChange={(e) => update(i, { shape: e.target.value })}>
+            {SHAPES.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+          <select
+            className={cell}
+            aria-label="Operation on attached geometry"
+            title="What dragging does to the base-drawing entities attached to it"
+            disabled={h.declared}
+            value={String(h.operation ?? "move").toLowerCase()}
+            onChange={(e) => update(i, { operation: e.target.value })}
+          >
+            {OPERATIONS.map((o) => (
+              <option key={o}>{o}</option>
+            ))}
+          </select>
+          <ScopeSelect disabled={h.declared} value={h.mode} onChange={(mode) => update(i, { mode })} />
+          <RemoveButton declared={h.declared} name={h.key} onClick={() => onChange(hotspots.filter((_, j) => j !== i))} />
+        </div>
+      ))}
+      <Button variant="outline" size="sm" className="h-6 self-start text-xs" onClick={add}>
+        <Icon name="hotspot" size={12} /> Add hotspot
+      </Button>
     </div>
   );
 }
@@ -264,16 +418,21 @@ function PropertyTable({
     while (properties.some((p) => p.key === `property${n}`)) n++;
     onChange([...properties, { key: `property${n}`, label: `Property ${n}`, kind: "number", default: 0, scope: "Instance" }]);
   };
-  const cell = "h-6 min-w-0 appearance-none rounded border bg-background px-1 font-mono text-[11px] text-foreground";
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-auto">
+    <div className="flex flex-col gap-1">
+      <TableTitle>Properties</TableTitle>
       {properties.map((p, i) => (
-        <div key={i} className="grid grid-cols-[1fr_1fr_5.5rem_1fr_auto] gap-1">
-          <input className={cell} aria-label="Property key" value={p.key} onChange={(e) => update(i, { key: e.target.value })} />
-          <input className={cell} aria-label="Property label" value={p.label} onChange={(e) => update(i, { label: e.target.value })} />
+        <div
+          key={i}
+          title={p.declared ? FROM_SCRIPT : undefined}
+          className="grid grid-cols-[1fr_1fr_5.5rem_1fr_5.5rem_auto] gap-1"
+        >
+          <input className={cell} aria-label="Property key" disabled={p.declared} value={p.key} onChange={(e) => update(i, { key: e.target.value })} />
+          <input className={cell} aria-label="Property label" disabled={p.declared} value={p.label} onChange={(e) => update(i, { label: e.target.value })} />
           <select
             className={cell}
             aria-label="Property type"
+            disabled={p.declared}
             value={p.kind}
             onChange={(e) => {
               const kind = e.target.value;
@@ -296,14 +455,8 @@ function PropertyTable({
               update(i, { options, default: options[0] });
             }}
           />
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`Remove ${p.key}`}
-            onClick={() => onChange(properties.filter((_, j) => j !== i))}
-          >
-            <Icon name="trash" size={12} />
-          </Button>
+          <ScopeSelect disabled={p.declared} value={p.scope} onChange={(scope) => update(i, { scope })} />
+          <RemoveButton declared={p.declared} name={p.key} onClick={() => onChange(properties.filter((_, j) => j !== i))} />
         </div>
       ))}
       <Button variant="outline" size="sm" className="h-6 self-start text-xs" onClick={add}>
@@ -477,7 +630,7 @@ function DrawingCanvas({
     // armed placement: drop a NEW hotspot reference point here (§5.3)
     if (placeArmed) {
       const key = `hotspot_${work.hotspots.length + 1}`;
-      onChange(null, [...work.hotspots, { key, label: key, reference: [round2(world.x), round2(world.y)], mode: "Instance" }]);
+      onChange(null, [...work.hotspots, { key, label: key, reference: [round2(world.x), round2(world.y)], mode: "Instance", shape: "circle" }]);
       setPlaceArmed(false);
       return;
     }

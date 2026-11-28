@@ -332,7 +332,8 @@ fn prototype_update_schema() -> Value {
             "source": { "type": "string" },
             "drawing": { "type": "array", "items": { "type": "object" } },
             "properties": { "type": "array", "items": { "type": "object" } },
-            "hotspots": { "type": "array", "items": { "type": "object" } }
+            "hotspots": { "type": "array", "items": { "type": "object" } },
+            "slots": { "type": "array", "items": { "type": "object" } }
         },
         "required": ["id"]
     })

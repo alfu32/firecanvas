@@ -533,6 +533,14 @@ Commands: `link.create`, `link.delete`, `prototype.slot.set`,
 `Prototype`-mode hotspot dragged on any instance moves the shared point
 (`HotspotDef.current`).
 
+**UI.** A shape with `$CONSTRUCTION` is built on the canvas by clicks (or
+press-drag-release for the base) with the script drawing live; Escape discards
+the unfinished object. Handles redraw the object while dragged. Slot ports sit
+on an object's left (inputs) and right (outputs) edges: drag between ports to
+link, right-click a link to remove it, or pick the source in Properties. The
+prototype editor has tables for properties, slots and hotspots; entries declared
+by the script are read-only there.
+
 ## 6. Graphing API
 
 Script-side module (runs in the worker, no backend involvement):

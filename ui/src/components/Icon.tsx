@@ -38,7 +38,11 @@ export type IconName =
   | "plus"
   | "eye"
   | "to-front"
-  | "to-back";
+  | "to-back"
+  | "link"
+  | "unlink"
+  | "input"
+  | "output";
 
 export interface IconProps {
   name: IconName;

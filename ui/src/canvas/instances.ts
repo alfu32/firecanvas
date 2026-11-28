@@ -467,8 +467,11 @@ export function resolveInstances(opts: ResolutionOptions): Resolution {
     const transforms: OperatorTransform[] = [];
     let drawing = (proto.drawing ?? []).map((e) => ({ ...e, style: { ...e.style } }));
     for (const def of proto.hotspots ?? []) {
-      if (def.mode === "Prototype") continue; // shared/prototype-mode: no operator
-      const stored = override?.get(def.key) ?? readXY(hotspotValues[def.key]) ?? readXY(def.reference) ?? [0, 0];
+      // operators act on attached geometry only; a hotspot without any is an
+      // input of the script, which draws its own result
+      if (!def.attached || def.attached.length === 0) continue;
+      const saved = def.mode === "Prototype" ? readXY(def.current) : readXY(hotspotValues[def.key]);
+      const stored = override?.get(def.key) ?? saved ?? readXY(def.reference) ?? [0, 0];
       const pivot = attachedPivot(proto.drawing ?? [], def.attached);
       const t = hotspotOperatorTransform(def, stored, pivot);
       if (isIdentityTransform(t)) continue;
@@ -678,8 +681,8 @@ export interface InstanceHotspotHandle {
   operation: string;
   shape?: string;
   color?: Rgba;
-  /** Prototype-mode handles are shared/locked (not draggable). */
-  locked: boolean;
+  /** Shared by every instance of the prototype (Prototype mode). */
+  shared: boolean;
 }
 
 /**
@@ -691,17 +694,19 @@ export interface InstanceHotspotHandle {
 export function occurrenceHotspots(
   occurrence: ResolvedOccurrence,
   proto: PrototypeSummary | undefined,
-  storedValues?: Record<string, [number, number]>,
+  node?: InstanceNode,
+  /** Live drag previews, object-local. */
   override?: Map<string, [number, number]>,
 ): InstanceHotspotHandle[] {
   if (!proto) return [];
   const out: InstanceHotspotHandle[] = [];
   for (const def of proto.hotspots ?? []) {
-    const locked = def.mode === "Prototype";
+    const shared = def.mode === "Prototype";
+    const offset = anchorOffset(def, proto, node);
     const reference = readXY(def.reference) ?? [0, 0];
-    const local = locked
-      ? reference
-      : override?.get(def.key) ?? readXY(storedValues?.[def.key]) ?? reference;
+    const stored = shared ? readXY(def.current) : readXY(node?.hotspotValues?.[def.key]);
+    const point = stored ?? reference;
+    const local: [number, number] = override?.get(def.key) ?? [point[0] + offset[0], point[1] + offset[1]];
     const w = applyPoint(occurrence.world, local);
     out.push({
       instanceId: occurrence.instanceId,
@@ -713,8 +718,21 @@ export function occurrenceHotspots(
       operation: hotspotOperation(def),
       shape: def.shape,
       color: def.color,
-      locked,
+      shared,
     });
   }
   return out;
+}
+
+/** A property of an instance: its own value, else the prototype default. */
+export function propertyOf(proto: PrototypeSummary, node: InstanceNode | undefined, key: string): unknown {
+  const own = node?.propertyValues?.[key];
+  return own !== undefined ? own : proto.properties?.find((p) => p.key === key)?.default;
+}
+
+/** Where a hotspot's anchor sits for this instance (core `anchor_offset`). */
+export function anchorOffset(def: HotspotDef, proto: PrototypeSummary, node?: InstanceNode): [number, number] {
+  const size = (key: string) => Number(propertyOf(proto, node, key)) || 0;
+  const [ax, ay] = def.anchor ?? [0, 0];
+  return [ax * size("width"), ay * size("height")];
 }

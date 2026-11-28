@@ -100,6 +100,21 @@ pub struct PrototypeUpdatePatch {
     pub slots: Option<Vec<firecanvas_core::SlotDef>>,
 }
 
+impl PrototypeUpdatePatch {
+    /// Field by field, `self` where it carries a value, else `other`.
+    pub fn or(self, other: Self) -> Self {
+        // exhaustive on purpose: a new field must be merged here
+        Self {
+            name: self.name.or(other.name),
+            source: self.source.or(other.source),
+            drawing: self.drawing.or(other.drawing),
+            properties: self.properties.or(other.properties),
+            hotspots: self.hotspots.or(other.hotspots),
+            slots: self.slots.or(other.slots),
+        }
+    }
+}
+
 /// `prototype.list` item (§5.4 wire): the prototype plus its recursive
 /// occurrence count. `external` is always `false` (M16 has no xrefs yet —
 /// D-025 deferred them; the field is pinned so the UI can render the badge).

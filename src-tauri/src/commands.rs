@@ -155,8 +155,11 @@ pub fn document_get(state: State<AppState>) -> DocumentSnapshot {
         .collect();
     // Stable order for front-end diffs: by entity id, unknown ids last.
     frames.sort_by_key(|f| (f.entity_id.unwrap_or(u64::MAX), f.script_id.clone()));
+    let document = state.doc.lock().expect("document mutex poisoned").clone();
+    let slot_values = prototypes::interface::snapshot_slots(&state, &document);
     DocumentSnapshot {
-        document: state.doc.lock().expect("document mutex poisoned").clone(),
+        slot_values,
+        document,
         selection: state.selection.lock().expect("selection mutex poisoned").clone(),
         path: state
             .file_path
@@ -790,16 +793,8 @@ pub fn commands_run(
                 flat: PrototypeUpdatePatch,
             }
             let a: UpdateArgs = from_args(args, &id)?;
-            // Nested `patch` wins over the flat form when both are given;
-            // otherwise whichever carries fields.
-            let merged = PrototypeUpdatePatch {
-                name: a.patch.name.or(a.flat.name),
-                source: a.patch.source.or(a.flat.source),
-                drawing: a.patch.drawing.or(a.flat.drawing),
-                properties: a.patch.properties.or(a.flat.properties),
-                hotspots: a.patch.hotspots.or(a.flat.hotspots),
-                ..Default::default()
-            };
+            // Nested `patch` wins over the flat form when both are given.
+            let merged = a.patch.or(a.flat);
             let affected = prototypes::prototype_update(&state, a.id, &merged)?;
             // Propagate: every instance re-runs its script (source changes
             // get a fresh class key; property/hotspot edits resolve fresh).

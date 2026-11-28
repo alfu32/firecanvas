@@ -97,6 +97,40 @@ export interface Document {
    * edit-context chrome (16.4) falls back to local UI state.
    */
   editContext?: number | null;
+  /** Slot links between instances (D-028). */
+  links?: Link[];
+}
+
+/** One end of a slot link. */
+export interface SlotRef {
+  instance: number;
+  slot: string;
+}
+
+/** An output (`from`) feeding an input (`to`). */
+export interface Link {
+  id: number;
+  from: SlotRef;
+  to: SlotRef;
+}
+
+/** A prototype-level input or output slot. */
+export interface SlotDef {
+  key: string;
+  label: string;
+  direction: "input" | "output" | string;
+  /** Instance → a value per object; Prototype → shared by all. */
+  scope: "Instance" | "Prototype" | string;
+  default: unknown;
+  /** Declared by the script: the script owns it. */
+  declared?: boolean;
+}
+
+/** How clicks build a new instance (`$CONSTRUCTION`). */
+export interface Construction {
+  base: "point" | "box" | "segment" | "circle" | string;
+  /** Hotspot keys placed by the clicks after the base. */
+  steps: string[];
 }
 
 /** Snapshot carried per scripted entity (src-tauri/src/state.rs). */
@@ -109,6 +143,8 @@ export interface Snapshot {
   path: string | null;
   /** Latest script-host output per scripted entity (drawables/UI/errors). */
   script_frames: ScriptFrameState[];
+  /** Current slot values per instance id (only instances that have slots). */
+  slot_values?: Record<string, { inputs: Record<string, unknown>; outputs: Record<string, unknown> }>;
 }
 
 // ---------------------------------------------------------------- M6 frames
@@ -193,6 +229,8 @@ export interface PrototypeProperty {
   scope: "Instance" | "Prototype" | string;
   /** `enum` kind only. */
   options?: string[];
+  /** Declared by the script: the script owns it. */
+  declared?: boolean;
 }
 
 /**
@@ -241,6 +279,12 @@ export interface HotspotDef {
   color?: Rgba;
   /** Prototype-drawing entities the operator transforms. */
   attached?: number[];
+  /** Fraction of width/height the points are measured from. */
+  anchor?: [number, number];
+  /** Shared current point of a Prototype-mode hotspot once dragged. */
+  current?: [number, number];
+  /** Declared by the script: the script owns it. */
+  declared?: boolean;
 }
 
 /**
@@ -263,6 +307,8 @@ export interface InstanceNode {
   propertyValues?: Record<string, unknown>;
   /** Instance-mode hotspot current points, PROTOTYPE-LOCAL coords. */
   hotspotValues?: Record<string, [number, number]>;
+  /** Input slot values set by hand. */
+  slotValues?: Record<string, unknown>;
   /**
    * Nested placements owned by the parent PROTOTYPE's definition (shared by
    * all its instances); absent at the document root list.
@@ -293,6 +339,8 @@ export interface PrototypeSummary {
   children?: InstanceNode[];
   /** M16 (§5.4): `external: false` for local prototypes (xrefs deferred). */
   external?: boolean;
+  slots?: SlotDef[];
+  construction?: Construction | null;
 }
 
 /** `Entity.prototype` (core `PrototypeRef`) — Scripted instances only. */

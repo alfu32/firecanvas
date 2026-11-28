@@ -144,6 +144,15 @@ pub struct DocumentSnapshot {
     /// Per-scripted-entity latest drawables / UI trees / errors, ordered by
     /// entity id for stable diffs on the front-end.
     pub script_frames: Vec<ScriptFrameState>,
+    /// Current input and output values of every instance that has slots.
+    pub slot_values: HashMap<InstanceId, InstanceSlots>,
+}
+
+/// One instance's slot values, as the UI shows them.
+#[derive(Debug, Clone, Serialize)]
+pub struct InstanceSlots {
+    pub inputs: serde_json::Map<String, serde_json::Value>,
+    pub outputs: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Patch applied to an entity by `entity.update`. Absent fields are left

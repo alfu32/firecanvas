@@ -31,8 +31,11 @@ import { cameraSet, runCommand } from "@/ipc";
 import {
   instanceAddChild,
   instanceTransform,
+  configureInstance,
+  createLink,
+  type InstanceConfig,
   instantiatePrototype,
-  setInstanceHotspot,
+  instanceDelete,
 } from "@/prototypes/api";
 import type { DrawCmd, Entity, InstanceNode, PrototypeSummary, SelectionTarget, Snapshot } from "@/types";
 import { selectionTarget } from "@/types";
@@ -56,6 +59,7 @@ import {
   applyPoint,
   invertPlacement,
   occurrenceHotspots,
+  propertyOf,
   resolveInstances,
   transformDrawCmds,
   type ResolvedOccurrence,
@@ -69,7 +73,9 @@ import {
   drawHotspotHandle,
   drawInsertPreview,
   drawInstanceOverlay,
+  drawLink,
   drawMarquee,
+  drawPort,
   drawScriptErrorBadge,
   drawSelectionOverlay,
   type HotspotHandle,
@@ -81,6 +87,8 @@ import {
   pickEntity,
   type WorldPoint,
 } from "./hittest";
+import { baseClicks, basePose, latestOnly, type Pose } from "./construction";
+import { hitPort, linkCurve, linkEnds, nearCurve, portsOf, type Port } from "./ports";
 
 interface CanvasViewProps {
   snapshot: Snapshot | null;
@@ -95,6 +103,8 @@ interface CanvasViewProps {
    * canvas shows a "pick a prototype" hint and clicks do nothing.
    */
   insertPrototype?: PrototypeSummary | null;
+  /** The prototype the construct tool builds by clicks (`$CONSTRUCTION`). */
+  constructPrototype?: PrototypeSummary | null;
   /**
    * M16 (16.5): selected INSTANCE ids (the instance half of the §5.4
    * SelectionTarget selection — the entity half stays in `snapshot.selection`).
@@ -119,6 +129,8 @@ export interface ContextMenuRequest {
   world: { x: number; y: number };
   /** The selection the menu acts on ([] = empty canvas). */
   targets: SelectionTarget[];
+  /** The link under the pointer, if any. */
+  linkId?: number;
 }
 
 /** In-progress creation: press point + current drag point (+ ink path). */
@@ -171,8 +183,24 @@ type Drag =
   | { kind: "insert"; start: WorldPoint }
   /** M16 (16.5): drag-move of selected instances → `instance.transform`. */
   | { kind: "instanceMove"; start: WorldPoint; ids: number[]; starts: Map<number, [number, number]> }
-  /** M16 (16.5): instance hotspot operator drag → `prototype.hotspot.set`. */
-  | { kind: "instanceHotspot"; instanceId: number; key: string };
+  /** Hotspot drag: the object redraws while the handle moves. */
+  | { kind: "instanceHotspot"; instanceId: number; key: string }
+  /** Dragging a new link from a port. */
+  | { kind: "link"; from: Port }
+  /** Press during click construction (a drag completes the base). */
+  | { kind: "construct"; sx: number; sy: number };
+
+/** An object being built by clicks. */
+interface Construct {
+  prototype: PrototypeSummary;
+  /** The placed instance (created on the first click). */
+  id: Promise<number | null>;
+  first: WorldPoint;
+  /** `null` while the base is open, then the index of the hotspot step. */
+  step: number | null;
+  pose: Pose;
+  send: (config: Omit<InstanceConfig, "instanceId">) => Promise<void>;
+}
 
 /** Grab radius for hotspot handles (screen px). */
 const HOTSPOT_HIT_PX = 11;
@@ -197,7 +225,7 @@ const PICK_TOLERANCE_PX = 6;
 const INK_MIN_POINT_DIST = 2;
 
 /** Default sizes for click-committed entities (world units). */
-const DEFAULT_SIZES: Record<Exclude<Tool, "select" | "insert">, { w: number; h: number }> = {
+const DEFAULT_SIZES: Record<Exclude<Tool, "select" | "insert" | "construct">, { w: number; h: number }> = {
   rect: { w: 120, h: 80 },
   ellipse: { w: 120, h: 80 },
   line: { w: 100, h: 0 },
@@ -211,6 +239,7 @@ export function CanvasView({
   snap,
   prototypes,
   insertPrototype,
+  constructPrototype,
   selectedInstances,
   onInstanceSelectionChange,
   editContextId,
@@ -229,6 +258,13 @@ export function CanvasView({
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number; crossing: boolean } | null>(null);
   const [cursor, setCursor] = useState("default");
   const [spaceHeld, setSpaceHeld] = useState(false);
+  /** Click construction in progress. */
+  const constructRef = useRef<Construct | null>(null);
+  /** Hint shown while constructing: what the next click places. */
+  const [constructHint, setConstructHint] = useState<string | null>(null);
+  /** The port under the pointer and the link being dragged. */
+  const [hoverPort, setHoverPort] = useState<Port | null>(null);
+  const [linkDrag, setLinkDrag] = useState<{ from: Port; to: WorldPoint; target: Port | null } | null>(null);
   /** M16 insert placement: live pointer position (snapped), preview anchor. */
   const [insertCursor, setInsertCursor] = useState<WorldPoint | null>(null);
 
@@ -466,6 +502,25 @@ export function CanvasView({
     [occurrenceById, editCtxActive],
   );
 
+  /** Every visible slot port, and the links joining them. */
+  const ports = useMemo(
+    () =>
+      resolution.occurrences
+        .filter((o) => !editCtxActive || o.inside)
+        .flatMap((o) => portsOf(o, prototypes.find((p) => p.id === o.prototypeId))),
+    [resolution, prototypes, editCtxActive],
+  );
+  const links = useMemo(
+    () =>
+      (snapshot?.document.links ?? []).flatMap((link) => {
+        // a shared (static) slot has a port on every instance: use the linked one
+        const from = ports.find((p) => p.direction === "output" && p.instanceId === link.from.instance && p.key === link.from.slot);
+        const to = ports.find((p) => p.direction === "input" && p.instanceId === link.to.instance && p.key === link.to.slot);
+        return from && to ? [{ id: link.id, curve: linkCurve(from, to) }] : [];
+      }),
+    [snapshot?.document.links, ports],
+  );
+
   /** Instance hotspot handle under the pointer (screen-space, 16.5). */
   const hitInstanceHotspot = useCallback(
     (sx: number, sy: number, cam: Cam): { occ: ResolvedOccurrence; handle: ReturnType<typeof occurrenceHotspots>[number] } | null => {
@@ -479,7 +534,7 @@ export function CanvasView({
         drag && drag.instanceId === occ.instanceId
           ? new Map([[drag.key, drag.local]])
           : undefined;
-      for (const h of occurrenceHotspots(occ, proto, node?.hotspotValues, override)) {
+      for (const h of occurrenceHotspots(occ, proto, node, override)) {
         const s = {
           x: (h.world.x + cam.pan_x) * cam.zoom,
           y: (h.world.y + cam.pan_y) * cam.zoom,
@@ -670,17 +725,37 @@ export function CanvasView({
           drag && drag.instanceId === occ.instanceId
             ? new Map([[drag.key, drag.local]])
             : undefined;
-        for (const h of occurrenceHotspots(occ, proto, node?.hotspotValues, override)) {
+        for (const h of occurrenceHotspots(occ, proto, node, override)) {
           const hs: HotspotHandle = {
             key: h.key,
-            label: h.label,
-            mode: h.locked ? "Prototype" : "Instance",
+            label: h.shared ? `${h.label} (shared)` : h.label,
+            mode: h.shared ? "Prototype" : "Instance",
             point: h.world,
             shape: h.shape,
             color: h.color,
           };
-          drawHotspotHandle(ctx, hs, { x: 0, y: 0 }, camera, { active: !h.locked });
+          drawHotspotHandle(ctx, hs, { x: 0, y: 0 }, camera, { active: true });
         }
+      }
+    }
+
+    // ---- slot links and ports (DESIGN §5.5)
+    const selectedSet = new Set(selectedInstances ?? []);
+    for (const link of links) drawLink(ctx, link.curve, camera);
+    if (linkDrag) {
+      const end = linkDrag.target ?? linkDrag.to;
+      const [a, b] = linkDrag.from.direction === "output" ? [linkDrag.from, end] : [end, linkDrag.from];
+      drawLink(ctx, linkCurve(a, b), camera, { preview: true, highlight: !!linkDrag.target });
+    }
+    if (tool === "select" || linkDrag) {
+      for (const port of ports) {
+        const hot = [hoverPort, linkDrag?.from, linkDrag?.target].some(
+          (p) => p && p.instanceId === port.instanceId && p.key === port.key && p.direction === port.direction,
+        );
+        const named = hot || !!linkDrag || selectedSet.has(port.instanceId);
+        const values = snapshot?.slot_values?.[String(port.instanceId)];
+        const value = values?.[port.direction === "input" ? "inputs" : "outputs"]?.[port.key];
+        drawPort(ctx, port, camera, { highlight: hot, label: named ? portLabel(port.label, value) : undefined });
       }
     }
 
@@ -699,7 +774,7 @@ export function CanvasView({
     if (tool === "insert" && insertPrototype && insertCursor) {
       drawInsertPreview(ctx, insertPrototype.drawing ?? [], insertCursor, camera, dashPhase);
     }
-  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById]);
+  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag]);
 
   // ---- debounced camera sync to backend
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -742,6 +817,91 @@ export function CanvasView({
     [syncCamera, screenPos],
   );
 
+  /** Live update while a handle is dragged: only the newest point is sent. */
+  const sendHotspot = useMemo(() => latestOnly(configureInstance), []);
+
+  // ------------------------------------------------------------- construction
+
+  const stepHint = (c: Construct): string => {
+    const construction = c.prototype.construction!;
+    if (c.step == null) {
+      const second: Record<string, string> = { box: "the opposite corner", segment: "the end point", circle: "the radius" };
+      return second[construction.base] ?? "the position";
+    }
+    const key = construction.steps[c.step];
+    return c.prototype.hotspots.find((h) => h.key === key)?.label ?? key;
+  };
+
+  /** Move on to the next hotspot step, or finish the object. */
+  const advanceConstruction = (c: Construct) => {
+    c.step = c.step == null ? 0 : c.step + 1;
+    if (c.step < c.prototype.construction!.steps.length) {
+      setConstructHint(stepHint(c));
+      return;
+    }
+    constructRef.current = null;
+    setConstructHint(null);
+    void c.id.then((id) => {
+      if (id == null) return;
+      onInstanceSelectionChange?.([id]);
+      onCommandRun();
+    });
+  };
+
+  /** The pointer moved (or clicked) at `world`: update the unfinished object. */
+  const shapeConstruction = (c: Construct, world: WorldPoint): Promise<void> => {
+    if (c.step == null) {
+      const size = {
+        width: Number(propertyOf(c.prototype, undefined, "width")) || 140,
+        height: Number(propertyOf(c.prototype, undefined, "height")) || 90,
+      };
+      const moved = Math.hypot(world.x - c.first.x, world.y - c.first.y) * cameraRef.current.zoom >= CLICK_THRESHOLD_PX;
+      c.pose = basePose(c.prototype.construction!.base, c.first, moved ? world : null, size);
+      const { origin, axisU, axisV, properties } = c.pose;
+      return c.send({ origin, axisU, axisV, properties });
+    }
+    const local = applyPoint(invertPlacement(c.pose), [world.x, world.y]);
+    return c.send({ hotspots: { [c.prototype.construction!.steps[c.step]]: local } });
+  };
+
+  const constructionClick = (world: WorldPoint) => {
+    const prototype = constructPrototype;
+    if (!prototype?.construction) return;
+    let c = constructRef.current;
+    if (!c) {
+      const id = instantiatePrototype(prototype.id, world.x, world.y);
+      const send = latestOnly(async (config: Omit<InstanceConfig, "instanceId">) => {
+        const instanceId = await id;
+        if (instanceId != null) await configureInstance({ instanceId, ...config });
+      });
+      const pose = basePose("point", world, null, { width: 0, height: 0 });
+      c = { prototype, id, send, first: world, step: null, pose };
+      constructRef.current = c;
+      void id.then(onCommandRun).catch((err) => console.error("construct: placement failed:", err));
+      if (baseClicks(prototype.construction.base) === 1) {
+        void shapeConstruction(c, world);
+        advanceConstruction(c);
+      } else {
+        setConstructHint(stepHint(c));
+      }
+      return;
+    }
+    void shapeConstruction(c, world);
+    advanceConstruction(c);
+  };
+
+  // leaving the tool (Escape) or switching shapes discards the unfinished object
+  useEffect(() => {
+    const c = constructRef.current;
+    if (!c || (tool === "construct" && c.prototype.id === constructPrototype?.id)) return;
+    constructRef.current = null;
+    setConstructHint(null);
+    void c.id
+      .then((id) => (id == null ? undefined : instanceDelete(id)))
+      .then(onCommandRun)
+      .catch((err) => console.error("construct: cancel failed:", err));
+  }, [tool, constructPrototype?.id, onCommandRun]);
+
   // ------------------------------------------------------------- press
   const onPointerDown = useCallback(
     (ev: React.PointerEvent) => {
@@ -764,6 +924,12 @@ export function CanvasView({
       if (tool === "insert") {
         dragRef.current = { kind: "insert", start: world };
         setInsertCursor(snap ? snapPoint(world) : world);
+        return;
+      }
+
+      if (tool === "construct") {
+        dragRef.current = { kind: "construct", sx, sy };
+        constructionClick(snap ? snapPoint(world) : world);
         return;
       }
 
@@ -822,12 +988,21 @@ export function CanvasView({
         }
       }
 
+      // 1.55) slot ports: drag from one to another to link them
+      const port = hitPort(ports, world, HOTSPOT_HIT_PX / cam.zoom);
+      if (port) {
+        dragRef.current = { kind: "link", from: port };
+        setLinkDrag({ from: port, to: world, target: null });
+        setCursor("crosshair");
+        return;
+      }
+
       // 1.6) M16 (16.5): hotspot OPERATOR handles of the single selected
       // instance — drag updates the prototype-local current (inverse
       // placement transform), the derived operator previews client-side,
       // release commits `prototype.hotspot.set {instanceId, key, current}`.
       const instHs = hitInstanceHotspot(sx, sy, cam);
-      if (instHs && !instHs.handle.locked) {
+      if (instHs) {
         dragRef.current = {
           kind: "instanceHotspot",
           instanceId: instHs.handle.instanceId,
@@ -904,7 +1079,7 @@ export function CanvasView({
       dragRef.current = { kind: "marquee", start: world, current: world, additive: ev.shiftKey };
       setMarquee({ x: world.x, y: world.y, w: 0, h: 0, crossing: false });
     },
-    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onInstanceSelectionChange, occurrenceById],
+    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onInstanceSelectionChange, occurrenceById, ports, constructPrototype],
   );
 
   // ------------------------------------------------------------- move
@@ -924,6 +1099,17 @@ export function CanvasView({
           setInsertCursor(snap ? snapPoint(world) : world);
           return;
         }
+        if (tool === "construct") {
+          const c = constructRef.current;
+          if (c) void shapeConstruction(c, snap ? snapPoint(world) : world);
+          return;
+        }
+        const over = tool === "select" ? hitPort(ports, world, HOTSPOT_HIT_PX / cam.zoom) : null;
+        setHoverPort(over);
+        if (over) {
+          setCursor("crosshair");
+          return;
+        }
         const entities = activeEntities;
         const selection = snapshot?.selection ?? [];
         const hs = hitHotspot(entities, selection, sx, sy, cam);
@@ -935,7 +1121,7 @@ export function CanvasView({
         // M16 (16.5): instance operator handles + instance bodies
         const ihs = hitInstanceHotspot(sx, sy, cam);
         if (ihs) {
-          setCursor(ihs.handle.locked ? "not-allowed" : "grab");
+          setCursor("grab");
           return;
         }
         if (pickInstanceOccurrence(world, PICK_TOLERANCE_PX / cam.zoom)) {
@@ -1009,6 +1195,20 @@ export function CanvasView({
           if (!occ) return;
           const local = applyPoint(invertPlacement(occ.world), [world.x, world.y]);
           setPreview({ instanceHotspot: { instanceId: drag.instanceId, key: drag.key, local } });
+          // the script redraws the object while the handle moves
+          void sendHotspot({ instanceId: drag.instanceId, hotspots: { [drag.key]: local } }).then(onCommandRun);
+          return;
+        }
+        case "construct": {
+          const c = constructRef.current;
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          if (c) void shapeConstruction(c, snap ? snapPoint(world) : world);
+          return;
+        }
+        case "link": {
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          const over = hitPort(ports, world, HOTSPOT_HIT_PX / cam.zoom);
+          setLinkDrag({ from: drag.from, to: world, target: over && linkEnds(drag.from, over) ? over : null });
           return;
         }
         case "resize": {
@@ -1065,7 +1265,7 @@ export function CanvasView({
         }
       }
     },
-    [screenToWorld, screenPos, syncCamera, snapshot, tool, snap, spaceHeld, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, occurrenceById],
+    [screenToWorld, screenPos, syncCamera, snapshot, tool, snap, spaceHeld, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, occurrenceById, ports, constructPrototype, sendHotspot, onCommandRun],
   );
 
   // ------------------------------------------------------------- release
@@ -1121,14 +1321,40 @@ export function CanvasView({
           return;
         }
         case "instanceHotspot": {
-          // M16 (16.5): commit the dragged current — `prototype.hotspot.set
-          // {instanceId, key, current}` (api.ts tolerates the flat x/y shape).
+          // commit the release point; keep the preview until it is applied
           const pv = preview?.instanceHotspot;
-          setPreview(null);
-          if (!pv || pv.instanceId !== drag.instanceId || pv.key !== drag.key) return;
-          void setInstanceHotspot(pv.instanceId, pv.key, pv.local[0], pv.local[1])
+          if (!pv || pv.instanceId !== drag.instanceId || pv.key !== drag.key) {
+            setPreview(null);
+            return;
+          }
+          void sendHotspot({ instanceId: pv.instanceId, hotspots: { [pv.key]: pv.local } }).then(() => {
+            onCommandRun();
+            if (dragRef.current == null) setPreview(null);
+          });
+          return;
+        }
+        case "construct": {
+          // press-drag-release also completes the base, like the basic tools
+          const c = constructRef.current;
+          const { sx, sy } = screenPos(ev.clientX, ev.clientY);
+          if (c && c.step == null && Math.hypot(sx - drag.sx, sy - drag.sy) >= CLICK_THRESHOLD_PX) {
+            const world = screenToWorld(ev.clientX, ev.clientY, cam);
+            constructionClick(snap ? snapPoint(world) : world);
+          }
+          return;
+        }
+        case "link": {
+          setLinkDrag(null);
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          const over = hitPort(ports, world, HOTSPOT_HIT_PX / cam.zoom);
+          const ends = over && linkEnds(drag.from, over);
+          if (!ends) return;
+          void createLink(
+            { instance: ends.from.instanceId, slot: ends.from.key },
+            { instance: ends.to.instanceId, slot: ends.to.key },
+          )
             .then(onCommandRun)
-            .catch((err) => console.error("instance hotspot.set failed (m16-backend lane?):", err));
+            .catch((err) => console.error("link.create failed:", err));
           return;
         }
         case "resize": {
@@ -1234,7 +1460,7 @@ export function CanvasView({
         }
       }
     },
-    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, onInstanceSelectionChange],
+    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, onInstanceSelectionChange, ports, constructPrototype, sendHotspot],
   );
 
   const onPointerCancel = useCallback(() => {
@@ -1243,6 +1469,7 @@ export function CanvasView({
     setMarquee(null);
     setPreview(null);
     setInsertCursor(null);
+    setLinkDrag(null);
   }, []);
 
   // insert placement is tool-scoped: leaving the tool clears the preview
@@ -1274,6 +1501,11 @@ export function CanvasView({
     const tolerance = PICK_TOLERANCE_PX / cam.zoom;
     const entityIds = snapshot?.selection ?? [];
     const instanceIds = selectedInstances ?? [];
+    const link = links.find((l) => nearCurve(l.curve, world, tolerance));
+    if (link) {
+      onContextMenu?.({ x: ev.clientX, y: ev.clientY, world, targets: [], linkId: link.id });
+      return;
+    }
     const hit = pickEntity(activeEntities, world, tolerance);
     const occ = hit ? null : pickInstanceOccurrence(world, tolerance);
     let targets: SelectionTarget[] = [];
@@ -1349,11 +1581,25 @@ export function CanvasView({
           Inserting <span className="font-medium text-foreground">{insertPrototype.name}</span> — click to place, Esc to cancel
         </div>
       )}
+      {tool === "construct" && constructPrototype && (
+        <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded bg-muted/90 px-2 py-1 text-[11px] text-muted-foreground">
+          <span className="font-medium text-foreground">{constructPrototype.name}</span> — click{" "}
+          {constructHint ?? (constructPrototype.construction?.base === "circle" ? "the centre" : constructPrototype.construction?.base === "point" ? "the position" : "the first point")}
+          {" · "}Esc {constructHint ? "cancels" : "finishes"}
+        </div>
+      )}
       <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-muted/70 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
         {zoomLabel}{snap ? " · snap 25" : ""}
       </div>
     </div>
   );
+}
+
+/** `label` or `label = value`, shortened. */
+function portLabel(label: string, value: unknown): string {
+  if (value === null || value === undefined) return label;
+  const text = typeof value === "object" ? JSON.stringify(value) : String(value);
+  return `${label} = ${text.length > 24 ? `${text.slice(0, 23)}…` : text}`;
 }
 
 // ------------------------------------------------------- hover cursor helper
@@ -1398,7 +1644,7 @@ function commitArgs(
   isClick: boolean,
   snap: boolean,
 ): Record<string, unknown> {
-  if (tool === "select" || tool === "insert") return {}; // not a creation tool; no commit path
+  if (tool === "select" || tool === "insert" || tool === "construct") return {}; // no commit path here
   const s = draft.start;
   const c = draft.current;
   const sn = (p: WorldPoint) => (snap ? snapPoint(p) : p);
@@ -1425,7 +1671,7 @@ function commitArgs(
   }
 
   if (isClick) {
-    const def = DEFAULT_SIZES[tool as Exclude<Tool, "select" | "insert" | "line" | "ink">];
+    const def = DEFAULT_SIZES[tool as Exclude<Tool, "select" | "insert" | "construct" | "line" | "ink">];
     return { x: s.x, y: s.y, w: def.w, h: def.h, text: tool === "text" ? "Text" : undefined };
   }
   // dragged: normalize so w/h are positive regardless of drag direction

@@ -1773,6 +1773,41 @@ export default Gauge;
     }
 
     #[test]
+    fn e2e_a_feedback_cycle_of_links_is_cut_off() {
+        use firecanvas_core::SlotRef;
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping e2e: bun not available");
+            return;
+        }
+        let env = Arc::new(TestEnv::new());
+        let source = r#"
+            $INPUT("in", "In", 0);
+            $OUTPUT("out", "Out", 0);
+            export const onCreate = ({ inputs, outputs }) => { outputs.out = Number(inputs.in) + 1; };
+            export const onUpdate = onCreate;
+        "#;
+        let proto = crate::prototypes::library::create_blank(&env.state, "Counter");
+        env.state.doc.lock().unwrap().prototype_mut(proto).unwrap().source = source.into();
+        let a = crate::prototypes::instantiate(&env.state, proto, 0.0, 0.0).unwrap();
+        let b = crate::prototypes::instantiate(&env.state, proto, 50.0, 0.0).unwrap();
+        let sup = test_supervisor(&env);
+        sup.ensure_running().expect("sidecar spawns");
+        wait_for("the slots to be declared", || {
+            env.state.doc.lock().unwrap().prototype(proto).unwrap().slots.len() == 2
+        });
+        let end = |instance, slot: &str| SlotRef { instance, slot: slot.into() };
+        for (from, to) in [(a, b), (b, a)] {
+            let (_, changed) = interface::link_create(&env.state, end(from, "out"), end(to, "in")).unwrap();
+            sup.run_changed_inputs(changed);
+        }
+        wait_for("the cycle to be reported", || {
+            let frames = env.state.script_frames.lock().unwrap();
+            frames.values().any(|f| f.error.as_ref().is_some_and(|e| e.message.contains("link cycle")))
+        });
+        sup.shutdown();
+    }
+
+    #[test]
     fn e2e_slider_drives_a_linked_display() {
         use firecanvas_core::SlotRef;
         if std::process::Command::new("bun").arg("--version").output().is_err() {

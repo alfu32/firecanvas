@@ -35,7 +35,7 @@ import { PrototypeEditorDialog } from "@/components/PrototypeEditorDialog";
 import { TemplateGalleryDialog } from "@/components/TemplateGalleryDialog";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { fetchSnapshot, onDocumentChanged, onScriptFrames, runCommand } from "@/ipc";
+import { fetchSnapshot, onDocumentChanged, onScriptFrames, onSlotValues, runCommand } from "@/ipc";
 import {
   enterEditContext as enterEditContextApi,
   exitEditContext,
@@ -90,6 +90,8 @@ export function App() {
   // ---- M16 (16.4): insert-placement mode — the prototype the Insert tool
   // places (chosen by double-clicking a row in the Prototypes browser).
   const [insertProtoId, setInsertProtoId] = useState<number | null>(null);
+  /** The prototype the construct tool builds by clicks. */
+  const [constructProtoId, setConstructProtoId] = useState<number | null>(null);
 
   // ---- M16 (16.4): edit context (in-place definition editing).
   // `document.editContext` arrives with the m16-core/m16-backend lanes; until
@@ -162,13 +164,18 @@ export function App() {
       .finally(() => inFlight.current.delete(live));
   }, []);
 
-  // initial load + keep in sync with backend mutations
+  // initial load + keep in sync with backend mutations (prototypes included:
+  // a script's declarations change them)
+  const refreshPrototypes = protoState.refresh;
   useEffect(() => {
     reload();
     let unlisten: (() => void) | undefined;
-    void onDocumentChanged(reload).then((u) => (unlisten = u));
+    void onDocumentChanged(() => {
+      reload();
+      refreshPrototypes();
+    }).then((u) => (unlisten = u));
     return () => unlisten?.();
-  }, [reload]);
+  }, [reload, refreshPrototypes]);
 
   // live script frames (M6.12): merge each `script-frames` payload into the
   // snapshot state so drawables/UI/errors repaint immediately.
@@ -180,6 +187,23 @@ export function App() {
     }).then((u) => (unlisten = u));
     return () => unlisten?.();
   }, []);
+
+  // slot values changed (a script published an output): refresh them, at
+  // most a few times a second
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    void onSlotValues(() => {
+      timer ??= setTimeout(() => {
+        timer = null;
+        reload();
+      }, 150);
+    }).then((u) => (unlisten = u));
+    return () => {
+      if (timer) clearTimeout(timer);
+      unlisten?.();
+    };
+  }, [reload]);
 
   // ---- M16 (16.4): Close Object — `prototype.edit.exit` through the
   // registry, graceful unavailability: until the m16-backend lane registers
@@ -381,21 +405,28 @@ export function App() {
   );
   const editBuiltin = useCallback((key: string) => openEditor("prototype.library.import", { key }), [openEditor]);
 
-  /** Copy a built-in into the document, place it and select the placement. */
+  /**
+   * Copy a built-in into the document, then either place it at `at` (context
+   * menu) or let the user construct it by clicking on the canvas.
+   */
   const insertBuiltin = useCallback(
     (key: string, at?: { x: number; y: number }) => {
       void (async () => {
         const { prototypeId } = (await runCommand("prototype.library.import", { key })) as { prototypeId: number };
-        // without a point: roughly centred in the view
-        const point = at ?? { x: placement.x - 60, y: placement.y - 50 };
-        const id = await instantiatePrototype(prototypeId, point.x, point.y);
         await runCommand("selection.set", { targets: [] });
-        setSelectedInstances(id == null ? [] : [id]);
-        setTool("select");
+        if (at) {
+          const id = await instantiatePrototype(prototypeId, at.x, at.y);
+          setSelectedInstances(id == null ? [] : [id]);
+          setTool("select");
+        } else {
+          setSelectedInstances([]);
+          setConstructProtoId(prototypeId);
+          setTool("construct");
+        }
         refreshAll();
       })().catch((err) => console.error("insert built-in failed:", err));
     },
-    [placement, refreshAll],
+    [refreshAll],
   );
 
   const describeInstance = useCallback(
@@ -413,6 +444,11 @@ export function App() {
     const node = roots.find((n) => n.id === selectedInstances[0]);
     return node ? describeInstance(node) : null;
   }, [selectedInstances, snapshot?.document.instances, prototypes, describeInstance]);
+
+  const constructPrototype = useMemo(
+    () => prototypes.find((p) => p.id === constructProtoId) ?? null,
+    [prototypes, constructProtoId],
+  );
 
   const actionsFor = (targets: SelectionTarget[], instance: SelectedInstance | null) =>
     buildActionGroups({
@@ -435,6 +471,7 @@ export function App() {
       editPrototypeScript: setEditorProtoId,
       library,
       insertBuiltin,
+      constructing: tool === "construct" ? (constructPrototype?.name ?? null) : null,
       openComponents: () => setGalleryOpen(true),
       openCommands: () => setPaletteOpen(true),
       snap,
@@ -448,7 +485,18 @@ export function App() {
 
   /** Right-click menu for the picked targets (or the empty canvas). */
   const menuSections = (request: ContextMenuRequest): MenuItem[][] => {
-    const { targets, world } = request;
+    const { targets, world, linkId } = request;
+    if (linkId != null) {
+      return [[
+        {
+          id: "link.delete",
+          label: "Remove link",
+          icon: "unlink",
+          title: "Disconnect this output from this input",
+          run: () => dispatch("link.delete", { linkId }),
+        },
+      ]];
+    }
     const only = targets.length === 1 && targets[0].type === "instance" ? targets[0].id : null;
     const node = only == null ? undefined : snapshot?.document.instances?.find((n) => n.id === only);
     const g = actionsFor(targets, node ? describeInstance(node) : null);
@@ -505,8 +553,13 @@ export function App() {
     [prototypes, editContextId],
   );
   const startInsertPlacement = useCallback((p: PrototypeSummary) => {
-    setInsertProtoId(p.id);
-    setTool("insert");
+    if (p.construction) {
+      setConstructProtoId(p.id);
+      setTool("construct");
+    } else {
+      setInsertProtoId(p.id);
+      setTool("insert");
+    }
   }, []);
 
   return (
@@ -537,6 +590,7 @@ export function App() {
                 snap={snap}
                 prototypes={prototypes}
                 insertPrototype={insertPrototype}
+                constructPrototype={constructPrototype}
                 selectedInstances={selectedInstances}
                 onInstanceSelectionChange={setSelectedInstances}
                 editContextId={editContextId}

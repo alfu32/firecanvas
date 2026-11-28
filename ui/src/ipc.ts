@@ -75,6 +75,12 @@ export async function onScriptFrames(
   return unlisten;
 }
 
+/** A script published new output slot values. */
+export async function onSlotValues(cb: () => void): Promise<() => void> {
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen("slot-values", cb);
+}
+
 /**
  * Forward a component-UI control event to the script host (PROTOCOL §2.9):
  * UI → backend → `UiEvent` → worker → `onUiChanged`. This is the transport

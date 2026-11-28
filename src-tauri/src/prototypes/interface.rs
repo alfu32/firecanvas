@@ -2,7 +2,7 @@
 //! script declared to its prototype, carrying slot values along links, and
 //! the ops behind the link / slot / construction commands.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use firecanvas_core::{
     Document, HotspotDef, HotspotMode, InstanceId, PrototypeId, PrototypeProperty,
@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 
 use super::{all_nodes, all_placements_of, prune_instance_leftovers};
 use crate::script::protocol::{Declaration, DeclarationsMsg};
-use crate::state::{AppState, SlotState};
+use crate::state::{AppState, InstanceSlots, SlotState};
 
 /// Keep a value the user edited; otherwise follow the script's default.
 fn merged_default(
@@ -251,6 +251,26 @@ pub fn dispatch_slots(state: &AppState, doc: &Document, id: InstanceId) -> (Opti
     )
 }
 
+/// Every instance's slot values (the document snapshot's `slot_values`).
+pub fn snapshot_slots(state: &AppState, doc: &Document) -> HashMap<InstanceId, InstanceSlots> {
+    let slots = state.slots.lock().expect("slots mutex poisoned");
+    all_nodes(doc)
+        .into_iter()
+        .filter(|id| {
+            doc.find_instance(*id)
+                .and_then(|n| doc.prototype(n.prototype))
+                .is_some_and(|p| !p.slots.is_empty())
+        })
+        .map(|id| {
+            let values = InstanceSlots {
+                inputs: doc.resolved_inputs(id, &slots.outputs),
+                outputs: doc.resolved_outputs(id, &slots.outputs),
+            };
+            (id, values)
+        })
+        .collect()
+}
+
 /// `link.create`.
 pub fn link_create(
     state: &AppState,
@@ -436,6 +456,35 @@ mod tests {
         assert_eq!(link_delete(&state, link).unwrap(), vec![(b, "value".to_string())]);
         assert_eq!(slot_set(&state, b, "value", &json!(3)).unwrap(), vec![(b, "value".to_string())]);
         assert!(slot_set(&state, b, "nope", &json!(3)).is_err());
+    }
+
+    #[test]
+    fn hand_added_slots_save_survive_declarations_and_round_trip() {
+        let state = AppState::new();
+        let (proto, a) = object(&state);
+        let (_, b) = object(&state);
+        let patch: crate::prototypes::PrototypeUpdatePatch = serde_json::from_value(json!({
+            "slots": [{ "key": "in", "label": "In", "direction": "input", "scope": "instance", "default": 1 }]
+        }))
+        .unwrap();
+        let patch = patch.or(Default::default());
+        crate::prototypes::prototype_update(&state, proto, &patch).unwrap();
+        apply_declarations(&state, &declarations(a, json!([number("n", 1)])));
+        apply_declarations(&state, &declarations(b, json!([
+            { "type": "slot", "key": "out", "label": "Out", "direction": "output", "scope": "instance", "default": 2 }
+        ])));
+        let end = |instance, slot: &str| SlotRef { instance, slot: slot.into() };
+        link_create(&state, end(b, "out"), end(a, "in")).unwrap();
+
+        let path = std::env::temp_dir().join(format!("fc-slots-{}.fcx", std::process::id()));
+        crate::ops::save_document(&state, Some(&path)).unwrap();
+        let loaded = AppState::new();
+        crate::ops::open_document(&loaded, &path).unwrap();
+        std::fs::remove_file(&path).ok();
+        let doc = loaded.doc.lock().unwrap();
+        assert_eq!(doc.links.len(), 1);
+        assert_eq!(doc.resolved_inputs(a, &Default::default())["in"], json!(2));
+        assert!(doc.prototype(proto).unwrap().slot("in", SlotDirection::Input).is_some());
     }
 
     #[test]

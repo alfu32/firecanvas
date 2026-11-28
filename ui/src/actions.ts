@@ -11,7 +11,7 @@ import type { AppTheme } from "@/theme";
 import type { SelectionTarget } from "@/types";
 
 /** Canvas tools; "select" is the default (DESIGN.md §4). */
-export type Tool = "select" | "rect" | "ellipse" | "line" | "ink" | "text" | "insert";
+export type Tool = "select" | "rect" | "ellipse" | "line" | "ink" | "text" | "insert" | "construct";
 
 export const DEFAULT_TOOL: Tool = "select";
 
@@ -65,7 +65,10 @@ export interface ActionContext {
   editPrototypeInPlace: (prototypeId: number) => void;
   editPrototypeScript: (prototypeId: number) => void;
   library: LibraryEntry[];
+  /** Start placing a built-in by clicks. */
   insertBuiltin: (key: string) => void;
+  /** Name of the prototype the construct tool is building. */
+  constructing: string | null;
   openComponents: () => void;
   openCommands: () => void;
   snap: boolean;
@@ -232,7 +235,8 @@ export function buildActionGroups(ctx: ActionContext) {
         id: `library.${e.key}`,
         label: e.name,
         icon: "prototype" as const,
-        title: `Insert “${e.name}” at the centre of the view`,
+        title: `Draw “${e.name}” by clicking on the canvas`,
+        active: ctx.constructing === e.name,
         run: () => ctx.insertBuiltin(e.key),
       })),
   }));

@@ -15,6 +15,7 @@ import type { DrawCmd, Entity } from "@/types";
 import type { Cam, AnyHandle } from "./editing";
 import { handleScreenPositions, worldToScreen } from "./editing";
 import { entityCenter, rotateAround, entityPoints, type WorldPoint } from "./hittest";
+import type { Curve } from "./ports";
 
 /** The canvas surface is always white, whatever the app theme is. */
 export const CANVAS_BG = "#ffffff";
@@ -548,8 +549,8 @@ export function drawHotspotHandle(
   if (hs.label) {
     ctx.font = "10px ui-monospace, monospace";
     ctx.fillStyle = "#334155";
-    ctx.textBaseline = "bottom";
-    ctx.fillText(hs.label, s.x + 8, s.y - 4);
+    ctx.textBaseline = "top";
+    ctx.fillText(hs.label, s.x + 8, s.y + 4);
   }
   ctx.restore();
 }
@@ -874,3 +875,57 @@ export function drawInstanceOverlay(
 
 /** Convenience re-export for consumers that need the handle type at call sites. */
 export type { AnyHandle };
+
+// ------------------------------------------------------------ slots and links
+
+/** A link from an output to an input (also the preview while dragging one). */
+export function drawLink(
+  ctx: CanvasRenderingContext2D,
+  curve: Curve,
+  cam: Cam,
+  opts: { highlight?: boolean; preview?: boolean } = {},
+) {
+  const [a, b, c, d] = curve.map(([x, y]) => worldToScreen({ x, y }, cam));
+  ctx.save();
+  ctx.strokeStyle = opts.highlight ? ACCENT_DARK : "#7c3aed";
+  ctx.lineWidth = opts.highlight ? 2.5 : 1.75;
+  if (opts.preview) ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.bezierCurveTo(b.x, b.y, c.x, c.y, d.x, d.y);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** A slot port: hollow for inputs, filled for outputs; square when shared. */
+export function drawPort(
+  ctx: CanvasRenderingContext2D,
+  port: { x: number; y: number; direction: "input" | "output"; shared: boolean },
+  cam: Cam,
+  opts: { label?: string; highlight?: boolean } = {},
+) {
+  const s = worldToScreen(port, cam);
+  const r = opts.highlight ? 6.5 : 4.5;
+  ctx.save();
+  ctx.beginPath();
+  if (port.shared) ctx.rect(s.x - r, s.y - r, r * 2, r * 2);
+  else ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = port.direction === "output" ? "#7c3aed" : "#ffffff";
+  ctx.fill();
+  ctx.strokeStyle = opts.highlight ? ACCENT_DARK : "#7c3aed";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  if (opts.label) {
+    const input = port.direction === "input";
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = input ? "right" : "left";
+    const x = s.x + (input ? -r - 4 : r + 4);
+    const width = ctx.measureText(opts.label).width;
+    ctx.fillStyle = "rgba(255,255,255,0.88)";
+    ctx.fillRect(input ? x - width - 2 : x - 2, s.y - 7, width + 4, 14);
+    ctx.fillStyle = "#4c1d95";
+    ctx.fillText(opts.label, x, s.y);
+  }
+  ctx.restore();
+}

@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { runCommand } from "@/ipc";
-import type { HotspotDef, PrototypeSummary, PrototypeProperty, InstanceNode } from "@/types";
+import type { HotspotDef, PrototypeSummary, PrototypeProperty, InstanceNode, SlotDef, SlotRef } from "@/types";
 
 /** Thrown when the proto-core backend commands are not available (yet). */
 export class PrototypeBackendUnavailable extends Error {
@@ -112,6 +112,11 @@ export function wireProperty(p: PrototypeProperty): Record<string, unknown> {
   };
 }
 
+/** Wire scope tags are lowercase; the UI uses the capitalized names. */
+function scopeName(v: unknown): "Instance" | "Prototype" {
+  return String(v).toLowerCase() === "prototype" ? "Prototype" : "Instance";
+}
+
 /** Normalize one `prototype.list` entry into [`PrototypeSummary`]. */
 function normalizeProto(raw: unknown): PrototypeSummary | null {
   if (!raw || typeof raw !== "object") return null;
@@ -125,8 +130,12 @@ function normalizeProto(raw: unknown): PrototypeSummary | null {
     drawing: Array.isArray(r.drawing) ? (r.drawing as PrototypeSummary["drawing"]) : [],
     properties: Array.isArray(r.properties) ? r.properties.map(normalizeProperty) : [],
     hotspots: Array.isArray(r.hotspots)
-      ? (r.hotspots as HotspotDef[]).map((h) => ({ ...h, mode: String(h.mode).toLowerCase() === "prototype" ? "Prototype" : "Instance" }))
+      ? (r.hotspots as HotspotDef[]).map((h) => ({ ...h, mode: scopeName(h.mode) }))
       : [],
+    slots: Array.isArray(r.slots)
+      ? (r.slots as SlotDef[]).map((s) => ({ ...s, scope: scopeName(s.scope) }))
+      : [],
+    construction: (r.construction as PrototypeSummary["construction"]) ?? null,
     // M16 (§5.4): recursive placement count + definition children — read
     // defensively; absent until the m16-backend lane lands.
     occurrences: num(r.occurrences) ?? undefined,
@@ -191,7 +200,7 @@ export async function instantiatePrototype(
  */
 export async function updatePrototype(
   prototypeId: number,
-  patch: Partial<Pick<PrototypeSummary, "name" | "source" | "drawing" | "hotspots" | "properties">>,
+  patch: Partial<Pick<PrototypeSummary, "name" | "source" | "drawing" | "hotspots" | "properties" | "slots">>,
 ): Promise<void> {
   await runTolerant("prototype.update", {
     id: prototypeId,
@@ -201,6 +210,9 @@ export async function updatePrototype(
       ...(patch.hotspots
         ? { hotspots: patch.hotspots.map((h) => ({ ...h, mode: String(h.mode).toLowerCase() })) }
         : {}),
+      ...(patch.slots
+        ? { slots: patch.slots.map((s) => ({ ...s, scope: String(s.scope).toLowerCase() })) }
+        : {}),
     },
   });
 }
@@ -208,6 +220,35 @@ export async function updatePrototype(
 export async function deletePrototype(prototypeId: number): Promise<void> {
   // Backend arg shape: `EntityIdArgs { id }`.
   await runTolerant("prototype.delete", { id: prototypeId });
+}
+
+// ------------------------------------------------------- slots, links, clicks
+
+/** One atomic placement update (used while dragging and constructing). */
+export interface InstanceConfig {
+  instanceId: number;
+  origin?: [number, number];
+  axisU?: [number, number];
+  axisV?: [number, number];
+  properties?: Record<string, unknown>;
+  /** Object-local points. */
+  hotspots?: Record<string, [number, number]>;
+}
+
+export async function configureInstance(config: InstanceConfig): Promise<void> {
+  await runCommand("instance.configure", config);
+}
+
+export async function createLink(from: SlotRef, to: SlotRef): Promise<void> {
+  await runCommand("link.create", { from, to });
+}
+
+export async function deleteLink(linkId: number): Promise<void> {
+  await runCommand("link.delete", { linkId });
+}
+
+export async function setSlotValue(instanceId: number, key: string, value: unknown): Promise<void> {
+  await runCommand("prototype.slot.set", { instanceId, key, value });
 }
 
 // ------------------------------------------------------- edit context (M16)
