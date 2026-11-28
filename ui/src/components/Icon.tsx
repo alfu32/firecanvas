@@ -30,7 +30,8 @@ export type IconName =
   | "command"
   | "sun"
   | "moon"
-  | "monitor";
+  | "monitor"
+  | "grid";
 
 export interface IconProps {
   name: IconName;

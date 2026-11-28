@@ -1,0 +1,229 @@
+/**
+ * Keybinding table (M5.11 / DESIGN.md §8.1): ONE data table binding key
+ * combos to **command ids / tool ids** — no bespoke hot-path handlers in
+ * components. The palette (M13), the keybinding editor and this table share
+ * the same registry semantics.
+ *
+ * A binding is `{ key, ctrl?, shift?, alt?, target, … }`:
+ * - `target: { kind: "tool" }` → sets the active canvas tool (local UI state;
+ *   entity *creation* itself is still dispatched by the canvas through the
+ *   registry `entity.create.*` on commit).
+ * - `target: { kind: "command" }` → dispatches a registry command via
+ *   `runCommand`. `perSelected: true` runs it once per selected entity with
+ *   per-entity args resolved by `argsFor` (data in the table, not in handlers).
+ * - `target: { kind: "ui" }` → the two UI-local actions that are not registry
+ *   commands (open the command panel).
+ *
+ * `document.undo` / `document.redo` are placeholders: the registry does not
+ * carry them yet (M-future); dispatch errors are swallowed with a note.
+ */
+
+import type { Entity } from "@/types";
+import type { Tool } from "@/components/Toolbar";
+
+export type BindingTarget =
+  | { kind: "tool"; tool: Tool }
+  | { kind: "command"; commandId: string }
+  | { kind: "ui"; action: "commandPanel" };
+
+export interface KeybindingEntry {
+  /** Stable name (keybinding editor / display). */
+  id: string;
+  /** Canonical key name: lowercase `ev.key` ("v", "delete", "arrowup", "escape"). */
+  key: string;
+  ctrl?: boolean;
+  shift?: boolean;
+  alt?: boolean;
+  target: BindingTarget;
+  /** Run once per selected entity (args resolved per entity). */
+  perSelected?: boolean;
+  /** Static args, or per-entity args when `perSelected` is set. */
+  args?: Record<string, unknown> | ((entity: Entity) => Record<string, unknown>);
+  /** Allow firing while focus is in a text field (default: skip there). */
+  allowInTextField?: boolean;
+  /** Human-readable hint (palette / keybinding editor). */
+  description: string;
+}
+
+/** Nudge distance in world units (plain arrows / shift+arrows). */
+export const NUDGE_SMALL = 1;
+export const NUDGE_LARGE = 10;
+
+/** The single keybinding table (order = match priority; first match wins). */
+export const KEYBINDINGS: KeybindingEntry[] = [
+  // ---- tools (select is also Escape's landing tool) ------------------------
+  { id: "tool.select", key: "v", target: { kind: "tool", tool: "select" }, description: "Select tool" },
+  { id: "tool.rect", key: "r", target: { kind: "tool", tool: "rect" }, description: "Rectangle tool" },
+  { id: "tool.ellipse", key: "o", target: { kind: "tool", tool: "ellipse" }, description: "Ellipse tool" },
+  { id: "tool.line", key: "l", target: { kind: "tool", tool: "line" }, description: "Line tool" },
+  { id: "tool.ink", key: "i", target: { kind: "tool", tool: "ink" }, description: "Ink tool" },
+  { id: "tool.text", key: "t", target: { kind: "tool", tool: "text" }, description: "Text tool" },
+  { id: "tool.escape", key: "escape", target: { kind: "tool", tool: "select" }, allowInTextField: true, description: "Back to select tool" },
+  {
+    id: "ui.commandPanel",
+    key: "p",
+    ctrl: true,
+    shift: true,
+    target: { kind: "ui", action: "commandPanel" },
+    allowInTextField: true,
+    description: "Open the command panel",
+  },
+
+  // ---- editing (registry commands) -----------------------------------------
+  {
+    id: "entity.delete",
+    key: "delete",
+    target: { kind: "command", commandId: "entity.delete" },
+    perSelected: true,
+    args: (e) => ({ id: e.id }),
+    description: "Delete selected entities",
+  },
+  {
+    id: "entity.delete.backspace",
+    key: "backspace",
+    target: { kind: "command", commandId: "entity.delete" },
+    perSelected: true,
+    args: (e) => ({ id: e.id }),
+    description: "Delete selected entities (Backspace)",
+  },
+  // undo/redo placeholders — registry entries arrive with the undo stack;
+  // failed dispatch is reported, not thrown.
+  {
+    id: "document.undo",
+    key: "z",
+    ctrl: true,
+    target: { kind: "command", commandId: "document.undo" },
+    description: "Undo (placeholder — undo stack pending)",
+  },
+  {
+    id: "document.redo",
+    key: "z",
+    ctrl: true,
+    shift: true,
+    target: { kind: "command", commandId: "document.redo" },
+    description: "Redo (placeholder — undo stack pending)",
+  },
+
+  // ---- nudge selection (arrows = 1 unit, shift+arrows = 10 units) ----------
+  ...nudgeEntries(),
+];
+
+/** Generate the eight arrow-nudge entries from one loop (still table data). */
+function nudgeEntries(): KeybindingEntry[] {
+  const dirs = [
+    { key: "arrowup", dx: 0, dy: -1, name: "up" },
+    { key: "arrowdown", dx: 0, dy: 1, name: "down" },
+    { key: "arrowleft", dx: -1, dy: 0, name: "left" },
+    { key: "arrowright", dx: 1, dy: 0, name: "right" },
+  ];
+  return dirs.flatMap((d) => [
+    {
+      id: `entity.nudge.${d.name}`,
+      key: d.key,
+      target: { kind: "command", commandId: "entity.update" } as BindingTarget,
+      perSelected: true,
+      args: (e: Entity) => ({ id: e.id, x: e.anchor.x + d.dx * NUDGE_SMALL, y: e.anchor.y + d.dy * NUDGE_SMALL }),
+      description: `Nudge selection ${d.name} by ${NUDGE_SMALL} unit`,
+    },
+    {
+      id: `entity.nudge.${d.name}.large`,
+      key: d.key,
+      shift: true,
+      target: { kind: "command", commandId: "entity.update" } as BindingTarget,
+      perSelected: true,
+      args: (e: Entity) => ({ id: e.id, x: e.anchor.x + d.dx * NUDGE_LARGE, y: e.anchor.y + d.dy * NUDGE_LARGE }),
+      description: `Nudge selection ${d.name} by ${NUDGE_LARGE} units`,
+    },
+  ]);
+}
+
+// ------------------------------------------------------------------ matching
+
+export interface KeyEventLike {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}
+
+/** Does the event match the entry's combo? (Ctrl ≈ Cmd for macOS users.) */
+export function matchesBinding(ev: KeyEventLike, entry: KeybindingEntry): boolean {
+  const key = ev.key.toLowerCase();
+  if (key !== entry.key) return false;
+  const ctrl = ev.ctrlKey || ev.metaKey;
+  if (!!entry.ctrl !== ctrl) return false;
+  if (!!entry.shift !== ev.shiftKey) return false;
+  if (!!entry.alt !== ev.altKey) return false;
+  return true;
+}
+
+/** First matching entry for the event, or null. */
+export function matchKeybinding(ev: KeyEventLike): KeybindingEntry | null {
+  for (const entry of KEYBINDINGS) {
+    if (matchesBinding(ev, entry)) return entry;
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------- context
+
+/** Everything the generic runner needs; provided once by `App`. */
+export interface KeybindingContext {
+  /** Currently selected entities (for `perSelected` resolution). */
+  selection: Entity[];
+  setTool: (tool: Tool) => void;
+  runCommand: (id: string, args?: unknown) => Promise<unknown>;
+  /** Refresh the snapshot after mutations. */
+  onChanged: () => void;
+  openCommandPanel: () => void;
+  /** True when the event focus is inside a text-entry widget. */
+  inTextField: boolean;
+}
+
+/**
+ * Generic runner — the ONLY key event handler in the app. Tool targets set
+ * the tool; command targets dispatch the registry (per-entity when declared);
+ * placeholder commands that are not registered yet fail softly.
+ */
+export function handleKeybinding(ev: KeyboardEvent, ctx: KeybindingContext): void {
+  const entry = matchKeybinding(ev);
+  if (!entry) return;
+  if (ctx.inTextField && !entry.allowInTextField) return;
+
+  ev.preventDefault();
+
+  switch (entry.target.kind) {
+    case "tool":
+      ctx.setTool(entry.target.tool);
+      return;
+    case "ui":
+      if (entry.target.action === "commandPanel") ctx.openCommandPanel();
+      return;
+    case "command": {
+      const { commandId } = entry.target;
+      const dispatches: Promise<unknown>[] = [];
+      if (entry.perSelected) {
+        for (const entity of ctx.selection) {
+          const args = typeof entry.args === "function" ? entry.args(entity) : entry.args;
+          dispatches.push(ctx.runCommand(commandId, args));
+        }
+      } else {
+        const args = typeof entry.args === "function" ? entry.args(undefined as never) : entry.args;
+        dispatches.push(ctx.runCommand(commandId, args));
+      }
+      void Promise.allSettled(dispatches).then(() => ctx.onChanged());
+      return;
+    }
+  }
+}
+
+/** Human-readable combo label (palette hints / keybinding editor, M13). */
+export function comboLabel(entry: KeybindingEntry): string {
+  const parts: string[] = [];
+  if (entry.ctrl) parts.push("Ctrl");
+  if (entry.alt) parts.push("Alt");
+  if (entry.shift) parts.push("Shift");
+  parts.push(entry.key === "escape" ? "Esc" : entry.key.charAt(0).toUpperCase() + entry.key.slice(1));
+  return parts.join("+");
+}

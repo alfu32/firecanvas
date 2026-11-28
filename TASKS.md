@@ -92,3 +92,15 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 - [ ] 13.2 Keybinding editor bound to command ids
 - [ ] 13.3 `--mcp` MCP server: `list_commands`, `run_command`, typed document tools
 - [ ] 13.4 Headless `firecanvas run <id> [--arg …]` CLI (incl. script dump for headless testing)
+
+## M14 — Object prototypes & hotspots (D-019, DESIGN §5.3)
+
+- [ ] 14.1 Core model: `Prototype`, `PrototypeProperty` (kind/scope/default), `HotspotDef` (reference/mode), `PrototypeRef` on Scripted entities; `.fcx` version bump + round-trip tests
+- [ ] 14.2 Backend ops + commands: `prototype.create_from_selection`, `prototype.list/update/delete/instantiate`, scoped property set, hotspot set; registry entries; `document.undo/redo` placeholder commands (clear NotImplemented until the undo milestone)
+- [ ] 14.3 Script integration: `args.prototype/properties/hotspots` in hooks; property + hotspot changes → `onUpdate` (`args.changed`); d.ts declarations (pairs with M7)
+- [ ] 14.4 Prototype browser UI: list + remove/rename/edit/instantiate
+- [ ] 14.5 Prototype editor: code (Monaco) + preview + drawing-canvas panels; hotspot reference placement
+- [ ] 14.6 Instance properties panel: declared properties as editors (scope-aware)
+- [ ] 14.7 Hotspots on canvas: instance current-point dragging; update pipeline
+- [ ] 14.8 "Prototype from selection" toolbar button + flow
+- [ ] 14.9 Backend gap: `EntityPatch` gains `font_weight` + `text_color` (ui-parity found; inspector font-weight editor currently disabled)

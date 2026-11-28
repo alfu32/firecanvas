@@ -4,11 +4,12 @@
 
 use std::path::Path;
 
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{json, Value};
 
 use firecanvas_core::{
     load_document, save_document as save_document_file, Camera, Document, Entity, EntityKind,
-    EntityId, Point, Size, TextData,
+    EntityId, Point, ScriptData, Size, Style, TextData,
 };
 
 use crate::state::{AppState, EntityPatch, ViewportSize};
@@ -72,14 +73,40 @@ pub fn save_document(state: &AppState, path: Option<&Path>) -> Result<String, St
 
 /// Parse the wire name of an entity kind (subset creatable in M5).
 pub fn parse_entity_kind(kind: &str) -> Result<EntityKind, String> {
+    parse_entity_kind_all(kind)
+}
+
+/// Parse the lowercase wire name of **any** core entity kind — the full
+/// surface the script `model.create` op (DESIGN §5.2) may target.
+pub fn parse_entity_kind_all(kind: &str) -> Result<EntityKind, String> {
     match kind {
         "rect" => Ok(EntityKind::Rect),
         "ellipse" => Ok(EntityKind::Ellipse),
         "line" => Ok(EntityKind::Line),
         "ink" => Ok(EntityKind::Ink),
         "text" => Ok(EntityKind::Text),
+        "image" => Ok(EntityKind::Image),
+        "table" => Ok(EntityKind::Table),
+        "screenshot" => Ok(EntityKind::Screenshot),
+        "scripted" => Ok(EntityKind::Scripted),
         other => Err(format!("unsupported entity kind: {other}")),
     }
+}
+
+/// The lowercase wire name of a kind (inverse of [`parse_entity_kind_all`]).
+pub fn entity_kind_wire_name(kind: EntityKind) -> String {
+    match kind {
+        EntityKind::Rect => "rect",
+        EntityKind::Ellipse => "ellipse",
+        EntityKind::Line => "line",
+        EntityKind::Ink => "ink",
+        EntityKind::Text => "text",
+        EntityKind::Image => "image",
+        EntityKind::Table => "table",
+        EntityKind::Screenshot => "screenshot",
+        EntityKind::Scripted => "scripted",
+    }
+    .to_string()
 }
 
 /// Create an entity of `kind` at world position (`x`, `y`) sized `w` × `h`.
@@ -133,6 +160,119 @@ pub fn create_entity(
 
     let id = doc.add(entity);
     Ok(id)
+}
+
+/// Full-fidelity entity creation: every field the script `model.create` op
+/// (DESIGN §5.2 / D-018) may set — kind, anchor, size, style, data, script —
+/// in one ops-layer call. Used by `model.create` and `component.create`.
+pub fn create_entity_full(
+    state: &AppState,
+    kind_wire: &str,
+    anchor: Point,
+    size: Size,
+    style: Option<Style>,
+    data: Value,
+    script: Option<ScriptData>,
+) -> Result<EntityId, String> {
+    let kind = parse_entity_kind_all(kind_wire)?;
+    let mut doc = state.doc.lock().expect("document mutex poisoned");
+
+    let mut entity = Entity::new(0, kind, anchor, Size::new(size.width.max(1.0), size.height.max(1.0)));
+    if let Some(style) = style {
+        entity.style = style;
+    }
+    if data.is_not_null() {
+        entity.data = data;
+    }
+    entity.script = script;
+
+    let id = doc.add(entity);
+    Ok(id)
+}
+
+/// Create a `Scripted` entity carrying `script` (used by `component.create`).
+pub fn create_scripted_entity(
+    state: &AppState,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    script: ScriptData,
+) -> Result<EntityId, String> {
+    create_entity_full(
+        state,
+        "scripted",
+        Point::new(x, y),
+        Size::new(w.max(1.0), h.max(1.0)),
+        None,
+        Value::Null,
+        Some(script),
+    )
+}
+
+/// The `model.update` patch (DESIGN §5.2): partial `EntityView` fields —
+/// `anchor`, `size`, `rotation`, `style`, `data`; **never `kind`** (and never
+/// `id`). Absent fields are left untouched; `style` merges key-wise over the
+/// existing style so a script can patch a single property.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct ModelPatch {
+    /// `{ x, y }`.
+    pub anchor: Option<Point>,
+    /// `{ width, height }`.
+    pub size: Option<Size>,
+    /// Degrees (core `rotation_deg`).
+    pub rotation: Option<f32>,
+    /// Partial or full core `Style` object — merged key-wise.
+    pub style: Option<Value>,
+    /// Replaces the per-kind payload when present.
+    pub data: Option<Value>,
+}
+
+/// Apply a [`ModelPatch`] (the single mutation path for script-side updates,
+/// so semantics never fork from the command surface).
+pub fn apply_model_patch(
+    state: &AppState,
+    id: EntityId,
+    patch: &ModelPatch,
+) -> Result<(), String> {
+    let mut doc = state.doc.lock().expect("document mutex poisoned");
+    let entity = doc
+        .get_mut(id)
+        .ok_or_else(|| format!("no entity with id {id}"))?;
+
+    if let Some(anchor) = patch.anchor {
+        entity.anchor = anchor;
+    }
+    if let Some(size) = patch.size {
+        entity.size = size;
+    }
+    if let Some(rotation) = patch.rotation {
+        entity.rotation_deg = rotation;
+    }
+    if let Some(style_patch) = &patch.style {
+        entity.style = merge_style(&entity.style, style_patch)
+            .map_err(|e| format!("model.update: invalid style patch: {e}"))?;
+    }
+    if let Some(data) = &patch.data {
+        entity.data = data.clone();
+    }
+    Ok(())
+}
+
+/// Merge a (partial) style object over an existing style: serialize the
+/// current style, overlay the patch keys, deserialize back. Unknown keys are
+/// rejected by serde — a clearer failure than silently dropping them.
+fn merge_style(current: &Style, patch: &Value) -> Result<Style, serde_json::Error> {
+    let mut merged = serde_json::to_value(current)?;
+    if let (Some(merged_obj), Some(patch_obj)) = (merged.as_object_mut(), patch.as_object()) {
+        for (k, v) in patch_obj {
+            merged_obj.insert(k.clone(), v.clone());
+        }
+    } else if patch.is_object() {
+        // current serialized non-object (impossible for a struct) — ignore
+    }
+    serde_json::from_value(merged)
 }
 
 /// Apply a (partial) patch to one entity.
@@ -320,5 +460,107 @@ mod tests {
         open_document(&state, &path).unwrap();
         assert_eq!(state.doc.lock().unwrap().entities.len(), 1);
         std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn full_parse_covers_every_kind() {
+        for (wire, expected) in [
+            ("rect", EntityKind::Rect),
+            ("ellipse", EntityKind::Ellipse),
+            ("line", EntityKind::Line),
+            ("ink", EntityKind::Ink),
+            ("text", EntityKind::Text),
+            ("image", EntityKind::Image),
+            ("table", EntityKind::Table),
+            ("screenshot", EntityKind::Screenshot),
+            ("scripted", EntityKind::Scripted),
+        ] {
+            assert_eq!(parse_entity_kind_all(wire).unwrap(), expected);
+            assert_eq!(entity_kind_wire_name(expected), wire);
+        }
+        assert!(parse_entity_kind_all("nope").is_err());
+    }
+
+    #[test]
+    fn create_entity_full_sets_style_data_script() {
+        let state = AppState::new();
+        let script = ScriptData { source: "class C {}".into(), class_name: "C".into() };
+        let id = create_entity_full(
+            &state,
+            "scripted",
+            Point::new(5.0, 6.0),
+            Size::new(200.0, 100.0),
+            Some(Style { fill: Some([1, 2, 3, 4]), ..Style::default() }),
+            json!({ "rows": [] }),
+            Some(script.clone()),
+        )
+        .unwrap();
+        let doc = state.doc.lock().unwrap();
+        let e = doc.get(id).unwrap();
+        assert_eq!(e.kind, EntityKind::Scripted);
+        assert_eq!(e.anchor, Point::new(5.0, 6.0));
+        assert_eq!(e.style.fill, Some([1, 2, 3, 4]));
+        assert_eq!(e.data, json!({ "rows": [] }));
+        assert_eq!(e.script.as_ref().unwrap(), &script);
+    }
+
+    #[test]
+    fn create_scripted_entity_prefills_script() {
+        let state = AppState::new();
+        let id = create_scripted_entity(
+            &state,
+            1.0,
+            2.0,
+            300.0,
+            200.0,
+            ScriptData { source: "// tpl".into(), class_name: "chart".into() },
+        )
+        .unwrap();
+        let e = state.doc.lock().unwrap().get(id).unwrap().clone();
+        assert_eq!(e.kind, EntityKind::Scripted);
+        assert_eq!(e.script.unwrap().class_name, "chart");
+    }
+
+    #[test]
+    fn model_patch_merges_style_and_keeps_untouched_fields() {
+        let state = AppState::new();
+        let id = create_entity(&state, "rect", 10.0, 20.0, 100.0, 50.0, None, None).unwrap();
+
+        apply_model_patch(
+            &state,
+            id,
+            &ModelPatch {
+                anchor: Some(Point::new(0.0, 0.0)),
+                size: Some(Size::new(42.0, 24.0)),
+                rotation: Some(45.0),
+                style: Some(json!({ "fill": [9, 8, 7, 6], "stroke_width": 5.0 })),
+                data: Some(json!({ "k": "v" })),
+            },
+        )
+        .unwrap();
+
+        let e = state.doc.lock().unwrap().get(id).unwrap().clone();
+        assert_eq!(e.anchor, Point::new(0.0, 0.0));
+        assert_eq!(e.size, Size::new(42.0, 24.0));
+        assert_eq!(e.rotation_deg, 45.0);
+        assert_eq!(e.style.fill, Some([9, 8, 7, 6]));
+        assert_eq!(e.style.stroke_width, 5.0);
+        // untouched style fields survive
+        assert_eq!(e.style.opacity, 1.0);
+        assert_eq!(e.style.font_family, "Zed Plex Sans");
+        assert_eq!(e.data, json!({ "k": "v" }));
+
+        // unknown id errors
+        assert!(apply_model_patch(&state, 999, &ModelPatch::default()).is_err());
+        // invalid style key errors clearly
+        let err = apply_model_patch(
+            &state,
+            id,
+            &ModelPatch { style: Some(json!({ "not_a_style_field": 1 })), ..Default::default() },
+        )
+        .unwrap_err();
+        assert!(err.contains("invalid style patch"), "{err}");
+        // absent fields touch nothing (kind can never change)
+        assert!(apply_model_patch(&state, id, &ModelPatch::default()).is_ok());
     }
 }

@@ -54,6 +54,9 @@ interface ToolbarProps {
   onCommandRun: () => void;
   theme: AppTheme;
   onThemeChange: (theme: AppTheme) => void;
+  /** Snap-to-grid toggle (5.8): 25-unit grid for create/move/resize. */
+  snap: boolean;
+  onSnapToggle: () => void;
 }
 
 const THEME_ICONS: Record<AppTheme, IconName> = {
@@ -62,7 +65,7 @@ const THEME_ICONS: Record<AppTheme, IconName> = {
   system: "monitor",
 };
 
-export function Toolbar({ snapshot, tool, onToolChange, onCommandRun, theme, onThemeChange }: ToolbarProps) {
+export function Toolbar({ snapshot, tool, onToolChange, onCommandRun, theme, onThemeChange, snap, onSnapToggle }: ToolbarProps) {
   const dispatch = async (id: string, args?: unknown) => {
     try {
       await runCommand(id, args);
@@ -123,13 +126,24 @@ export function Toolbar({ snapshot, tool, onToolChange, onCommandRun, theme, onT
             label={TOOL_TITLES[t]}
             title={
               t === "select"
-                ? "Select tool — click entities to select, drag empty space to pan"
+                ? "Select tool — drag entities to move, empty space to marquee-select (shift adds), handles to resize/rotate; middle-drag or space+drag pans"
                 : `${TOOL_TITLES[t]} tool — press, drag, release (click = default size at press point)`
             }
             active={tool === t}
             onClick={() => onToolChange(t)}
           />
         ))}
+      </ToolbarGroup>
+
+      {/* ---- snap: local UI toggle (grid math lives in the canvas) ---- */}
+      <ToolbarGroup>
+        <CommandButton
+          icon="grid"
+          label="Snap"
+          title="Snap to grid — 25-unit grid for create/move/resize (keybindings & tools unaffected)"
+          active={snap}
+          onClick={onSnapToggle}
+        />
       </ToolbarGroup>
 
       {/* ---- view: registry dispatch ---- */}

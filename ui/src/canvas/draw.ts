@@ -1,0 +1,492 @@
+/**
+ * Canvas2D painting (M5.7 viewport + M5.9 selection visuals).
+ *
+ * Split out of `CanvasView.tsx` so gesture state stays separate from pixels.
+ * Everything here is a pure function of (ctx, entities, camera, overlays).
+ *
+ * Selection visuals (DESIGN.md §4): contrast-aware accent outline (dashed,
+ * animated), a contrasting casing + soft glow so it reads on **any** entity
+ * fill and on the always-white canvas, corner + edge resize handles, rotate
+ * handle, and a z-order badge. Accent colors are never derived from entity
+ * styles — only *chosen between* based on the fill underneath.
+ */
+
+import type { Entity } from "@/types";
+import type { Cam, AnyHandle } from "./editing";
+import { handleScreenPositions, worldToScreen } from "./editing";
+import { entityCenter, rotateAround, entityPoints, type WorldPoint } from "./hittest";
+
+/** The canvas surface is always white, whatever the app theme is. */
+export const CANVAS_BG = "#ffffff";
+
+/**
+ * Selection accents (M5.9): dark-blue reads on white/light fills, light-blue
+ * reads on dark fills. Choice is contrast-driven (`accentFor`), never
+ * style-derived.
+ */
+export const ACCENT_DARK = "#1f6feb";
+export const ACCENT_LIGHT = "#8ecbff";
+
+export interface SelectionColors {
+  /** Outline/handle color. */
+  accent: string;
+  /** Casing drawn behind the outline (guarantees contrast on both sides). */
+  casing: string;
+}
+
+/** Simple 0–1 relative luminance of an RGBA color (null = white canvas). */
+function luminance(c: [number, number, number, number] | null): number {
+  if (!c) return 1;
+  return (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+}
+
+/**
+ * Contrast-aware accent: look at the dominant surface under the outline (the
+ * entity fill, falling back to its stroke) plus the white canvas. Dark
+ * surfaces get the light accent (with a dark casing); everything else gets
+ * the dark accent (with a white casing).
+ */
+export function accentFor(e: Entity): SelectionColors {
+  const lum = luminance(e.style.fill ?? e.style.stroke);
+  return lum < 0.5
+    ? { accent: ACCENT_LIGHT, casing: "#0d1117" }
+    : { accent: ACCENT_DARK, casing: "#ffffff" };
+}
+
+function rgba(c: [number, number, number, number] | null, opacity: number): string | null {
+  if (!c) return null;
+  return `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255) * opacity})`;
+}
+
+// --------------------------------------------------------------------- grid
+
+export function drawGrid(
+  ctx: CanvasRenderingContext2D,
+  cam: Cam,
+  w: number,
+  h: number,
+  /** When snap is on, the 25-unit snap grid is emphasized over the adaptive one. */
+  snapGrid: number | null,
+) {
+  // adaptive nice step so gridlines stay ~24+ px apart
+  const steps = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
+  const step = steps.find((s) => s * cam.zoom >= 24) ?? 10000;
+  const startX = Math.floor((0 / cam.zoom - cam.pan_x) / step) * step;
+  const startY = Math.floor((0 / cam.zoom - cam.pan_y) / step) * step;
+  const endX = w / cam.zoom - cam.pan_x;
+  const endY = h / cam.zoom - cam.pan_y;
+
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "rgba(30,35,50,0.10)";
+  ctx.beginPath();
+  for (let x = startX; x <= endX; x += step) {
+    const sx = Math.round((x + cam.pan_x) * cam.zoom) + 0.5;
+    ctx.moveTo(sx, 0);
+    ctx.lineTo(sx, h);
+  }
+  for (let y = startY; y <= endY; y += step) {
+    const sy = Math.round((y + cam.pan_y) * cam.zoom) + 0.5;
+    ctx.moveTo(0, sy);
+    ctx.lineTo(w, sy);
+  }
+  ctx.stroke();
+
+  // world origin axes slightly stronger
+  ctx.strokeStyle = "rgba(40,70,150,0.30)";
+  ctx.beginPath();
+  const ox = (0 + cam.pan_x) * cam.zoom;
+  const oy = (0 + cam.pan_y) * cam.zoom;
+  if (ox >= 0 && ox <= w) {
+    ctx.moveTo(ox + 0.5, 0);
+    ctx.lineTo(ox + 0.5, h);
+  }
+  if (oy >= 0 && oy <= h) {
+    ctx.moveTo(0, oy + 0.5);
+    ctx.lineTo(w, oy + 0.5);
+  }
+  ctx.stroke();
+
+  // emphasized snap grid (drawn only when the pitch is visible enough)
+  if (snapGrid && snapGrid * cam.zoom >= 14) {
+    ctx.strokeStyle = "rgba(31,111,235,0.14)";
+    ctx.beginPath();
+    const sx0 = Math.floor(startX / snapGrid) * snapGrid;
+    const sy0 = Math.floor(startY / snapGrid) * snapGrid;
+    for (let x = sx0; x <= endX; x += snapGrid) {
+      const sx = Math.round((x + cam.pan_x) * cam.zoom) + 0.5;
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx, h);
+    }
+    for (let y = sy0; y <= endY; y += snapGrid) {
+      const sy = Math.round((y + cam.pan_y) * cam.zoom) + 0.5;
+      ctx.moveTo(0, sy);
+      ctx.lineTo(w, sy);
+    }
+    ctx.stroke();
+  }
+}
+
+// ------------------------------------------------------------------ entity
+
+/** Rotation-aware entity painting (transform around the bounds center). */
+export function drawEntity(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam) {
+  ctx.save();
+  ctx.globalAlpha = e.style.opacity;
+
+  const S = (v: number) => v * cam.zoom; // world → screen scale
+  const x = (e.anchor.x + cam.pan_x) * cam.zoom;
+  const y = (e.anchor.y + cam.pan_y) * cam.zoom;
+  const c = entityCenter(e);
+
+  // rotate around the bounds center (matches hit-testing's inverse transform)
+  if (e.rotation_deg !== 0) {
+    const cs = worldToScreen(c, cam);
+    ctx.translate(cs.x, cs.y);
+    ctx.rotate((e.rotation_deg * Math.PI) / 180);
+    ctx.translate(-cs.x, -cs.y);
+  }
+
+  const fill = rgba(e.style.fill, e.style.opacity);
+  const stroke = rgba(e.style.stroke, e.style.opacity);
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = Math.max(1, e.style.stroke_width * cam.zoom);
+  }
+  if (fill) ctx.fillStyle = fill;
+
+  switch (e.kind) {
+    case "Rect":
+      ctx.beginPath();
+      ctx.rect(x, y, S(e.size.width), S(e.size.height));
+      if (fill) ctx.fill();
+      if (stroke) ctx.stroke();
+      break;
+    case "Ellipse":
+      ctx.beginPath();
+      ctx.ellipse(x + S(e.size.width) / 2, y + S(e.size.height) / 2, S(e.size.width) / 2, S(e.size.height) / 2, 0, 0, Math.PI * 2);
+      if (fill) ctx.fill();
+      if (stroke) ctx.stroke();
+      break;
+    case "Line":
+    case "Ink": {
+      const pts = entityPoints(e);
+      if (pts.length > 0) {
+        ctx.beginPath();
+        if (e.kind === "Ink" && pts.length > 2) {
+          strokeSmoothPolyline(
+            ctx,
+            pts.map(([px, py]) => ({ x: (px + cam.pan_x) * cam.zoom, y: (py + cam.pan_y) * cam.zoom })),
+          );
+        } else {
+          ctx.moveTo((pts[0][0] + cam.pan_x) * cam.zoom, (pts[0][1] + cam.pan_y) * cam.zoom);
+          for (const [px, py] of pts.slice(1)) {
+            ctx.lineTo((px + cam.pan_x) * cam.zoom, (py + cam.pan_y) * cam.zoom);
+          }
+        }
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        if (stroke) ctx.stroke();
+      }
+      break;
+    }
+    case "Text": {
+      const content = e.text?.content ?? "";
+      ctx.fillStyle = rgba(e.style.text_color, e.style.opacity) ?? stroke ?? "#1f2937";
+      ctx.font = `${e.style.font_weight} ${Math.max(6, e.style.font_size * cam.zoom)}px ${e.style.font_family}, sans-serif`;
+      ctx.textBaseline = "top";
+      for (const [i, line] of content.split("\n").entries()) {
+        ctx.fillText(line, x, y + i * e.style.font_size * cam.zoom * 1.3);
+      }
+      break;
+    }
+    case "Image":
+    case "Screenshot":
+      drawRaster(ctx, e, cam, x, y);
+      break;
+    case "Table": {
+      if (fill) ctx.fillRect(x, y, S(e.size.width), S(e.size.height));
+      if (stroke) {
+        ctx.strokeRect(x, y, S(e.size.width), S(e.size.height));
+        const data = e.data as { rows?: number; cols?: number } | null;
+        const rows = data?.rows ?? 0;
+        const cols = data?.cols ?? 0;
+        if (rows > 0 && cols > 0) {
+          ctx.beginPath();
+          for (let r = 1; r < rows; r++) {
+            const yy = Math.round(y + (S(e.size.height) * r) / rows) + 0.5;
+            ctx.moveTo(x, yy);
+            ctx.lineTo(x + S(e.size.width), yy);
+          }
+          for (let c2 = 1; c2 < cols; c2++) {
+            const xx = Math.round(x + (S(e.size.width) * c2) / cols) + 0.5;
+            ctx.moveTo(xx, y);
+            ctx.lineTo(xx, y + S(e.size.height));
+          }
+          ctx.stroke();
+        }
+      }
+      break;
+    }
+    default: {
+      // Scripted / other: neutral placeholder box
+      if (stroke) {
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(x, y, S(e.size.width), S(e.size.height));
+        ctx.setLineDash([]);
+        ctx.fillStyle = stroke;
+        ctx.font = "11px sans-serif";
+        ctx.fillText(e.kind, x + 4, y + 14);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+/** Quadratic midpoint smoothing — shared by ink rendering and live preview. */
+export function strokeSmoothPolyline(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[]) {
+  if (pts.length === 0) return;
+  if (pts.length < 3) {
+    ctx.moveTo(pts[0].x, pts[0].y);
+    if (pts.length === 2) ctx.lineTo(pts[1].x, pts[1].y);
+    return;
+  }
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i].x + pts[i + 1].x) / 2;
+    const my = (pts[i].y + pts[i + 1].y) / 2;
+    ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+  }
+  const last = pts[pts.length - 1];
+  ctx.lineTo(last.x, last.y);
+}
+
+/** Raster cache for image/screenshot b64 payloads. */
+const imageCache = new Map<string, HTMLImageElement>();
+
+function drawRaster(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam, x: number, y: number) {
+  const b64 = (e.data as { b64?: string } | null)?.b64;
+  if (!b64) {
+    ctx.strokeStyle = "rgba(150,150,160,0.6)";
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(x, y, e.size.width * cam.zoom, e.size.height * cam.zoom);
+    ctx.setLineDash([]);
+    return;
+  }
+  let img = imageCache.get(b64);
+  if (!img) {
+    img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    imageCache.set(b64, img);
+  }
+  if (img.complete && img.naturalWidth > 0) {
+    ctx.drawImage(img, x, y, e.size.width * cam.zoom, e.size.height * cam.zoom);
+  }
+}
+
+// --------------------------------------------------------- selection visuals
+
+export interface SelectionOverlayOptions {
+  dashPhase: number;
+  /** 1-based z-order (index in the document entity array). */
+  zIndex: number;
+  /** Draw resize + rotate handles (single selection only). */
+  handles: boolean;
+  /** While rotating: live angle to display in the badge. */
+  rotateDeg?: number | null;
+}
+
+/**
+ * Full selection overlay (M5.9): casing + accent dashed outline with a soft
+ * glow, corner + edge handles, rotate handle on a stem above the top edge,
+ * and a z-order badge. All geometry is rotation-aware.
+ */
+export function drawSelectionOverlay(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam, opts: SelectionOverlayOptions) {
+  const { accent, casing } = accentFor(e);
+  const c = entityCenter(e);
+
+  // outline path through the rotated corners
+  const corners = ([
+    [-e.size.width / 2, -e.size.height / 2],
+    [e.size.width / 2, -e.size.height / 2],
+    [e.size.width / 2, e.size.height / 2],
+    [-e.size.width / 2, e.size.height / 2],
+  ] as const).map(([lx, ly]) => {
+    const w = rotateAround({ x: c.x + lx, y: c.y + ly }, c, e.rotation_deg);
+    return worldToScreen(w, cam);
+  });
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(corners[0].x, corners[0].y);
+  for (const p of corners.slice(1)) ctx.lineTo(p.x, p.y);
+  ctx.closePath();
+
+  // soft glow so the outline lifts off any fill / the white canvas
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 6;
+  // casing pass: 3.5px contrasting underlay guarantees both-side visibility
+  ctx.strokeStyle = casing;
+  ctx.lineWidth = 3.5;
+  ctx.setLineDash([]);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  // accent pass: animated dash
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 1.75;
+  ctx.setLineDash([5, 4]);
+  ctx.lineDashOffset = -opts.dashPhase;
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (opts.handles) {
+    const handles = handleScreenPositions(e, cam);
+    // stem from the top edge to the rotate handle
+    const rotate = handles.find((h) => h.id === "rotate");
+    const top = worldToScreen(rotateAround({ x: c.x, y: c.y - e.size.height / 2 }, c, e.rotation_deg), cam);
+    if (rotate) {
+      ctx.strokeStyle = casing;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(top.x, top.y);
+      ctx.lineTo(rotate.x, rotate.y);
+      ctx.stroke();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    for (const h of handles) {
+      if (h.id === "rotate") {
+        // rotate handle: filled circle + white ring
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, 5, 0, Math.PI * 2);
+        ctx.fillStyle = accent;
+        ctx.shadowColor = accent;
+        ctx.shadowBlur = 5;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = casing;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      } else {
+        drawHandleBox(ctx, h.x, h.y, accent, casing);
+      }
+    }
+  }
+
+  // z-order badge (+ live rotation angle while rotating)
+  const label = opts.rotateDeg != null ? `${Math.round(opts.rotateDeg)}°` : `z${opts.zIndex}`;
+  const tl = corners[0];
+  ctx.font = "10px ui-monospace, monospace";
+  const tw = ctx.measureText(label).width;
+  ctx.fillStyle = casing;
+  ctx.beginPath();
+  ctx.roundRect(tl.x - 2, tl.y - 18, tw + 8, 14, 3);
+  ctx.fill();
+  ctx.fillStyle = accent;
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, tl.x + 2, tl.y - 11);
+  ctx.restore();
+}
+
+/** White/accent square handle with glow (corners slightly larger than edges). */
+function drawHandleBox(ctx: CanvasRenderingContext2D, x: number, y: number, accent: string, casing: string) {
+  const s = 7;
+  ctx.save();
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 4;
+  ctx.fillStyle = accent;
+  ctx.fillRect(x - s / 2, y - s / 2, s, s);
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = casing;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x - s / 2 + 0.5, y - s / 2 + 0.5, s - 1, s - 1);
+  ctx.restore();
+}
+
+// -------------------------------------------------------- gesture previews
+
+/** Marquee (window selection) rectangle, world coords → accent overlay. */
+export function drawMarquee(
+  ctx: CanvasRenderingContext2D,
+  rect: { x: number; y: number; w: number; h: number },
+  cam: Cam,
+  dashPhase: number,
+) {
+  const x = (rect.x + cam.pan_x) * cam.zoom;
+  const y = (rect.y + cam.pan_y) * cam.zoom;
+  ctx.save();
+  ctx.fillStyle = "rgba(31,111,235,0.08)";
+  ctx.fillRect(x, y, rect.w * cam.zoom, rect.h * cam.zoom);
+  ctx.strokeStyle = ACCENT_DARK;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 3]);
+  ctx.lineDashOffset = -dashPhase;
+  ctx.strokeRect(x, y, rect.w * cam.zoom, rect.h * cam.zoom);
+  ctx.restore();
+}
+
+/** Live creation preview: dashed accent shape from press → current point. */
+export function drawCreationPreview(
+  ctx: CanvasRenderingContext2D,
+  draft: { start: WorldPoint; current: WorldPoint; points?: [number, number][] },
+  tool: string,
+  cam: Cam,
+  dashPhase: number,
+) {
+  const s = draft.start;
+  const c = draft.current;
+  const X = (v: number) => (v + cam.pan_x) * cam.zoom;
+  const Y = (v: number) => (v + cam.pan_y) * cam.zoom;
+
+  ctx.save();
+  ctx.strokeStyle = ACCENT_DARK;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([5, 4]);
+  ctx.lineDashOffset = -dashPhase;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+
+  if (tool === "line") {
+    ctx.beginPath();
+    ctx.moveTo(X(s.x), Y(s.y));
+    ctx.lineTo(X(c.x), Y(c.y));
+    ctx.stroke();
+    drawEndpointDots(ctx, [s, c], cam);
+  } else if (tool === "ink") {
+    // real captured pointer path, smoothed (same curve as the committed stroke)
+    const pts = (draft.points ?? []).map(([px, py]) => ({ x: X(px), y: Y(py) }));
+    if (pts.length > 0) {
+      ctx.beginPath();
+      strokeSmoothPolyline(ctx, pts);
+      ctx.stroke();
+      if (pts.length < 3) drawEndpointDots(ctx, [s, c], cam);
+    }
+  } else {
+    const x = X(Math.min(s.x, c.x));
+    const y = Y(Math.min(s.y, c.y));
+    const w = Math.abs(c.x - s.x) * cam.zoom;
+    const h = Math.abs(c.y - s.y) * cam.zoom;
+    if (tool === "ellipse") {
+      ctx.beginPath();
+      ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.strokeRect(x, y, w, h);
+    }
+  }
+  ctx.restore();
+}
+
+function drawEndpointDots(ctx: CanvasRenderingContext2D, pts: WorldPoint[], cam: Cam) {
+  ctx.setLineDash([]);
+  for (const p of pts) {
+    const s = worldToScreen(p, cam);
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 3, 0, Math.PI * 2);
+    ctx.fillStyle = ACCENT_DARK;
+    ctx.fill();
+  }
+}
+
+/** Convenience re-export for consumers that need the handle type at call sites. */
+export type { AnyHandle };

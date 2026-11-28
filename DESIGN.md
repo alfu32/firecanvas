@@ -276,6 +276,72 @@ model.delete(id): Promise<void>
 - `model.*` is **not** in the command registry: it is a script-bridge
   capability, deliberately separate from UI-agnostic commands (§8.1).
 
+### 5.3 Object prototypes & hotspots (M14, D-019)
+
+An **object prototype** is a first-class document citizen bundling a script,
+a base drawing, declared properties and hotspot definitions. Instances are
+`Scripted` entities referencing a prototype.
+
+```rust
+struct Prototype {
+    id: PrototypeId, name: String,
+    source: String,                       // the script
+    drawing: Vec<Entity>,                 // base drawing ("from selection" content),
+                                          // rendered beneath the script drawables
+    properties: Vec<PrototypeProperty>,   // declared instance-editable parameters
+    hotspots: Vec<HotspotDef>,            // prototype-level hotspot definitions
+}
+struct PrototypeProperty {
+    key: String, label: String,
+    kind: PropKind,                       // number | text | boolean | color | enum(options)
+    default: serde_json::Value,
+    scope: PropertyScope,                 // Instance | Prototype
+}
+struct HotspotDef {
+    key: String, label: String,
+    reference: [f32; 2],                  // reference point, prototype-local coords
+    mode: HotspotMode,                    // Instance (per-instance current point) | Prototype (shared)
+}
+// Entity (Scripted) gains:
+struct PrototypeRef {
+    prototype: PrototypeId,
+    property_values: HashMap<String, serde_json::Value>,  // Instance-scope values
+    hotspot_current: HashMap<String, [f32; 2]>,           // Instance-mode current points
+}
+```
+
+**Prototype-level property changes** (scope = Prototype) update the
+prototype's `default` and propagate to every instance → each instance gets
+`onUpdate`. **Instance-level** changes write the instance's
+`property_values` and update only that instance.
+
+**Hotspots**: a hotspot has a **reference point** (prototype-local; movable
+only in the prototype editor) and a **current point** — memorized per
+instance (`mode: Instance`, draggable on canvas when the instance is
+selected, persisted in `hotspot_current`) or shared by all instances
+(`mode: Prototype`). Scripts receive hotspot positions in `args.hotspots`
+(reference + current, instance-resolved) and a hotspot move triggers
+`onUpdate` (`args.changed = { hotspot: key }`).
+
+**Script surface additions** (in `args`):
+`args.prototype` (name/id), `args.properties` (resolved values:
+instance values over prototype defaults), `args.hotspots` (resolved
+positions), `args.self.entityId` (already shipped).
+
+**UI:**
+- **Prototype browser**: list of existing prototypes (remove / rename / edit
+  / instantiate) — dockable panel section.
+- **"Prototype from selection" button**: selected entities become the new
+  prototype's base drawing (moved out of the document into the prototype),
+  replaced by a single instance.
+- **Prototype editor**: three panels — **code** (Monaco), **preview** (live
+  render of an instance with current property values + hotspots), **drawing
+  canvas** (edit the base drawing entities and place/move hotspot reference
+  points).
+- **Properties panel**: with an instance selected, its prototype's declared
+  properties appear as editors (Instance scope edits the instance;
+  Prototype scope edits the shared default and propagates).
+
 ## 6. Graphing API
 
 Script-side module (runs in the worker, no backend involvement):
@@ -378,6 +444,12 @@ struct Command {
    registry; keybinding table bound to command ids; `--mcp` MCP server
    (`list_commands` / `run_command` / typed document tools); headless
    `firecanvas run <id>` agentic CLI.
+10. **M14 — object prototypes & hotspots** (§5.3, D-019): core model
+    (Prototype/properties/hotspots + `.fcx` v2), backend commands
+    (create-from-selection, browser CRUD, instantiate, scoped property set,
+    hotspot set), script `args.properties`/`args.hotspots` + change hooks,
+    prototype browser UI, three-panel prototype editor (code/preview/drawing
+    canvas), instance properties panel integration, hotspot canvas dragging.
 
 ## 10. Legacy notes (v1 appendix)
 

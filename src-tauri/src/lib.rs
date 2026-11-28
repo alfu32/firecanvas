@@ -1,20 +1,35 @@
-//! FireCanvas backend library: Tauri commands, command registry, app state.
+//! FireCanvas backend library: Tauri commands, command registry, app state,
+//! script-host supervision (M6).
 //!
 //! Architecture (DESIGN.md §2): the UI talks to the backend only through
 //! Tauri commands and events; all document mutations go through
 //! `firecanvas-core` operations ([`ops`]), keeping core headless-testable.
+//! The Bun script sidecar ([`script::supervisor`]) is spawned per open
+//! document and talks JSON-lines RPC over stdio.
 
 mod commands;
 mod ops;
 mod registry;
+mod script;
 mod state;
 mod validate;
+
+use tauri::RunEvent;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(state::AppState::new())
+        .manage(script::supervisor::ScriptSupervisor::new())
+        .setup(|app| {
+            // One document is open from the start (M5 single-document model)
+            // → spawn its sidecar now; scripted entities dispatch on `ready`.
+            use tauri::Manager;
+            app.state::<script::supervisor::ScriptSupervisor>()
+                .start(app.handle().clone());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::document_new,
             commands::document_open,
@@ -28,6 +43,15 @@ pub fn run() {
             commands::commands_list,
             commands::commands_run,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running FireCanvas");
+        .build(tauri::generate_context!())
+        .expect("error while building FireCanvas")
+        .run(|app, event| {
+            if let RunEvent::ExitRequested { .. } = event {
+                // Kill-on-exit: graceful sidecar shutdown (no restart, since
+                // the supervisor is retired first — DESIGN §5 lifecycle).
+                use tauri::Manager;
+                app.state::<script::supervisor::ScriptSupervisor>()
+                    .shutdown();
+            }
+        });
 }

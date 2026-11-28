@@ -67,6 +67,30 @@ pub struct SelectionSetArgs {
     pub ids: Vec<u64>,
 }
 
+/// `script.run` / `script.stop` — (re-)run or stop one scripted entity's
+/// script. `script.run` re-dispatches the host (`onCreate` on first send,
+/// `onUpdate` on repeats); `script.stop` drops the instance.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ScriptIdArgs {
+    /// Entity id of the scripted entity.
+    pub id: u64,
+}
+
+/// `component.create(templateId)` — scaffold a `Scripted` entity from a
+/// component template (D-012: `script-runtime/templates/*.ts`).
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentCreateArgs {
+    /// Template id (file stem): blank | chart | table | kpi-card | data-panel.
+    pub template_id: String,
+    /// World-space position of the new entity.
+    pub x: f32,
+    pub y: f32,
+    /// Size; defaults to 300 × 200.
+    pub w: Option<f32>,
+    pub h: Option<f32>,
+}
+
 /// `entity.update` reuses [`EntityPatch`]; schema generated from it.
 /// `zoom.*` take no args (`{}` accepts anything — permissive by design).
 
@@ -188,6 +212,37 @@ pub fn registry() -> &'static [Command] {
                 category: "View".into(),
                 args: serde_json::json!({}),
             },
+            // ---- script host (M6) -----------------------------------------
+            Command {
+                id: "script.run".into(),
+                title: "Run / refresh script".into(),
+                icon: "play".into(),
+                category: "Script".into(),
+                args: serde_json::to_value(schema_for!(ScriptIdArgs)).expect("ScriptIdArgs schema"),
+            },
+            Command {
+                id: "script.stop".into(),
+                title: "Stop script".into(),
+                icon: "script".into(),
+                category: "Script".into(),
+                args: serde_json::to_value(schema_for!(ScriptIdArgs)).expect("ScriptIdArgs schema"),
+            },
+            // ---- component templates (D-012) -------------------------------
+            Command {
+                id: "component.create".into(),
+                title: "Create scripted component…".into(),
+                icon: "script".into(),
+                category: "Components".into(),
+                args: serde_json::to_value(schema_for!(ComponentCreateArgs))
+                    .expect("ComponentCreateArgs schema"),
+            },
+            Command {
+                id: "component.templates".into(),
+                title: "List component templates".into(),
+                icon: "command".into(),
+                category: "Components".into(),
+                args: serde_json::json!({}),
+            },
         ]
     })
 }
@@ -199,7 +254,7 @@ mod tests {
     #[test]
     fn ids_are_unique_and_prefixed() {
         let reg = registry();
-        assert!(reg.len() >= 13);
+        assert!(reg.len() >= 17);
         let mut ids: Vec<&str> = reg.iter().map(|c| c.id.as_str()).collect();
         ids.sort();
         ids.dedup();

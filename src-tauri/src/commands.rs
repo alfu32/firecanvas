@@ -14,10 +14,14 @@ use tauri::{AppHandle, Emitter, State};
 
 use serde_json::{json, Value};
 
-use firecanvas_core::{Camera, EntityId};
+use firecanvas_core::{Camera, EntityId, EntityKind, ScriptData};
 
 use crate::ops;
-use crate::registry::{self, registry, EntityCreateArgs, EntityIdArgs, PathArgs, SelectionSetArgs};
+use crate::registry::{
+    self, registry, ComponentCreateArgs, EntityCreateArgs, EntityIdArgs, PathArgs, SelectionSetArgs,
+};
+use crate::script::supervisor::ScriptSupervisor;
+use crate::script::templates;
 use crate::state::{AppState, DocumentSnapshot, EntityPatch, ViewportSize};
 use crate::validate::validate;
 
@@ -29,11 +33,52 @@ fn emit_changed(app: &AppHandle, reason: &str) {
     let _ = app.emit(CHANGED_EVENT, json!({ "reason": reason }));
 }
 
+/// After a scripted entity is created/updated, (re-)dispatch its script to
+/// the sidecar (`onCreate` on first send, `onUpdate` on repeats). Also
+/// re-dispatches on every `entity.update` so geometry/data changes reach the
+/// script (DESIGN §5: "onUpdate on data change").
+fn notify_scripted(supervisor: &ScriptSupervisor, state: &AppState, id: EntityId) {
+    let is_scripted = {
+        let doc = state.doc.lock().expect("document mutex poisoned");
+        doc.get(id).map(|e| e.kind == EntityKind::Scripted).unwrap_or(false)
+    };
+    if !is_scripted {
+        return;
+    }
+    supervisor.with(|s| {
+        if let Some(s) = s {
+            if let Err(e) = s.run_entity(id) {
+                eprintln!("[firecanvas:script-host] script.run for entity {id}: {e}");
+            }
+        }
+    });
+}
+
+/// After a scripted entity is deleted, drop its host instance + frames.
+/// (`stop_script` for an id the host never saw is a no-op — PROTOCOL §2.3.)
+fn notify_scripted_removed(supervisor: &ScriptSupervisor, id: EntityId) {
+    supervisor.with(|s| {
+        if let Some(s) = s {
+            let _ = s.stop_entity(id);
+        }
+    });
+}
+
 // ---------------------------------------------------------------- documents
 
 #[tauri::command]
-pub fn document_new(state: State<AppState>, app: AppHandle) -> Result<(), String> {
+pub fn document_new(
+    state: State<AppState>,
+    app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
+) -> Result<(), String> {
     ops::new_document(&state);
+    // Fresh document → fresh host (per-document sidecar lifecycle, DESIGN §5).
+    supervisor.with(|s| {
+        if let Some(s) = s {
+            s.restart_for_document();
+        }
+    });
     emit_changed(&app, "document.new");
     Ok(())
 }
@@ -42,12 +87,19 @@ pub fn document_new(state: State<AppState>, app: AppHandle) -> Result<(), String
 pub fn document_open(
     state: State<AppState>,
     app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
     path: Option<String>,
 ) -> Result<(), String> {
     let path = path.ok_or_else(|| {
         "document.open requires a path (the UI asks for one via the dialog plugin first)".to_string()
     })?;
     ops::open_document(&state, std::path::Path::new(&path))?;
+    // Fresh document → fresh host; its scripted entities re-run on `ready`.
+    supervisor.with(|s| {
+        if let Some(s) = s {
+            s.restart_for_document();
+        }
+    });
     emit_changed(&app, "document.open");
     Ok(())
 }
@@ -63,9 +115,19 @@ pub fn document_save(
     Ok(saved)
 }
 
-/// Full snapshot for painting: document + selection + file path.
+/// Full snapshot for painting: document + selection + file path + latest
+/// scripted-entity frames/errors (`script_frames` — M6 pipeline).
 #[tauri::command]
 pub fn document_get(state: State<AppState>) -> DocumentSnapshot {
+    let mut frames: Vec<_> = state
+        .script_frames
+        .lock()
+        .expect("frames mutex poisoned")
+        .values()
+        .cloned()
+        .collect();
+    // Stable order for front-end diffs: by entity id, unknown ids last.
+    frames.sort_by_key(|f| (f.entity_id.unwrap_or(u64::MAX), f.script_id.clone()));
     DocumentSnapshot {
         document: state.doc.lock().expect("document mutex poisoned").clone(),
         selection: state.selection.lock().expect("selection mutex poisoned").clone(),
@@ -75,6 +137,7 @@ pub fn document_get(state: State<AppState>) -> DocumentSnapshot {
             .expect("path mutex poisoned")
             .as_ref()
             .map(|p| p.display().to_string()),
+        script_frames: frames,
     }
 }
 
@@ -101,10 +164,13 @@ pub fn entity_create(
 pub fn entity_update(
     state: State<AppState>,
     app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
     id: EntityId,
     patch: EntityPatch,
 ) -> Result<(), String> {
     ops::update_entity(&state, id, &patch)?;
+    // Scripted entities re-dispatch their script (host runs `onUpdate`).
+    notify_scripted(&supervisor, &state, id);
     emit_changed(&app, "entity.update");
     Ok(())
 }
@@ -113,10 +179,13 @@ pub fn entity_update(
 pub fn entity_delete(
     state: State<AppState>,
     app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
     id: EntityId,
 ) -> Result<bool, String> {
     let removed = ops::delete_entity(&state, id)?;
     if removed {
+        // Drop the host instance + stored frames with the entity.
+        notify_scripted_removed(&supervisor, id);
         emit_changed(&app, "entity.delete");
     }
     Ok(removed)
@@ -165,6 +234,7 @@ pub fn commands_list() -> Vec<registry::Command> {
 pub fn commands_run(
     state: State<AppState>,
     app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
     id: String,
     args: Option<Value>,
 ) -> Result<Value, String> {
@@ -182,7 +252,12 @@ pub fn commands_run(
     match id.as_str() {
         "document.new" => {
             ops::new_document(&state);
-            emit_changed(&app, "document.new");
+            supervisor.with(|s| {
+                if let Some(s) = s {
+                    s.restart_for_document();
+                }
+            });
+            emit_changed(&app, &id);
             Ok(Value::Null)
         }
         "document.open" => {
@@ -191,7 +266,12 @@ pub fn commands_run(
                 .path
                 .ok_or_else(|| format!("command '{id}' requires args.path"))?;
             ops::open_document(&state, std::path::Path::new(&path))?;
-            emit_changed(&app, "document.open");
+            supervisor.with(|s| {
+                if let Some(s) = s {
+                    s.restart_for_document();
+                }
+            });
+            emit_changed(&app, &id);
             Ok(Value::Null)
         }
         "document.save" => {
@@ -231,6 +311,7 @@ pub fn commands_run(
                 serde_json::from_value(args.unwrap_or(Value::Null))
                     .map_err(|e| format!("command '{id}': {e}"))?;
             ops::update_entity(&state, a.id, &a.patch)?;
+            notify_scripted(&supervisor, &state, a.id);
             emit_changed(&app, &id);
             Ok(Value::Null)
         }
@@ -238,6 +319,7 @@ pub fn commands_run(
             let a: EntityIdArgs = from_args(args, &id)?;
             let removed = ops::delete_entity(&state, a.id)?;
             if removed {
+                notify_scripted_removed(&supervisor, a.id);
                 emit_changed(&app, &id);
             }
             Ok(json!({ "deleted": removed }))
@@ -254,6 +336,47 @@ pub fn commands_run(
             ops::zoom_reset(&state);
             emit_changed(&app, &id);
             Ok(json!({ "zoom": state.camera().zoom }))
+        }
+        // ---- script host (M6) ---------------------------------------------
+        "script.run" => {
+            let a: EntityIdArgs = from_args(args, &id)?;
+            let s = supervisor
+                .with(|s| s.cloned())
+                .ok_or_else(|| "script host not started".to_string())?;
+            s.run_entity(a.id)?;
+            Ok(Value::Null)
+        }
+        "script.stop" => {
+            let a: EntityIdArgs = from_args(args, &id)?;
+            let s = supervisor
+                .with(|s| s.cloned())
+                .ok_or_else(|| "script host not started".to_string())?;
+            s.stop_entity(a.id)?;
+            Ok(Value::Null)
+        }
+        "component.create" => {
+            let a: ComponentCreateArgs = from_args(args, &id)?;
+            let source = templates::load_template(&a.template_id)?;
+            let script = ScriptData {
+                source,
+                class_name: a.template_id.clone(),
+            };
+            let w = a.w.unwrap_or(300.0);
+            let h = a.h.unwrap_or(200.0);
+            let created = ops::create_scripted_entity(&state, a.x, a.y, w, h, script)?;
+            // Place → onCreate: dispatch to the sidecar immediately.
+            supervisor.with(|s| {
+                if let Some(s) = s {
+                    if let Err(e) = s.run_entity(created) {
+                        eprintln!("[firecanvas:script-host] dispatch of new component: {e}");
+                    }
+                }
+            });
+            emit_changed(&app, &id);
+            Ok(json!({ "id": created }))
+        }
+        "component.templates" => {
+            Ok(serde_json::to_value(templates::list_templates()).expect("templates serialize"))
         }
         other => Err(format!("command '{other}' is registered but has no handler")),
     }

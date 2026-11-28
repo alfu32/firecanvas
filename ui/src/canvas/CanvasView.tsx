@@ -1,21 +1,28 @@
 /**
- * Canvas2D viewport (M5.7): paints the entities of the open document with
- * pan/zoom and the interaction contract from DESIGN.md §4 (user feedback,
- * 2025-11-26):
+ * Canvas2D viewport (M5.8): paints the open document and implements the
+ * full interaction contract (DESIGN.md §4, user rulings 2025-11-26):
  *
- * - **select** (default tool): click entity → select via the registry
- *   (`selection.set`); drag empty space → pan.
- * - **creation tools** (rect/ellipse/line/ink/text): press plants the first
- *   corner/point, drag sizes/shapes the entity live (dashed preview),
- *   release commits via `entity.create.*` (registry). A plain click commits
- *   a default-size entity **at the press point** — never at the origin.
- * - middle-drag always pans; wheel zooms to cursor.
+ * **Pointer routing (binding):**
+ * - **Panning = middle-drag only** (plus space+drag as modifier); zoom on
+ *   wheel/pinch. The LEFT button is NEVER used for panning.
+ * - **Select tool owns the left button** (default tool):
+ *   - press on an entity → drag-move it (multi-move when part of a selection);
+ *   - press on empty space → marquee (window) selection with a live preview;
+ *   - click = select entity / clear when hitting nothing;
+ *   - shift-click / shift-marquee **adds** to the selection.
+ *   - single selection shows resize handles (corners + edges) and a rotate
+ *     handle; drag those to resize/rotate (rotation-aware, opposite corner
+ *     fixed in world space).
+ * - **Creation tools** (rect/ellipse/line/ink/text) keep press → drag →
+ *   release; a plain click commits a default-size entity at the press point.
+ *   **Ink records the real pointer path** (min-distance filtered, quadratic-
+ *   midpoint smoothed); line stays a straight start→release segment.
  *
  * Camera semantics follow `firecanvas-core`: `screen = (world + pan) * zoom`.
- * Pan/zoom are optimistic (instant local repaint, debounced `camera_set`
- * sync); backend `zoom.*` commands arrive as snapshot updates via the
- * `document-changed` event. Full tools (move/resize/rotate/marquee) land in
- * 5.8/5.9.
+ * All mutations dispatch registry commands (`selection.set`, `entity.update`,
+ * `entity.create.*`) — no bespoke backend calls (DESIGN.md §8.1). Hit-testing
+ * mirrors `firecanvas-core` (see `./hittest`), editing math lives in
+ * `./editing`, painting in `./draw`.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,26 +30,80 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cameraSet, runCommand } from "@/ipc";
 import type { Entity, Snapshot } from "@/types";
 import type { Tool } from "@/components/Toolbar";
+import {
+  ROTATE_SNAP_STEP,
+  SNAP_GRID,
+  type AnyHandle,
+  type Cam,
+  cursorForHandle,
+  handleScreenPositions,
+  hitHandle,
+  resizeEntity,
+  rotateEntity,
+  snappedMoveDelta,
+  snapPoint,
+  screenToWorld as editScreenToWorld,
+} from "./editing";
+import {
+  CANVAS_BG,
+  drawCreationPreview,
+  drawEntity,
+  drawGrid,
+  drawMarquee,
+  drawSelectionOverlay,
+} from "./draw";
+import { marqueeIntersects, pickEntity, type WorldPoint } from "./hittest";
 
 interface CanvasViewProps {
   snapshot: Snapshot | null;
   tool: Tool;
+  /** Snap-to-grid toggle (25-unit grid, toolbar toggle, default on). */
+  snap: boolean;
   onCommandRun: () => void;
 }
 
-interface WorldPoint {
-  x: number;
-  y: number;
-}
-
-/** In-progress creation: press point + current drag point (world coords). */
+/** In-progress creation: press point + current drag point (+ ink path). */
 interface CreationDraft {
   start: WorldPoint;
   current: WorldPoint;
+  /**
+   * Ink only: the REAL pointer path captured during the drag (world coords,
+   * min-distance filtered — see INK_MIN_POINT_DIST). Committed verbatim to
+   * `entity.create.ink`; the backend derives the bounding box.
+   */
+  points?: [number, number][];
 }
+
+/** Live editing preview applied to entities while a select-tool gesture runs. */
+interface EditPreview {
+  move?: { dx: number; dy: number };
+  resize?: { id: number; anchor: WorldPoint; w: number; h: number };
+  rotate?: { id: number; rotation: number };
+}
+
+type Drag =
+  | { kind: "pan"; sx: number; sy: number; pan_x: number; pan_y: number }
+  | { kind: "move"; start: WorldPoint; ids: number[] }
+  | { kind: "resize"; id: number; handle: Exclude<AnyHandle, "rotate">; start: WorldPoint }
+  | { kind: "rotate"; id: number; start: WorldPoint; startRotation: number }
+  | { kind: "marquee"; start: WorldPoint; current: WorldPoint; additive: boolean }
+  | { kind: "create"; draft: CreationDraft };
 
 /** Drag shorter than this (screen px) commits a default-size entity. */
 const CLICK_THRESHOLD_PX = 4;
+
+/** Drag shorter than this (screen px) in the select tool counts as a click. */
+const SELECT_CLICK_THRESHOLD_PX = 4;
+
+/** Pointer-picking tolerance in screen px (converted to world by zoom). */
+const PICK_TOLERANCE_PX = 6;
+
+/**
+ * Ink path filter: a new point is appended only when it lies ≥ this many
+ * WORLD UNITS from the previous one — keeps the array small on slow drags
+ * without visibly degrading the stroke.
+ */
+const INK_MIN_POINT_DIST = 2;
 
 /** Default sizes for click-committed entities (world units). */
 const DEFAULT_SIZES: Record<Exclude<Tool, "select">, { w: number; h: number }> = {
@@ -53,19 +114,21 @@ const DEFAULT_SIZES: Record<Exclude<Tool, "select">, { w: number; h: number }> =
   text: { w: 160, h: 40 },
 };
 
-/** Hit-target tolerance in screen px for thin shapes. */
-const HIT_TOLERANCE = 6;
-
-export function CanvasView({ snapshot, tool, onCommandRun }: CanvasViewProps) {
+export function CanvasView({ snapshot, tool, snap, onCommandRun }: CanvasViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [viewport, setViewport] = useState({ width: 800, height: 600 });
   const [camera, setCamera] = useState({ pan_x: 0, pan_y: 0, zoom: 1 });
   const [dashPhase, setDashPhase] = useState(0);
   const [creation, setCreation] = useState<CreationDraft | null>(null);
+  const [preview, setPreview] = useState<EditPreview | null>(null);
+  const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [cursor, setCursor] = useState("default");
+  const [spaceHeld, setSpaceHeld] = useState(false);
+
   const cameraDirty = useRef(false);
-  const panRef = useRef<{ sx: number; sy: number; pan_x: number; pan_y: number } | null>(null);
-  const creatingRef = useRef<CreationDraft | null>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const spaceRef = useRef(false);
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
 
@@ -86,6 +149,29 @@ export function CanvasView({ snapshot, tool, onCommandRun }: CanvasViewProps) {
     return () => ro.disconnect();
   }, []);
 
+  // ---- space = alternative panning modifier (DESIGN.md §4)
+  useEffect(() => {
+    const down = (ev: KeyboardEvent) => {
+      if (ev.code === "Space" && !isTextField(ev.target)) {
+        spaceRef.current = true;
+        setSpaceHeld(true);
+        ev.preventDefault(); // keep the page from scrolling
+      }
+    };
+    const up = (ev: KeyboardEvent) => {
+      if (ev.code === "Space") {
+        spaceRef.current = false;
+        setSpaceHeld(false);
+      }
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, []);
+
   // ---- animated dash for selection outlines & creation previews
   useEffect(() => {
     let raf = 0;
@@ -96,6 +182,25 @@ export function CanvasView({ snapshot, tool, onCommandRun }: CanvasViewProps) {
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, []);
+
+  // ---- apply the live editing preview to an entity (draw-time only)
+  const applyPreview = useCallback(
+    (e: Entity): Entity => {
+      const pv = preview;
+      if (!pv) return e;
+      if (pv.move && (snapshot?.selection ?? []).includes(e.id)) {
+        return { ...e, anchor: { x: e.anchor.x + pv.move.dx, y: e.anchor.y + pv.move.dy } };
+      }
+      if (pv.resize && pv.resize.id === e.id) {
+        return { ...e, anchor: pv.resize.anchor, size: { width: pv.resize.w, height: pv.resize.h } };
+      }
+      if (pv.rotate && pv.rotate.id === e.id) {
+        return { ...e, rotation_deg: pv.rotate.rotation };
+      }
+      return e;
+    },
+    [preview, snapshot],
+  );
 
   // ---- painting
   useEffect(() => {
@@ -113,21 +218,33 @@ export function CanvasView({ snapshot, tool, onCommandRun }: CanvasViewProps) {
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // The canvas is ALWAYS white, independent of the app theme
-    // (user requirement 2025-11-26; theme toggles only the app chrome).
+    // The canvas is ALWAYS white, independent of the app theme.
     ctx.fillStyle = CANVAS_BG;
     ctx.fillRect(0, 0, w, h);
 
-    drawGrid(ctx, camera, w, h);
+    drawGrid(ctx, camera, w, h, snap ? SNAP_GRID : null);
 
     const entities = snapshot?.document.entities ?? [];
-    for (const e of entities) drawEntity(ctx, e, camera);
-    for (const id of snapshot?.selection ?? []) {
-      const e = entities.find((en) => en.id === id);
-      if (e) drawSelectionOutline(ctx, e, camera, dashPhase);
+    const selection = snapshot?.selection ?? [];
+    const painted = entities.map(applyPreview);
+
+    for (const e of painted) drawEntity(ctx, e, camera);
+
+    const zIndexOf = new Map(entities.map((e, i) => [e.id, i + 1]));
+    for (const id of selection) {
+      const e = painted.find((en) => en.id === id);
+      if (!e) continue;
+      const idx = zIndexOf.get(id) ?? 1;
+      drawSelectionOverlay(ctx, e, camera, {
+        dashPhase,
+        zIndex: idx,
+        handles: selection.length === 1 && !preview?.move,
+        rotateDeg: preview?.rotate?.id === id ? preview.rotate.rotation : null,
+      });
     }
+    if (marquee) drawMarquee(ctx, marquee, camera, dashPhase);
     if (creation) drawCreationPreview(ctx, creation, tool, camera, dashPhase);
-  }, [camera, snapshot, viewport, dashPhase, creation, tool]);
+  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview]);
 
   // ---- debounced camera sync to backend
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -144,11 +261,14 @@ export function CanvasView({ snapshot, tool, onCommandRun }: CanvasViewProps) {
     }, 150);
   }, []);
 
-  const screenToWorld = useCallback((sx: number, sy: number, cam: typeof camera): WorldPoint => {
+  const screenToWorld = useCallback((clientX: number, clientY: number, cam: typeof camera): WorldPoint => {
     const rect = canvasRef.current?.getBoundingClientRect();
-    const x = (sx - (rect?.left ?? 0)) / cam.zoom - cam.pan_x;
-    const y = (sy - (rect?.top ?? 0)) / cam.zoom - cam.pan_y;
-    return { x, y };
+    return editScreenToWorld(clientX - (rect?.left ?? 0), clientY - (rect?.top ?? 0), cam);
+  }, []);
+
+  const screenPos = useCallback((clientX: number, clientY: number) => {
+    const rect = canvasRef.current!.getBoundingClientRect();
+    return { sx: clientX - rect.left, sy: clientY - rect.top };
   }, []);
 
   // ---- wheel: zoom to cursor
@@ -156,10 +276,7 @@ export function CanvasView({ snapshot, tool, onCommandRun }: CanvasViewProps) {
     (ev: React.WheelEvent) => {
       ev.preventDefault();
       const cam = cameraRef.current;
-      const rect = canvasRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const sx = ev.clientX - rect.left;
-      const sy = ev.clientY - rect.top;
+      const { sx, sy } = screenPos(ev.clientX, ev.clientY);
       const factor = Math.exp(-ev.deltaY * 0.0015);
       const zoom2 = Math.min(64, Math.max(0.05, cam.zoom * factor));
       // world under cursor stays put: w = s/zoom - pan ⇒ pan' = s/zoom2 - w
@@ -167,124 +284,352 @@ export function CanvasView({ snapshot, tool, onCommandRun }: CanvasViewProps) {
       const wy = sy / cam.zoom - cam.pan_y;
       syncCamera({ zoom: zoom2, pan_x: sx / zoom2 - wx, pan_y: sy / zoom2 - wy });
     },
-    [syncCamera],
+    [syncCamera, screenPos],
   );
 
-  // ---- press
+  // ------------------------------------------------------------- press
   const onPointerDown = useCallback(
     (ev: React.PointerEvent) => {
-      if (ev.button !== 0 && ev.button !== 1) return;
       (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
       const cam = cameraRef.current;
-
-      if (ev.button === 1) {
-        // middle-drag always pans
-        const rect = canvasRef.current!.getBoundingClientRect();
-        panRef.current = {
-          sx: ev.clientX - rect.left,
-          sy: ev.clientY - rect.top,
-          pan_x: cam.pan_x,
-          pan_y: cam.pan_y,
-        };
-        return;
-      }
-
+      const { sx, sy } = screenPos(ev.clientX, ev.clientY);
       const world = screenToWorld(ev.clientX, ev.clientY, cam);
 
-      if (tool === "select") {
-        const hit = hitTest(snapshot?.document.entities ?? [], world);
-        void runCommand("selection.set", { ids: hit ? [hit] : [] }).catch(() => {});
-        if (!hit) {
-          // drag on empty space pans (marquee multi-select comes in 5.9)
-          const rect = canvasRef.current!.getBoundingClientRect();
-          panRef.current = {
-            sx: ev.clientX - rect.left,
-            sy: ev.clientY - rect.top,
-            pan_x: cam.pan_x,
-            pan_y: cam.pan_y,
-          };
-        }
+      // ---- pan: middle-drag, or left-drag while space is held (§4)
+      if (ev.button === 1 || (ev.button === 0 && spaceRef.current)) {
+        ev.preventDefault();
+        dragRef.current = { kind: "pan", sx, sy, pan_x: cam.pan_x, pan_y: cam.pan_y };
+        setCursor("grabbing");
+        return;
+      }
+      if (ev.button !== 0) return;
+
+      // ---- creation tools: press plants the first corner/point (§4 contract)
+      if (tool !== "select") {
+        // snap the press point; ink keeps its path freehand (only the first
+        // point rides the grid)
+        const start = snap && tool !== "ink" ? snapPoint(world) : world;
+        const draft: CreationDraft =
+          tool === "ink" ? { start, current: world, points: [[world.x, world.y]] } : { start, current: start };
+        dragRef.current = { kind: "create", draft };
+        setCreation(draft);
         return;
       }
 
-      // creation tool: press plants the first corner/point (§4 contract)
-      const draft = { start: world, current: world };
-      creatingRef.current = draft;
-      setCreation(draft);
+      // ---- select tool owns the left button (§4)
+      const entities = snapshot?.document.entities ?? [];
+      const selection = snapshot?.selection ?? [];
+
+      // 1) handles of a single selection (screen space, before entity picking)
+      if (selection.length === 1) {
+        const e = entities.find((en) => en.id === selection[0]);
+        if (e) {
+          const eff = applyPreview(e);
+          const handles = handleScreenPositions(eff, cam);
+          const h = hitHandle(handles, sx, sy);
+          if (h === "rotate") {
+            dragRef.current = { kind: "rotate", id: e.id, start: world, startRotation: e.rotation_deg };
+            return;
+          }
+          if (h) {
+            dragRef.current = { kind: "resize", id: e.id, handle: h, start: world };
+            return;
+          }
+        }
+      }
+
+      // 2) entity picking → move or (shift-)select
+      const hit = pickEntity(entities, world, PICK_TOLERANCE_PX / cam.zoom);
+      if (hit) {
+        if (ev.shiftKey) {
+          // shift-click toggles membership
+          const ids = selection.includes(hit.id)
+            ? selection.filter((id) => id !== hit.id)
+            : [...selection, hit.id];
+          void runCommand("selection.set", { ids })
+            .then(onCommandRun)
+            .catch(() => {});
+          return;
+        }
+        if (!selection.includes(hit.id)) {
+          // plain click on an unselected entity: select it and start moving it
+          void runCommand("selection.set", { ids: [hit.id] }).catch(() => {});
+        }
+        const ids = selection.includes(hit.id) ? selection : [hit.id];
+        dragRef.current = { kind: "move", start: world, ids };
+        setCursor("move");
+        return;
+      }
+
+      // 3) empty space → marquee (window) selection; shift adds to selection
+      dragRef.current = { kind: "marquee", start: world, current: world, additive: ev.shiftKey };
+      setMarquee({ x: world.x, y: world.y, w: 0, h: 0 });
     },
-    [tool, snapshot, screenToWorld],
+    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview],
   );
 
-  // ---- move
+  // ------------------------------------------------------------- move
   const onPointerMove = useCallback(
     (ev: React.PointerEvent) => {
       const cam = cameraRef.current;
-      if (panRef.current) {
-        const rect = canvasRef.current?.getBoundingClientRect();
-        if (!rect) return;
-        const sx = ev.clientX - rect.left;
-        const sy = ev.clientY - rect.top;
-        syncCamera({
-          zoom: cam.zoom,
-          pan_x: panRef.current.pan_x + (sx - panRef.current.sx) / cam.zoom,
-          pan_y: panRef.current.pan_y + (sy - panRef.current.sy) / cam.zoom,
-        });
+      const drag = dragRef.current;
+      const { sx, sy } = screenPos(ev.clientX, ev.clientY);
+
+      // ---- hover cursor (no active drag)
+      if (!drag) {
+        const world = screenToWorld(ev.clientX, ev.clientY, cam);
+        setCursor(hoverCursor(snapshot, world, cam, sx, sy, tool, spaceRef.current));
         return;
       }
-      if (creatingRef.current) {
-        const world = screenToWorld(ev.clientX, ev.clientY, cam);
-        const draft = { ...creatingRef.current, current: world };
-        creatingRef.current = draft;
-        setCreation(draft);
+
+      switch (drag.kind) {
+        case "pan": {
+          ev.preventDefault();
+          syncCamera({
+            zoom: cam.zoom,
+            pan_x: drag.pan_x + (sx - drag.sx) / cam.zoom,
+            pan_y: drag.pan_y + (sy - drag.sy) / cam.zoom,
+          });
+          return;
+        }
+        case "create": {
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          const draft = { ...drag.draft, current: world };
+          if (drag.draft.points) {
+            // INK: accumulate the REAL pointer path, min-distance filtered
+            const pts = [...drag.draft.points];
+            const last = pts[pts.length - 1];
+            if (!last || Math.hypot(world.x - last[0], world.y - last[1]) >= INK_MIN_POINT_DIST) {
+              pts.push([world.x, world.y]);
+            }
+            draft.points = pts;
+          }
+          dragRef.current = { kind: "create", draft };
+          setCreation(draft);
+          return;
+        }
+        case "move": {
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          const dx = world.x - drag.start.x;
+          const dy = world.y - drag.start.y;
+          let delta = { x: dx, y: dy };
+          if (snap) {
+            const entities = snapshot?.document.entities ?? [];
+            const primary = entities.find((e) => e.id === drag.ids[0]);
+            if (primary) delta = snappedMoveDelta(primary, delta, SNAP_GRID);
+          }
+          setPreview({ move: { dx: delta.x, dy: delta.y } });
+          return;
+        }
+        case "resize": {
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          const target = snap ? snapPoint(world) : world;
+          const e = (snapshot?.document.entities ?? []).find((en) => en.id === drag.id);
+          if (!e) return;
+          const next = resizeEntity(e, drag.handle, target);
+          setPreview({
+            resize: { id: drag.id, anchor: next.anchor, w: next.size.width, h: next.size.height },
+          });
+          return;
+        }
+        case "rotate": {
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          const e = (snapshot?.document.entities ?? []).find((en) => en.id === drag.id);
+          if (!e) return;
+          const rotation = rotateEntity(e, world, drag.start, drag.startRotation, ev.shiftKey ? ROTATE_SNAP_STEP : undefined);
+          setPreview({ rotate: { id: drag.id, rotation } });
+          return;
+        }
+        case "marquee": {
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          dragRef.current = { ...drag, current: world };
+          setMarquee({
+            x: Math.min(drag.start.x, world.x),
+            y: Math.min(drag.start.y, world.y),
+            w: Math.abs(world.x - drag.start.x),
+            h: Math.abs(world.y - drag.start.y),
+          });
+          return;
+        }
       }
     },
-    [screenToWorld, syncCamera],
+    [screenToWorld, screenPos, syncCamera, snapshot, tool, snap, spaceHeld],
   );
 
-  // ---- release: commit creation (or stop panning)
-  const onPointerUp = useCallback(() => {
-    const draft = creatingRef.current;
-    panRef.current = null;
-    if (!draft) return;
-    creatingRef.current = null;
-    setCreation(null);
+  // ------------------------------------------------------------- release
+  const onPointerUp = useCallback(
+    (ev: React.PointerEvent) => {
+      const drag = dragRef.current;
+      dragRef.current = null;
+      if (!drag) return;
 
-    const cam = cameraRef.current;
-    const dragPx = Math.hypot(
-      (draft.current.x - draft.start.x) * cam.zoom,
-      (draft.current.y - draft.start.y) * cam.zoom,
-    );
-    const isClick = dragPx < CLICK_THRESHOLD_PX;
-    const args = commitArgs(tool, draft, isClick);
-    void runCommand(`entity.create.${tool}`, args)
-      .then(onCommandRun)
-      .catch((err) => console.error(`entity.create.${tool} failed:`, err));
-  }, [tool, onCommandRun]);
+      const cam = cameraRef.current;
+
+      switch (drag.kind) {
+        case "pan":
+          setCursor("grab");
+          return;
+        case "create": {
+          setCreation(null);
+          const draft = drag.draft;
+          const dragPx =
+            draft.points && draft.points.length > 1
+              ? Infinity // a captured ink path is always a real drag
+              : Math.hypot((draft.current.x - draft.start.x) * cam.zoom, (draft.current.y - draft.start.y) * cam.zoom);
+          const isClick = dragPx < CLICK_THRESHOLD_PX;
+          const args = commitArgs(tool, draft, isClick, snap);
+          void runCommand(`entity.create.${tool}`, args)
+            .then(onCommandRun)
+            .catch((err) => console.error(`entity.create.${tool} failed:`, err));
+          return;
+        }
+        case "move": {
+          const pv = preview?.move;
+          setPreview(null);
+          if (!pv || (Math.abs(pv.dx) < 1e-6 && Math.abs(pv.dy) < 1e-6)) return; // click, no move
+          // resolve anchors from the CURRENT entity list at gesture end
+          void runEntityUpdates(drag.ids, (e) => ({ id: e.id, x: e.anchor.x + pv.dx, y: e.anchor.y + pv.dy }));
+          return;
+        }
+        case "resize": {
+          const pv = preview?.resize;
+          setPreview(null);
+          if (!pv) return;
+          void runCommand("entity.update", {
+            id: pv.id,
+            x: pv.anchor.x,
+            y: pv.anchor.y,
+            w: pv.w,
+            h: pv.h,
+          })
+            .then(onCommandRun)
+            .catch((err) => console.error("entity.update (resize) failed:", err));
+          return;
+        }
+        case "rotate": {
+          const pv = preview?.rotate;
+          setPreview(null);
+          if (!pv) return;
+          void runCommand("entity.update", { id: pv.id, rotation_deg: pv.rotation })
+            .then(onCommandRun)
+            .catch((err) => console.error("entity.update (rotate) failed:", err));
+          return;
+        }
+        case "marquee": {
+          setMarquee(null);
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          const dragPx = Math.hypot((world.x - drag.start.x) * cam.zoom, (world.y - drag.start.y) * cam.zoom);
+          const entities = snapshot?.document.entities ?? [];
+          if (dragPx < SELECT_CLICK_THRESHOLD_PX) {
+            // plain click on empty space → clear (shift-click keeps selection)
+            if (!drag.additive) {
+              void runCommand("selection.set", { ids: [] })
+                .then(onCommandRun)
+                .catch(() => {});
+            }
+            return;
+          }
+          const rect = {
+            x: Math.min(drag.start.x, world.x),
+            y: Math.min(drag.start.y, world.y),
+            w: Math.abs(world.x - drag.start.x),
+            h: Math.abs(world.y - drag.start.y),
+          };
+          const hitIds = entities.filter((e) => marqueeIntersects(e, rect)).map((e) => e.id);
+          const ids = drag.additive ? Array.from(new Set([...(snapshot?.selection ?? []), ...hitIds])) : hitIds;
+          void runCommand("selection.set", { ids })
+            .then(onCommandRun)
+            .catch(() => {});
+          return;
+        }
+      }
+    },
+    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun],
+  );
 
   const onPointerCancel = useCallback(() => {
-    panRef.current = null;
-    creatingRef.current = null;
+    dragRef.current = null;
     setCreation(null);
-  }, []);  const zoomLabel = useMemo(() => `${Math.round(camera.zoom * 100)}%`, [camera.zoom]);
-  const cursor = creation ? "crosshair" : tool !== "select" ? "crosshair" : "default";
+    setMarquee(null);
+    setPreview(null);
+  }, []);
+
+  // entity.update with a resolver needs the CURRENT entity list — wrap the
+  // resolver pattern: the move path builds args from the fresh snapshot.
+  async function runEntityUpdates(ids: number[], resolve: (e: Entity) => Record<string, unknown> | null) {
+    const entities = latestEntities.current;
+    await Promise.allSettled(
+      ids.map((id) => {
+        const e = entities.find((en) => en.id === id);
+        if (!e) return Promise.resolve();
+        const args = resolve(e);
+        return args ? runCommand("entity.update", args) : Promise.resolve();
+      }),
+    );
+    onCommandRun();
+  }
+
+  // latest entities (for arg resolution at gesture end, after moves)
+  const latestEntities = useRef<Entity[]>([]);
+  latestEntities.current = snapshot?.document.entities ?? [];
+
+  const cursorFinal = useMemo(() => {
+    if (cursor === "grabbing") return "grabbing";
+    if (spaceHeld && tool === "select") return "grab";
+    if (creation) return "crosshair";
+    if (tool !== "select") return "crosshair";
+    return cursor;
+  }, [cursor, creation, tool, spaceHeld]);
+
+  const zoomLabel = useMemo(() => `${Math.round(camera.zoom * 100)}%`, [camera.zoom]);
 
   return (
     <div ref={containerRef} className="relative h-full w-full overflow-hidden">
       <canvas
         ref={canvasRef}
         className="absolute inset-0 h-full w-full touch-none select-none"
-        style={{ width: "100%", height: "100%", cursor }}
+        style={{ width: "100%", height: "100%", cursor: cursorFinal }}
         onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
+        onContextMenu={(ev) => ev.preventDefault()}
       />
       <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-muted/70 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
-        {zoomLabel} · {snapshot?.document.entities.length ?? 0} entities
+        {zoomLabel} · {snapshot?.document.entities.length ?? 0} entities ·{" "}
+        {snapshot?.selection.length ?? 0} selected{snap ? " · snap 25" : ""}
       </div>
     </div>
   );
+}
+
+// ------------------------------------------------------- hover cursor helper
+
+/** Cursor for the pointer position when no gesture is active. */
+function hoverCursor(
+  snapshot: Snapshot | null,
+  world: WorldPoint,
+  cam: Cam,
+  sx: number,
+  sy: number,
+  tool: Tool,
+  space: boolean,
+): string {
+  if (space) return "grab";
+  if (tool !== "select") return "crosshair";
+  const entities = snapshot?.document.entities ?? [];
+  const selection = snapshot?.selection ?? [];
+  if (selection.length === 1) {
+    const e = entities.find((en) => en.id === selection[0]);
+    if (e) {
+      const h = hitHandle(handleScreenPositions(e, cam), sx, sy);
+      if (h) return cursorForHandle(h);
+    }
+  }
+  const hit = pickEntity(entities, world, PICK_TOLERANCE_PX / cam.zoom);
+  if (!hit) return "default";
+  return selection.includes(hit.id) ? "move" : "default";
 }
 
 // ------------------------------------------------- creation → command args
@@ -292,34 +637,58 @@ export function CanvasView({ snapshot, tool, onCommandRun }: CanvasViewProps) {
 /**
  * Build `entity.create.<tool>` args from a press→drag draft.
  * Plain click → default-size entity anchored at the press point (§4).
+ * Snap (25-unit grid) applies to shapes/line endpoints; ink keeps its real
+ * captured path (only the press point is snapped) so freehand stays freehand.
  */
-function commitArgs(tool: Tool, draft: CreationDraft, isClick: boolean): Record<string, unknown> {
+function commitArgs(
+  tool: Tool,
+  draft: CreationDraft,
+  isClick: boolean,
+  snap: boolean,
+): Record<string, unknown> {
   if (tool === "select") return {}; // not a creation tool; no commit path
   const s = draft.start;
   const c = draft.current;
-  if (tool === "line" || tool === "ink") {
-    if (isClick) {
-      const def = DEFAULT_SIZES[tool];
-      const end = { x: s.x + def.w, y: s.y };
-      return { x: 0, y: 0, w: 0, h: 0, points: densify(s, end, tool === "ink" ? 8 : 2) };
+  const sn = (p: WorldPoint) => (snap ? snapPoint(p) : p);
+
+  if (tool === "ink") {
+    // REAL captured pointer path (bug fix 2025-11-26: no more straight
+    // densify() — the backend derives anchor/size from the points).
+    const pts = draft.points ?? [];
+    if (!isClick && pts.length >= 2) {
+      return { x: 0, y: 0, w: 0, h: 0, points: pts };
     }
-    return { x: 0, y: 0, w: 0, h: 0, points: densify(s, c, tool === "ink" ? 16 : 2) };
+    const end = sn({ x: s.x + DEFAULT_SIZES.ink.w, y: s.y });
+    return { x: 0, y: 0, w: 0, h: 0, points: densify(sn(s), end, 8) };
   }
+
+  if (tool === "line") {
+    const a = sn(s);
+    const b = sn(c);
+    if (isClick) {
+      const end = sn({ x: s.x + DEFAULT_SIZES.line.w, y: s.y });
+      return { x: 0, y: 0, w: 0, h: 0, points: densify(a, end, 2) };
+    }
+    return { x: 0, y: 0, w: 0, h: 0, points: densify(a, b, 2) };
+  }
+
   if (isClick) {
-    const def = DEFAULT_SIZES[tool];
+    const def = DEFAULT_SIZES[tool as Exclude<Tool, "select" | "line" | "ink">];
     return { x: s.x, y: s.y, w: def.w, h: def.h, text: tool === "text" ? "Text" : undefined };
   }
   // dragged: normalize so w/h are positive regardless of drag direction
+  const a = sn(s);
+  const b = sn(c);
   return {
-    x: Math.min(s.x, c.x),
-    y: Math.min(s.y, c.y),
-    w: Math.abs(c.x - s.x),
-    h: Math.abs(c.y - s.y),
+    x: Math.min(a.x, b.x),
+    y: Math.min(a.y, b.y),
+    w: Math.abs(b.x - a.x),
+    h: Math.abs(b.y - a.y),
     text: tool === "text" ? "Text" : undefined,
   };
 }
 
-/** Interpolate `n` points from a→b (ink gets a smooth-looking stroke). */
+/** Interpolate `n` points from a→b (straight tools only; ink uses real paths). */
 function densify(a: WorldPoint, b: WorldPoint, n: number): [number, number][] {
   if (n <= 1) return [[a.x, a.y]];
   const pts: [number, number][] = [];
@@ -330,304 +699,14 @@ function densify(a: WorldPoint, b: WorldPoint, n: number): [number, number][] {
   return pts;
 }
 
-// -------------------------------------------------------------- painting
-
-function drawGrid(ctx: CanvasRenderingContext2D, cam: { pan_x: number; pan_y: number; zoom: number }, w: number, h: number) {
-  // adaptive nice step so gridlines stay ~24+ px apart
-  const steps = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
-  const step = steps.find((s) => s * cam.zoom >= 24) ?? 10000;
-  const startX = Math.floor((0 / cam.zoom - cam.pan_x) / step) * step;
-  const startY = Math.floor((0 / cam.zoom - cam.pan_y) / step) * step;
-  const endX = w / cam.zoom - cam.pan_x;
-  const endY = h / cam.zoom - cam.pan_y;
-
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = "rgba(30,35,50,0.10)";
-  ctx.beginPath();
-  for (let x = startX; x <= endX; x += step) {
-    const sx = Math.round((x + cam.pan_x) * cam.zoom) + 0.5;
-    ctx.moveTo(sx, 0);
-    ctx.lineTo(sx, h);
-  }
-  for (let y = startY; y <= endY; y += step) {
-    const sy = Math.round((y + cam.pan_y) * cam.zoom) + 0.5;
-    ctx.moveTo(0, sy);
-    ctx.lineTo(w, sy);
-  }
-  ctx.stroke();
-
-  // world origin axes slightly stronger
-  ctx.strokeStyle = "rgba(40,70,150,0.30)";
-  ctx.beginPath();
-  const ox = (0 + cam.pan_x) * cam.zoom;
-  const oy = (0 + cam.pan_y) * cam.zoom;
-  if (ox >= 0 && ox <= w) {
-    ctx.moveTo(ox + 0.5, 0);
-    ctx.lineTo(ox + 0.5, h);
-  }
-  if (oy >= 0 && oy <= h) {
-    ctx.moveTo(0, oy + 0.5);
-    ctx.lineTo(w, oy + 0.5);
-  }
-  ctx.stroke();
-}
-
-function rgba(c: [number, number, number, number] | null, opacity: number): string | null {
-  if (!c) return null;
-  return `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255) * opacity})`;
-}
-
-type Cam = { pan_x: number; pan_y: number; zoom: number };
-
-function drawEntity(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam) {
-  ctx.save();
-  ctx.globalAlpha = e.style.opacity;
-
-  const S = (v: number) => v * cam.zoom; // world → screen scale
-  const x = (e.anchor.x + cam.pan_x) * cam.zoom;
-  const y = (e.anchor.y + cam.pan_y) * cam.zoom;
-
-  const fill = rgba(e.style.fill, e.style.opacity);
-  const stroke = rgba(e.style.stroke, e.style.opacity);
-  if (stroke) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = Math.max(1, e.style.stroke_width * cam.zoom);
-  }
-  if (fill) ctx.fillStyle = fill;
-
-  switch (e.kind) {
-    case "Rect":
-      ctx.beginPath();
-      ctx.rect(x, y, S(e.size.width), S(e.size.height));
-      if (fill) ctx.fill();
-      if (stroke) ctx.stroke();
-      break;
-    case "Ellipse":
-      ctx.beginPath();
-      ctx.ellipse(
-        x + S(e.size.width) / 2,
-        y + S(e.size.height) / 2,
-        S(e.size.width) / 2,
-        S(e.size.height) / 2,
-        0,
-        0,
-        Math.PI * 2,
-      );
-      if (fill) ctx.fill();
-      if (stroke) ctx.stroke();
-      break;
-    case "Line":
-    case "Ink": {
-      const pts = Array.isArray(e.data) ? e.data : [];
-      if (pts.length > 0) {
-        ctx.beginPath();
-        const p0 = pts[0] as [number, number];
-        ctx.moveTo((p0[0] + cam.pan_x) * cam.zoom, (p0[1] + cam.pan_y) * cam.zoom);
-        for (const p of pts.slice(1) as [number, number][]) {
-          ctx.lineTo((p[0] + cam.pan_x) * cam.zoom, (p[1] + cam.pan_y) * cam.zoom);
-        }
-        if (stroke) ctx.stroke();
-      }
-      break;
-    }
-    case "Text": {
-      const content = e.text?.content ?? "";
-      ctx.fillStyle = rgba(e.style.text_color, e.style.opacity) ?? stroke ?? "#1f2937";
-      ctx.font = `${e.style.font_weight} ${Math.max(6, e.style.font_size * cam.zoom)}px ${e.style.font_family}, sans-serif`;
-      ctx.textBaseline = "top";
-      for (const [i, line] of content.split("\n").entries()) {
-        ctx.fillText(line, x, y + i * e.style.font_size * cam.zoom * 1.3);
-      }
-      break;
-    }
-    case "Image":
-    case "Screenshot":
-      drawRaster(ctx, e, cam, x, y);
-      break;
-    case "Table": {
-      if (fill) ctx.fillRect(x, y, S(e.size.width), S(e.size.height));
-      if (stroke) {
-        ctx.strokeRect(x, y, S(e.size.width), S(e.size.height));
-        const data = e.data as { rows?: number; cols?: number } | null;
-        const rows = data?.rows ?? 0;
-        const cols = data?.cols ?? 0;
-        if (rows > 0 && cols > 0) {
-          ctx.beginPath();
-          for (let r = 1; r < rows; r++) {
-            const yy = Math.round(y + (S(e.size.height) * r) / rows) + 0.5;
-            ctx.moveTo(x, yy);
-            ctx.lineTo(x + S(e.size.width), yy);
-          }
-          for (let c = 1; c < cols; c++) {
-            const xx = Math.round(x + (S(e.size.width) * c) / cols) + 0.5;
-            ctx.moveTo(xx, y);
-            ctx.lineTo(xx, y + S(e.size.height));
-          }
-          ctx.stroke();
-        }
-      }
-      break;
-    }
-    default: {
-      // Scripted / other: neutral placeholder box
-      if (stroke) {
-        ctx.setLineDash([4, 3]);
-        ctx.strokeRect(x, y, S(e.size.width), S(e.size.height));
-        ctx.setLineDash([]);
-        ctx.fillStyle = stroke;
-        ctx.font = "11px sans-serif";
-        ctx.fillText(e.kind, x + 4, y + 14);
-      }
-    }
-  }
-  ctx.restore();
-}
-
-/** Live creation preview: dashed accent shape from press → current point. */
-function drawCreationPreview(
-  ctx: CanvasRenderingContext2D,
-  draft: CreationDraft,
-  tool: Tool,
-  cam: Cam,
-  dashPhase: number,
-) {
-  const s = draft.start;
-  const c = draft.current;
-  const X = (v: number) => (v + cam.pan_x) * cam.zoom;
-  const Y = (v: number) => (v + cam.pan_y) * cam.zoom;
-
-  ctx.save();
-  ctx.strokeStyle = SELECTION_ACCENT;
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([5, 4]);
-  ctx.lineDashOffset = -dashPhase;
-
-  if (tool === "line" || tool === "ink") {
-    ctx.beginPath();
-    ctx.moveTo(X(s.x), Y(s.y));
-    ctx.lineTo(X(c.x), Y(c.y));
-    ctx.stroke();
-    // endpoint dots
-    ctx.setLineDash([]);
-    for (const p of [s, c]) {
-      ctx.beginPath();
-      ctx.arc(X(p.x), Y(p.y), 3, 0, Math.PI * 2);
-      ctx.fillStyle = SELECTION_ACCENT;
-      ctx.fill();
-    }
-  } else {
-    const x = X(Math.min(s.x, c.x));
-    const y = Y(Math.min(s.y, c.y));
-    const w = Math.abs(c.x - s.x) * cam.zoom;
-    const h = Math.abs(c.y - s.y) * cam.zoom;
-    if (tool === "ellipse") {
-      ctx.beginPath();
-      ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      ctx.strokeRect(x, y, w, h);
-    }
-  }
-  ctx.restore();
-}
-
-/** Raster cache for image/screenshot b64 payloads. */
-const imageCache = new Map<string, HTMLImageElement>();
-
-function drawRaster(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam, x: number, y: number) {
-  const b64 = (e.data as { b64?: string } | null)?.b64;
-  if (!b64) {
-    ctx.strokeStyle = "rgba(150,150,160,0.6)";
-    ctx.setLineDash([4, 3]);
-    ctx.strokeRect(x, y, e.size.width * cam.zoom, e.size.height * cam.zoom);
-    ctx.setLineDash([]);
-    return;
-  }
-  let img = imageCache.get(b64);
-  if (!img) {
-    img = new Image();
-    img.src = `data:image/png;base64,${b64}`;
-    imageCache.set(b64, img);
-  }
-  if (img.complete && img.naturalWidth > 0) {
-    ctx.drawImage(img, x, y, e.size.width * cam.zoom, e.size.height * cam.zoom);
-  }
-}
-
-/**
- * Selection overlay (M5 basics; full handles/marquee in 5.9): contrast-safe
- * accent outline + corner handles, never derived from the entity style
- * (DESIGN.md §4).
- */
-/** The canvas surface is always white, whatever the app theme is. */
-const CANVAS_BG = "#ffffff";
-
-const SELECTION_ACCENT = "#4da3ff";
-
-function drawSelectionOutline(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam, dashPhase: number) {
-  const x = (e.anchor.x + cam.pan_x) * cam.zoom;
-  const y = (e.anchor.y + cam.pan_y) * cam.zoom;
-  const w = e.size.width * cam.zoom;
-  const h = e.size.height * cam.zoom;
-
-  ctx.save();
-  ctx.strokeStyle = SELECTION_ACCENT;
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([5, 4]);
-  ctx.lineDashOffset = -dashPhase;
-  ctx.strokeRect(x - 2, y - 2, w + 4, h + 4);
-  ctx.setLineDash([]);
-
-  ctx.fillStyle = "#111318";
-  const hs = 7; // handle size
-  for (const [hx, hy] of [
-    [x - 2, y - 2],
-    [x - 2 + w + 4 - hs, y - 2],
-    [x - 2, y - 2 + h + 4 - hs],
-    [x - 2 + w + 4 - hs, y - 2 + h + 4 - hs],
-  ]) {
-    ctx.fillRect(hx, hy, hs, hs);
-    ctx.strokeRect(hx + 0.5, hy + 0.5, hs - 1, hs - 1);
-  }
-  ctx.restore();
-}
-
-// ------------------------------------------------------------- hit-test
-
-/** TS mirror of `firecanvas-core` hit-testing (formal parity in 5.8). */
-function hitTest(entities: Entity[], p: WorldPoint): number | null {
-  for (const e of [...entities].reverse()) {
-    if (entityContains(e, p)) return e.id;
-  }
-  return null;
-}
-
-function entityContains(e: Entity, p: WorldPoint): boolean {
-  const tol = HIT_TOLERANCE; // screen px ≈ world at zoom 1 (skeleton tolerance)
-  switch (e.kind) {
-    case "Rect":
-    case "Text":
-    case "Image":
-    case "Table":
-    case "Screenshot":
-    case "Scripted":
-      return (
-        p.x >= e.anchor.x - tol &&
-        p.y >= e.anchor.y - tol &&
-        p.x <= e.anchor.x + e.size.width + tol &&
-        p.y <= e.anchor.y + e.size.height + tol
-      );
-    case "Ellipse": {
-      const dx = (p.x - (e.anchor.x + e.size.width / 2)) / (e.size.width / 2 || 1);
-      const dy = (p.y - (e.anchor.y + e.size.height / 2)) / (e.size.height / 2 || 1);
-      return dx * dx + dy * dy <= 1 + tol / 10;
-    }
-    case "Line":
-    case "Ink": {
-      const pts = (Array.isArray(e.data) ? e.data : []) as [number, number][];
-      return pts.some(([px, py]) => Math.hypot(p.x - px, p.y - py) <= tol);
-    }
-    default:
-      return false;
-  }
+/** True when the event target is a text-entry widget (keybindings/space guard). */
+export function isTextField(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  return (
+    el.tagName === "INPUT" ||
+    el.tagName === "TEXTAREA" ||
+    el.tagName === "SELECT" ||
+    el.isContentEditable === true
+  );
 }
