@@ -93,22 +93,6 @@ pub fn parse_entity_kind_all(kind: &str) -> Result<EntityKind, String> {
     }
 }
 
-/// The lowercase wire name of a kind (inverse of [`parse_entity_kind_all`]).
-pub fn entity_kind_wire_name(kind: EntityKind) -> String {
-    match kind {
-        EntityKind::Rect => "rect",
-        EntityKind::Ellipse => "ellipse",
-        EntityKind::Line => "line",
-        EntityKind::Ink => "ink",
-        EntityKind::Text => "text",
-        EntityKind::Image => "image",
-        EntityKind::Table => "table",
-        EntityKind::Screenshot => "screenshot",
-        EntityKind::Scripted => "scripted",
-    }
-    .to_string()
-}
-
 /// Create an entity of `kind` at world position (`x`, `y`) sized `w` × `h`.
 /// For `line`/`ink`, `points` (world coords) define the geometry; for `text`,
 /// `text` is the initial content.
@@ -174,14 +158,17 @@ pub fn create_entity_full(
     data: Value,
     script: Option<ScriptData>,
 ) -> Result<EntityId, String> {
-    let kind = parse_entity_kind_all(kind_wire)?;
+    // `kind_wire` is the EntityKind variant name ("Rect", …) — the wire form
+    // PROTOCOL.md §2.7.2 binds for model.create.
+    let kind: EntityKind = serde_json::from_value(json!(kind_wire))
+        .map_err(|_| format!("unsupported entity kind: '{kind_wire}' (expected the EntityKind variant name, e.g. \"Rect\")"))?;
     let mut doc = state.doc.lock().expect("document mutex poisoned");
 
     let mut entity = Entity::new(0, kind, anchor, Size::new(size.width.max(1.0), size.height.max(1.0)));
     if let Some(style) = style {
         entity.style = style;
     }
-    if data.is_not_null() {
+    if !data.is_null() {
         entity.data = data;
     }
     entity.script = script;
@@ -201,7 +188,7 @@ pub fn create_scripted_entity(
 ) -> Result<EntityId, String> {
     create_entity_full(
         state,
-        "scripted",
+        "Scripted",
         Point::new(x, y),
         Size::new(w.max(1.0), h.max(1.0)),
         None,
@@ -260,19 +247,35 @@ pub fn apply_model_patch(
     Ok(())
 }
 
+/// The style fields a `model.update` style patch may set (core `Style` serde).
+const STYLE_FIELDS: [&str; 8] = [
+    "fill", "stroke", "stroke_width", "opacity",
+    "font_family", "font_size", "font_weight", "text_color",
+];
+
 /// Merge a (partial) style object over an existing style: serialize the
 /// current style, overlay the patch keys, deserialize back. Unknown keys are
-/// rejected by serde — a clearer failure than silently dropping them.
-fn merge_style(current: &Style, patch: &Value) -> Result<Style, serde_json::Error> {
-    let mut merged = serde_json::to_value(current)?;
-    if let (Some(merged_obj), Some(patch_obj)) = (merged.as_object_mut(), patch.as_object()) {
+/// rejected with a clear error (core `Style` is serde-lenient by default; we
+/// are the validation boundary — a script typo must not be silently dropped).
+fn merge_style(current: &Style, patch: &Value) -> Result<Style, String> {
+    let patch_obj = patch
+        .as_object()
+        .ok_or_else(|| "style patch must be an object".to_string())?;
+    for k in patch_obj.keys() {
+        if !STYLE_FIELDS.contains(&k.as_str()) {
+            return Err(format!(
+                "unknown style field '{k}' (allowed: {})",
+                STYLE_FIELDS.join(", ")
+            ));
+        }
+    }
+    let mut merged = serde_json::to_value(current).map_err(|e| e.to_string())?;
+    if let Some(merged_obj) = merged.as_object_mut() {
         for (k, v) in patch_obj {
             merged_obj.insert(k.clone(), v.clone());
         }
-    } else if patch.is_object() {
-        // current serialized non-object (impossible for a struct) — ignore
     }
-    serde_json::from_value(merged)
+    serde_json::from_value(merged).map_err(|e| e.to_string())
 }
 
 /// Apply a (partial) patch to one entity.
@@ -311,6 +314,12 @@ pub fn update_entity(state: &AppState, id: EntityId, patch: &EntityPatch) -> Res
     }
     if let Some(fs) = patch.font_size {
         entity.style.font_size = fs;
+    }
+    if let Some(fw) = patch.font_weight {
+        entity.style.font_weight = fw;
+    }
+    if let Some(tc) = &patch.text_color {
+        entity.style.text_color = *tc;
     }
     if let Some(text) = &patch.text {
         match entity.text.as_mut() {
@@ -476,7 +485,6 @@ mod tests {
             ("scripted", EntityKind::Scripted),
         ] {
             assert_eq!(parse_entity_kind_all(wire).unwrap(), expected);
-            assert_eq!(entity_kind_wire_name(expected), wire);
         }
         assert!(parse_entity_kind_all("nope").is_err());
     }
@@ -487,7 +495,7 @@ mod tests {
         let script = ScriptData { source: "class C {}".into(), class_name: "C".into() };
         let id = create_entity_full(
             &state,
-            "scripted",
+            "Scripted",
             Point::new(5.0, 6.0),
             Size::new(200.0, 100.0),
             Some(Style { fill: Some([1, 2, 3, 4]), ..Style::default() }),
@@ -552,14 +560,14 @@ mod tests {
 
         // unknown id errors
         assert!(apply_model_patch(&state, 999, &ModelPatch::default()).is_err());
-        // invalid style key errors clearly
+        // unknown style key errors clearly (not silently dropped)
         let err = apply_model_patch(
             &state,
             id,
             &ModelPatch { style: Some(json!({ "not_a_style_field": 1 })), ..Default::default() },
         )
         .unwrap_err();
-        assert!(err.contains("invalid style patch"), "{err}");
+        assert!(err.contains("unknown style field"), "{err}");
         // absent fields touch nothing (kind can never change)
         assert!(apply_model_patch(&state, id, &ModelPatch::default()).is_ok());
     }

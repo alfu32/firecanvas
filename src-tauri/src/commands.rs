@@ -33,6 +33,19 @@ fn emit_changed(app: &AppHandle, reason: &str) {
     let _ = app.emit(CHANGED_EVENT, json!({ "reason": reason }));
 }
 
+/// Like [`emit_changed`], plus the RPC `document_changed { origin }` message
+/// to the script host (PROTOCOL.md §2.11): non-script document changes are
+/// tagged `worker: "external"`, `tick: 0` so watching components can track
+/// user-driven moves. Used for user edits that mutate document content.
+fn emit_changed_and_notify(app: &AppHandle, supervisor: &ScriptSupervisor, reason: &str) {
+    emit_changed(app, reason);
+    supervisor.with(|s| {
+        if let Some(s) = s {
+            s.document_changed_external();
+        }
+    });
+}
+
 /// After a scripted entity is created/updated, (re-)dispatch its script to
 /// the sidecar (`onCreate` on first send, `onUpdate` on repeats). Also
 /// re-dispatches on every `entity.update` so geometry/data changes reach the
@@ -147,6 +160,7 @@ pub fn document_get(state: State<AppState>) -> DocumentSnapshot {
 pub fn entity_create(
     state: State<AppState>,
     app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
     kind: String,
     x: f32,
     y: f32,
@@ -156,7 +170,7 @@ pub fn entity_create(
     points: Option<Vec<[f32; 2]>>,
 ) -> Result<EntityId, String> {
     let id = ops::create_entity(&state, &kind, x, y, w, h, text, points)?;
-    emit_changed(&app, "entity.create");
+    emit_changed_and_notify(&app, &supervisor, "entity.create");
     Ok(id)
 }
 
@@ -171,7 +185,7 @@ pub fn entity_update(
     ops::update_entity(&state, id, &patch)?;
     // Scripted entities re-dispatch their script (host runs `onUpdate`).
     notify_scripted(&supervisor, &state, id);
-    emit_changed(&app, "entity.update");
+    emit_changed_and_notify(&app, &supervisor, "entity.update");
     Ok(())
 }
 
@@ -186,7 +200,7 @@ pub fn entity_delete(
     if removed {
         // Drop the host instance + stored frames with the entity.
         notify_scripted_removed(&supervisor, id);
-        emit_changed(&app, "entity.delete");
+        emit_changed_and_notify(&app, &supervisor, "entity.delete");
     }
     Ok(removed)
 }
@@ -217,6 +231,41 @@ pub fn camera_set(
 ) -> Result<(), String> {
     ops::set_camera(&state, camera, viewport);
     Ok(())
+}
+
+// ------------------------------------------------------------- script host
+
+/// Forward a component-UI control event to the script host (PROTOCOL §2.9).
+/// The ui-parity lane's ComponentRegistry calls this when a control changes;
+/// the host dispatches `onUiChanged`. (Not a registry command — it is the
+/// transport for the `UiEvent` round-trip, not a user action.)
+#[tauri::command]
+pub fn script_ui_event(
+    supervisor: State<ScriptSupervisor>,
+    script_id: String,
+    key: String,
+    component: String,
+    value: Value,
+    ui: Option<Value>,
+) -> Result<(), String> {
+    let s = supervisor
+        .with(|s| s.cloned())
+        .ok_or_else(|| "script host not started".to_string())?;
+    s.ui_event(&script_id, &key, &component, value, ui)
+}
+
+/// Host-driven timer tick (PROTOCOL §2.8) — headless/testing parity; the
+/// backend never schedules scripts itself (D-006).
+#[tauri::command]
+pub fn script_timer_fire(
+    supervisor: State<ScriptSupervisor>,
+    script_id: String,
+    timer_id: String,
+) -> Result<(), String> {
+    let s = supervisor
+        .with(|s| s.cloned())
+        .ok_or_else(|| "script host not started".to_string())?;
+    s.timer_fire(&script_id, &timer_id)
 }
 
 // ------------------------------------------------------------- the registry
@@ -283,6 +332,14 @@ pub fn commands_run(
             emit_changed(&app, "document.save");
             Ok(json!({ "path": saved }))
         }
+        // Registered placeholders (TASKS 14.9) — the real undo stack is a
+        // later milestone; fail with a clear typed error, never silently.
+        "document.undo" => Err(format!(
+            "command '{id}': NotImplemented — the undo stack arrives in a later milestone"
+        )),
+        "document.redo" => Err(format!(
+            "command '{id}': NotImplemented — the undo stack arrives in a later milestone"
+        )),
         "entity.create.rect" | "entity.create.ellipse" | "entity.create.line"
         | "entity.create.ink" | "entity.create.text" => {
             let a: EntityCreateArgs = from_args(args, &id)?;
@@ -297,7 +354,7 @@ pub fn commands_run(
                 a.text.clone(),
                 a.points.clone(),
             )?;
-            emit_changed(&app, &id);
+            emit_changed_and_notify(&app, &supervisor, &id);
             Ok(json!({ "id": id_out }))
         }
         "entity.update" => {
@@ -312,7 +369,7 @@ pub fn commands_run(
                     .map_err(|e| format!("command '{id}': {e}"))?;
             ops::update_entity(&state, a.id, &a.patch)?;
             notify_scripted(&supervisor, &state, a.id);
-            emit_changed(&app, &id);
+            emit_changed_and_notify(&app, &supervisor, &id);
             Ok(Value::Null)
         }
         "entity.delete" => {
@@ -320,7 +377,7 @@ pub fn commands_run(
             let removed = ops::delete_entity(&state, a.id)?;
             if removed {
                 notify_scripted_removed(&supervisor, a.id);
-                emit_changed(&app, &id);
+                emit_changed_and_notify(&app, &supervisor, &id);
             }
             Ok(json!({ "deleted": removed }))
         }
@@ -372,7 +429,7 @@ pub fn commands_run(
                     }
                 }
             });
-            emit_changed(&app, &id);
+            emit_changed_and_notify(&app, &supervisor, &id);
             Ok(json!({ "id": created }))
         }
         "component.templates" => {
@@ -396,7 +453,7 @@ mod tests {
 
     #[test]
     fn run_rejects_unknown_command_and_bad_args() {
-        let state = AppState::new();
+        let _state = AppState::new(); // kept: shows commands need state in prod
         // Unknown command — needs no AppHandle since dispatch errors first.
         // (We cannot construct an AppHandle in tests; exercise the parts.)
         assert!(registry().iter().find(|c| c.id == "nope").is_none());

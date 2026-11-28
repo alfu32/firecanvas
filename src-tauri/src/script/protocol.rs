@@ -198,7 +198,6 @@ pub struct StopScriptMsg {
 
 /// `shutdown` (§2.4): graceful host shutdown (workers terminated, exit 0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
 pub struct ShutdownMsg {}
 
 /// Union of everything the backend sends to the host.
@@ -494,7 +493,7 @@ mod tests {
         assert_eq!(ui.kind, "panel");
         assert_eq!(ui.children.len(), 1);
         match &ui.children[0] {
-            UiChild::Node(n) => assert_eq!(n.props["kind"], json!("kind")),
+            UiChild::Node(n) => assert_eq!(n.props["key"], json!("kind")),
             other => panic!("expected nested node, got {other:?}"),
         }
         assert_eq!(serde_json::to_value(&msg).unwrap(), sample);
@@ -718,11 +717,11 @@ mod tests {
         ] {
             let line = backend_to_line(&m);
             assert!(line.ends_with('\n'));
-            let back: Value = serde_json::from_str(line.trim()).unwrap();
-            let typed: HostMessage = serde_json::from_str(line.trim()).unwrap();
-            // A backend message is a valid host message too when type-checked
-            // per family; here we only assert the codec kept the tag.
-            assert_eq!(back["type"], serde_json::to_value(&typed).unwrap()["type"]);
+            // The emitted line round-trips through the backend enum with the
+            // same type tag.
+            let typed: BackendMessage = serde_json::from_str(line.trim()).unwrap();
+            assert_eq!(serde_json::to_value(&typed).unwrap()["type"],
+                       serde_json::to_value(&m).unwrap()["type"]);
         }
     }
 

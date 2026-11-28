@@ -17,7 +17,6 @@
 //! the working directory.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// A resolved sidecar launch: program + args + working directory.
 #[derive(Debug, Clone)]

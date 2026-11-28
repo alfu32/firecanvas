@@ -139,6 +139,10 @@ pub struct EntityPatch {
     pub stroke_width: Option<f32>,
     pub opacity: Option<f32>,
     pub font_size: Option<f32>,
+    /// Font weight (100–900-ish; u16 per core `Style.font_weight`).
+    pub font_weight: Option<u16>,
+    /// Text color — `null` clears it; array `[r,g,b,a]` sets it.
+    pub text_color: Option<Option<firecanvas_core::Rgba>>,
     /// Replaces the text content (text entities only).
     pub text: Option<String>,
 }

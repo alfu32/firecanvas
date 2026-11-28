@@ -130,6 +130,25 @@ pub fn registry() -> &'static [Command] {
                 category: "Document".into(),
                 args: serde_json::to_value(schema_for!(PathArgs)).expect("PathArgs schema"),
             },
+            // Undo/redo: registered placeholders — the real journal/undo stack
+            // is a later milestone (DESIGN §5.2 notes model mutations are
+            // "journalled" with it in mind). Dispatching them today returns a
+            // clear typed error instead of an unknown-command failure, so the
+            // UI keybindings can be wired now.
+            Command {
+                id: "document.undo".into(),
+                title: "Undo".into(),
+                icon: "refresh".into(),
+                category: "Document".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
+                id: "document.redo".into(),
+                title: "Redo".into(),
+                icon: "refresh".into(),
+                category: "Document".into(),
+                args: serde_json::json!({}),
+            },
             // ---- entity creation ------------------------------------------
             Command {
                 id: "entity.create.rect".into(),

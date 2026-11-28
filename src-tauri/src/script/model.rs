@@ -232,12 +232,12 @@ fn op_create(
         result = ops::create_entity_full(
             state,
             &args.kind,
-            Point::new(args.anchor[0], args.anchor[1]),
+            args.anchor,
             Size::new(
-                args.size.as_ref().map(|s| s[0]).unwrap_or(100.0).max(1.0),
-                args.size.as_ref().map(|s| s[1]).unwrap_or(100.0).max(1.0),
+                args.size.as_ref().map(|s| s.width).unwrap_or(100.0).max(1.0),
+                args.size.as_ref().map(|s| s.height).unwrap_or(100.0).max(1.0),
             ),
-            style,
+            style.clone(),
             args.data.clone().unwrap_or(Value::Null),
             // §2.7.2: scripts must not create Scripted entities *with source* —
             // classes are placed through run_script by the backend.
@@ -293,7 +293,7 @@ struct ModelIdArgs {
 #[derive(Debug, Deserialize)]
 struct ModelUpdateArgs {
     id: u64,
-    #[serde(flatten)]
+    /// §2.7.2: `params = { id, patch }` — the patch is a nested object.
     patch: ops::ModelPatch,
 }
 
@@ -337,14 +337,19 @@ mod tests {
     }
 
     fn seed_rect(env: &TestEnv, id: u64, x: f32, y: f32, w: f32, h: f32) {
+        // Document::add allocates ids itself — pin the id via next_id so the
+        // tests can address entities by the ids they asked for.
         let mut e = firecanvas_core::Entity::new(
-            id,
+            0,
             EntityKind::Rect,
             Point::new(x, y),
             Size::new(w, h),
         );
         e.data = json!({ "tag": id });
-        env.state.doc.lock().unwrap().add(e);
+        let mut doc = env.state.doc.lock().unwrap();
+        doc.next_id = id;
+        let assigned = doc.add(e);
+        assert_eq!(assigned, id);
     }
 
     #[test]
@@ -494,6 +499,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(env.state.doc.lock().unwrap().get(5).unwrap().kind, EntityKind::Rect);
+        assert_eq!(n.calls().len(), 1); // the successful update notified once
 
         assert!(execute(
             "update",
@@ -503,7 +509,7 @@ mod tests {
             &mut n.as_fn(),
         )
         .is_err());
-        assert!(n.calls().is_empty()); // failed mutation → no event
+        assert_eq!(n.calls().len(), 1); // failed mutation → no event
     }
 
     #[test]

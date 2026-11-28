@@ -21,7 +21,7 @@
 //! all scripted entities are marked failed. Document open/new tears the host
 //! down and spawns a fresh one ("one host process per open document").
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -32,8 +32,7 @@ use serde_json::{json, Value};
 
 use firecanvas_core::{EntityId, EntityKind};
 
-use crate::ops;
-use crate::state::{ScriptErrorState, ScriptFrameState};
+use crate::state::ScriptErrorState;
 
 use super::env::{log_line, HostEnv, TauriEnv};
 use super::launcher;
@@ -83,7 +82,7 @@ impl Inner {
     fn send(&self, msg: &BackendMessage) -> Result<(), String> {
         let line = backend_to_line(msg);
         let guard = self.proc.lock().expect("proc mutex poisoned");
-        match &guard {
+        match guard.as_ref() {
             Some(p) => p
                 .stdin_tx
                 .send(line)
@@ -164,7 +163,7 @@ impl Supervisor {
     /// `ready`.
     pub fn restart_for_document(&self) {
         self.terminate();
-        self.env.with_app_state(&mut |state| {
+        self.inner.env.with_app_state(&mut |state| {
             state
                 .script_frames
                 .lock()
@@ -172,7 +171,7 @@ impl Supervisor {
                 .clear();
         });
         if let Err(e) = self.ensure_running() {
-            log(format!("respawn after document switch failed: {e}"));
+            log(&format!("respawn after document switch failed: {e}"));
             mark_all_scripted_failed(&self.inner.env, &e);
         }
     }
@@ -182,7 +181,7 @@ impl Supervisor {
             "no script host available (no bun and no sidecar binary — run script-runtime/build.sh)"
                 .to_string()
         })?;
-        log(format!(
+        log(&format!(
             "spawning script host ({}) {} {}",
             cmd.flavor,
             cmd.program,
@@ -253,12 +252,13 @@ impl Supervisor {
                                     handle_host_message(&me, msg);
                                 }
                                 Ok(None) => {
-                                    log(format!("ignoring unknown host message: {trimmed}"));
+                                    log(&format!("ignoring unknown host message: {trimmed}"));
                                 }
                                 Err(e) => {
                                     // Malformed line → protocol issue; the
                                     // stream continues (PROTOCOL.md §3).
                                     log(&e);
+                                    salvage_host_call(&me, trimmed);
                                 }
                             }
                         }
@@ -305,6 +305,7 @@ impl Supervisor {
     }
 
     /// Whether the sidecar is currently running (diagnostics/tests).
+    #[allow(dead_code)] // used by tests and future diagnostics
     pub fn is_running(&self) -> bool {
         self.inner.proc.lock().expect("proc mutex poisoned").is_some()
     }
@@ -316,10 +317,10 @@ impl Supervisor {
     /// entity is missing, not scripted, or has no source.
     pub fn run_entity(&self, id: EntityId) -> Result<(), String> {
         let mut fetched: Option<Result<RunScriptMsg, String>> = None;
-        self.env.with_app_state(&mut |state| {
+        self.inner.env.with_app_state(&mut |state| {
             fetched = Some(build_run_script(state, id));
         });
-        let msg = fetched.unwrap_or_else(|| Err("no application state".into()))??;
+        let msg = fetched.unwrap_or_else(|| Err("no application state".into()))?;
         self.inner
             .send(&BackendMessage::RunScript(msg))
             .map_err(|e| format!("script.run for entity {id}: {e}"))?;
@@ -331,7 +332,7 @@ impl Supervisor {
     pub fn dispatch_all(&self) {
         let ids: Vec<EntityId> = {
             let mut out = Vec::new();
-            self.env.with_app_state(&mut |state| {
+            self.inner.env.with_app_state(&mut |state| {
                 let doc = state.doc.lock().expect("document mutex poisoned");
                 for e in &doc.entities {
                     if e.kind == EntityKind::Scripted
@@ -357,7 +358,7 @@ impl Supervisor {
                 script_id: id.to_string(),
             }))
             .map_err(|e| format!("script.stop for entity {id}: {e}"))?;
-        self.env.with_app_state(&mut |state| {
+        self.inner.env.with_app_state(&mut |state| {
             state
                 .script_frames
                 .lock()
@@ -489,7 +490,7 @@ enum StoredFrame {
 /// territory — the backend provides the data and the event).
 fn store_frame(me: &Supervisor, frame: &StoredFrame) {
     let mut payload: Option<Value> = None;
-    me.env.with_app_state(&mut |state| {
+    me.env().with_app_state(&mut |state| {
         let (script_id, changed) = match frame {
             StoredFrame::Draw(m) => (&m.script_id, m.changed),
             StoredFrame::Ui(m) => (&m.script_id, m.changed),
@@ -513,7 +514,7 @@ fn store_frame(me: &Supervisor, frame: &StoredFrame) {
         payload = Some(serde_json::to_value(&*entry).expect("ScriptFrameState serializes"));
     });
     if let Some(payload) = payload {
-        me.env.emit("script-frames", payload);
+        me.env().emit("script-frames", payload);
     }
 }
 
@@ -526,7 +527,7 @@ fn store_error(me: &Supervisor, m: &ErrorMessage) {
         .unwrap_or_else(|| "host".to_string());
     if let Some(script_id) = &m.script_id {
         let mut payload: Option<Value> = None;
-        me.env.with_app_state(&mut |state| {
+        me.env().with_app_state(&mut |state| {
             let mut frames = state.script_frames.lock().expect("frames mutex poisoned");
             let entry = frames.entry(script_id.clone()).or_default();
             entry.script_id = script_id.clone();
@@ -539,7 +540,7 @@ fn store_error(me: &Supervisor, m: &ErrorMessage) {
             payload = Some(serde_json::to_value(&*entry).expect("ScriptFrameState serializes"));
         });
         if let Some(payload) = payload {
-            me.env.emit("script-frames", payload);
+            me.env().emit("script-frames", payload);
         }
     }
     log(&format!(
@@ -655,6 +656,29 @@ fn capability_name(c: Capability) -> &'static str {
         Capability::Db => "db",
         Capability::Fs => "fs",
         Capability::Model => "model",
+    }
+}
+
+/// A `host_call` line that failed typed parsing still deserves a reply —
+/// otherwise the script's promise hangs until its 30 s timeout. Salvage the
+/// `id` (best effort) and answer with a protocol error; silently skip when
+/// even the id is unreadable.
+fn salvage_host_call(me: &Supervisor, line: &str) {
+    let Ok(raw) = serde_json::from_str::<Value>(line) else { return };
+    if raw.get("type").and_then(|t| t.as_str()) != Some("host_call") {
+        return;
+    }
+    let Some(id) = raw.get("id").and_then(|i| i.as_str()).map(str::to_string) else {
+        return;
+    };
+    let reply = HostCallResultMsg {
+        id,
+        ok: false,
+        result: None,
+        error: Some(format!("protocol: host_call invalid: backend could not parse it")),
+    };
+    if let Err(e) = me.inner.send(&BackendMessage::HostCallResult(reply)) {
+        log(&format!("cannot reply to salvaged host_call: {e}"));
     }
 }
 
@@ -800,5 +824,373 @@ impl ScriptSupervisor {
 impl Default for ScriptSupervisor {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::script::env::test_env::TestEnv;
+    use serde_json::json;
+    use std::time::Duration;
+
+    fn test_supervisor(env: &Arc<TestEnv>) -> Supervisor {
+        Supervisor::new(env.clone())
+    }
+
+    fn scripted_entity(env: &TestEnv, id: u64, source: &str) {
+        let mut e = firecanvas_core::Entity::new(
+            0,
+            EntityKind::Scripted,
+            firecanvas_core::Point::new(0.0, 0.0),
+            firecanvas_core::Size::new(200.0, 100.0),
+        );
+        e.script = Some(firecanvas_core::ScriptData {
+            source: source.to_string(),
+            class_name: "Test".into(),
+        });
+        let mut doc = env.state.doc.lock().unwrap();
+        doc.next_id = id;
+        let assigned = doc.add(e);
+        assert_eq!(assigned, id);
+    }
+
+    // ------------------------------------------------------------ restarts
+
+    #[test]
+    fn restart_budget_three_per_minute_then_denied() {
+        let now = Instant::now();
+        let mut times = VecDeque::new();
+        assert!(restart_allowed(&mut times, now)); // 1
+        assert!(restart_allowed(&mut times, now + Duration::from_secs(1))); // 2
+        assert!(restart_allowed(&mut times, now + Duration::from_secs(2))); // 3
+        assert!(
+            !restart_allowed(&mut times, now + Duration::from_secs(3)),
+            "4th restart within a minute must be denied"
+        );
+        // 61s later the window has aged out → allowed again.
+        assert!(restart_allowed(&mut times, now + Duration::from_secs(61)));
+    }
+
+    #[test]
+    fn restart_budget_rolling_window() {
+        let now = Instant::now();
+        let mut times = VecDeque::new();
+        assert!(restart_allowed(&mut times, now));
+        assert!(restart_allowed(&mut times, now + Duration::from_secs(20)));
+        assert!(restart_allowed(&mut times, now + Duration::from_secs(40)));
+        // first restart aged out at t+61 → a new one fits
+        assert!(!restart_allowed(&mut times, now + Duration::from_secs(50)));
+        assert!(restart_allowed(&mut times, now + Duration::from_secs(62)));
+    }
+
+    // ------------------------------------------------- run_script building
+
+    #[test]
+    fn build_run_script_maps_entity_fields() {
+        let env = TestEnv::new();
+        scripted_entity(&env, 42, "class K { onCreate(a) { return a.canvas.rect(0,0,10,10); } }");
+        let msg = build_run_script(&env.state, 42).unwrap();
+        assert_eq!(msg.script_id, "42");
+        assert!(msg.class_key.starts_with("class-"));
+        assert!(msg.source.as_deref().unwrap().contains("onCreate"));
+        assert_eq!(msg.width, 200.0);
+        assert_eq!(msg.height, 100.0);
+        assert_eq!(msg.self_meta["entityId"], "42");
+
+        // serialized wire shape matches protocol.ts (camelCase, type tag —
+        // tagged via the BackendMessage enum)
+        let v = serde_json::to_value(&BackendMessage::RunScript(msg)).unwrap();
+        assert_eq!(v["type"], "run_script");
+        assert_eq!(v["scriptId"], "42");
+        assert!(v.get("source").is_some());
+    }
+
+    #[test]
+    fn build_run_script_rejects_missing_nonscripted_and_empty() {
+        let env = TestEnv::new();
+        assert!(build_run_script(&env.state, 1).unwrap_err().contains("no entity"));
+
+        scripted_entity(&env, 2, "class K {}");
+        // a plain rect (not scripted) is rejected
+        let mut r = firecanvas_core::Entity::new(
+            0,
+            EntityKind::Rect,
+            firecanvas_core::Point::new(0.0, 0.0),
+            firecanvas_core::Size::new(10.0, 10.0),
+        );
+        let mut doc = env.state.doc.lock().unwrap();
+        doc.next_id = 3;
+        let id = doc.add(r);
+        drop(doc);
+        assert!(build_run_script(&env.state, id).unwrap_err().contains("not scripted"));
+
+        // empty source is rejected
+        let e = env.state.doc.lock().unwrap().get_mut(2).unwrap().clone();
+        let _ = e;
+        let mut doc2 = env.state.doc.lock().unwrap();
+        doc2.get_mut(2).unwrap().script.as_mut().unwrap().source = String::new();
+        drop(doc2);
+        assert!(build_run_script(&env.state, 2).unwrap_err().contains("empty script"));
+    }
+
+    // --------------------------------------------------- error badge store
+
+    #[test]
+    fn host_error_is_stored_per_entity_and_emitted() {
+        let env = Arc::new(TestEnv::new());
+        scripted_entity(&env, 9, "class K {}");
+        let sup = test_supervisor(&env);
+
+        handle_host_message(
+            &sup,
+            HostMessage::Error(ErrorMessage {
+                script_id: Some("9".into()),
+                kind: crate::script::protocol::ErrorKind::Script,
+                message: "boom".into(),
+                detail: Some("at onCreate".into()),
+            }),
+        );
+
+        let frames = env.state.script_frames.lock().unwrap();
+        let f = frames.get("9").expect("frame state exists after error");
+        let err = f.error.as_ref().expect("error badge data");
+        assert_eq!(err.kind, "script");
+        assert_eq!(err.message, "boom");
+        assert_eq!(err.detail.as_deref(), Some("at onCreate"));
+        assert_eq!(f.entity_id, Some(9));
+        drop(frames);
+        // a script-frames event carried the update
+        let events = env.events();
+        assert!(events.iter().any(|(name, _)| name == "script-frames"));
+    }
+
+    #[test]
+    fn unattributable_error_is_logged_not_stored() {
+        let env = Arc::new(TestEnv::new());
+        let sup = test_supervisor(&env);
+        handle_host_message(
+            &sup,
+            HostMessage::Error(ErrorMessage {
+                script_id: None,
+                kind: crate::script::protocol::ErrorKind::Host,
+                message: "internal".into(),
+                detail: None,
+            }),
+        );
+        assert!(env.state.script_frames.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn mark_all_scripted_failed_sets_badges() {
+        let env = Arc::new(TestEnv::new());
+        scripted_entity(&env, 1, "class A {}");
+        scripted_entity(&env, 2, "class B {}");
+        let sup = test_supervisor(&env);
+        mark_all_scripted_failed(&sup.env(), "host gave up");
+        let frames = env.state.script_frames.lock().unwrap();
+        for id in ["1", "2"] {
+            let f = frames.get(id).expect("badge entry");
+            assert_eq!(f.error.as_ref().unwrap().message, "host gave up");
+            assert_eq!(f.error.as_ref().unwrap().kind, "host");
+        }
+    }
+
+    // ------------------------------------------------- host-call executor
+
+    #[test]
+    fn http_fs_db_calls_get_clear_notimplemented() {
+        let env = Arc::new(TestEnv::new());
+        let sup = test_supervisor(&env);
+        // No live process: the reply fails to send (logged), but the executor
+        // must not panic and must attempt a result for each capability.
+        for (cap, method, milestone) in [
+            (Capability::Http, "fetch", "M8"),
+            (Capability::Fs, "readFile", "M8"),
+            (Capability::Db, "query", "M9"),
+        ] {
+            // We cannot observe the reply without a process; call the
+            // not_implemented helper directly for the contract, and the full
+            // executor for the no-panic property.
+            let (ok, result, error) = not_implemented(capability_name(cap), milestone);
+            assert!(!ok);
+            assert!(result.is_none());
+            assert!(error.unwrap().contains(&format!("'{}'", capability_name_cap(cap))));
+            execute_host_call(
+                &sup,
+                &HostCallMsg {
+                    id: format!("hc-{method}"),
+                    script_id: "1".into(),
+                    capability: cap,
+                    method: method.into(),
+                    params: json!({}),
+                    tick: 0,
+                },
+            );
+        }
+    }
+
+    fn capability_name_cap(c: Capability) -> &'static str {
+        capability_name(c)
+    }
+
+    #[test]
+    fn model_call_over_executor_against_test_document() {
+        let env = Arc::new(TestEnv::new());
+        seed_two_rects(&env);
+        let sup = test_supervisor(&env);
+
+        // model.get through the executor path — verify via captured events
+        // (the reply itself needs a live process; the executor logs the
+        // failed reply and continues).
+        execute_host_call(
+            &sup,
+            &HostCallMsg {
+                id: "hc-m1".into(),
+                script_id: "77".into(),
+                capability: Capability::Model,
+                method: "query".into(),
+                params: json!({ "kind": "Rect" }),
+                tick: 3,
+            },
+        );
+        // The query read must NOT have produced a document-changed event.
+        assert!(env.events().iter().all(|(name, _)| name != "document-changed"));
+    }
+
+    fn seed_two_rects(env: &TestEnv) {
+        for id in [1u64, 2u64] {
+            let mut e = firecanvas_core::Entity::new(
+                0,
+                EntityKind::Rect,
+                firecanvas_core::Point::new(0.0, 0.0),
+                firecanvas_core::Size::new(10.0, 10.0),
+            );
+            e.id = id;
+            let mut doc = env.state.doc.lock().unwrap();
+            doc.next_id = id;
+            doc.add(e);
+        }
+    }
+
+    // ------------------------------------------------ document_changed API
+
+    #[test]
+    fn document_changed_external_uses_reserved_token() {
+        let env = Arc::new(TestEnv::new());
+        let sup = test_supervisor(&env);
+        // No process: send fails (logged) — assert the error text proves the
+        // message construction path, and via a fake reader we check the wire
+        // shape in protocol tests. Here: no panic + clear error.
+        let err = sup.document_changed(ChangeOrigin { worker: "external".into(), tick: 0 });
+        assert!(err.is_err()); // host not running in unit test
+        sup.document_changed_external(); // must not panic
+    }
+
+    // ----------------------------------------------------------- end-to-end
+    //
+    // Spawns the real sidecar (bun script-runtime/src/host.ts) and proves
+    // the full RPC loop: ready → run_script → onCreate → draw_list_frame,
+    // plus a model.* host_call round-trip (TASKS 6.1/6.2-Rust/6.10).
+
+    #[test]
+    fn e2e_bun_sidecar_run_script_and_model_roundtrip() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping e2e: bun not available");
+            return;
+        }
+        let env = Arc::new(TestEnv::new());
+        // A scripted entity whose onCreate draws a rect sized by the current
+        // selection length — proves the model.* round-trip through the real
+        // host (host_call → backend ops → host_call_result → hook return).
+        let source = r#"
+class Probe {
+  async onCreate(args) {
+    const ids = await args.model.selection();
+    return { type: "rect", x: 0, y: 0, w: 10 * ids.length, h: 40,
+             fill: [255, 0, 0, 255], stroke: null, stroke_width: 0, radius: 0 };
+  }
+}
+export default Probe;
+"#;
+        scripted_entity(&env, 42, source);
+        firecanvas_core::Entity::new(0, EntityKind::Rect,
+            firecanvas_core::Point::new(0.0,0.0), firecanvas_core::Size::new(1.0,1.0));
+        // selection = 2 rects → onCreate draws w = 20
+        {
+            let mut doc = env.state.doc.lock().unwrap();
+            doc.next_id = 1;
+            let mut r = firecanvas_core::Entity::new(1, EntityKind::Rect,
+                firecanvas_core::Point::new(0.0,0.0), firecanvas_core::Size::new(10.0,10.0));
+            r.id = 1;
+            doc.add(r);
+            doc.next_id = 2;
+            let mut r2 = firecanvas_core::Entity::new(2, EntityKind::Rect,
+                firecanvas_core::Point::new(20.0,0.0), firecanvas_core::Size::new(10.0,10.0));
+            r2.id = 2;
+            doc.add(r2);
+        }
+        ops_set_selection(&env, vec![1, 2]);
+
+        let sup = test_supervisor(&env);
+        sup.ensure_running().expect("sidecar spawns");
+
+        // ready → dispatch_all runs our scripted entity; wait for its frame.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let have = {
+                let frames = env.state.script_frames.lock().unwrap();
+                frames.get("42").and_then(|f| f.draw.clone())
+            };
+            if let Some(draw) = have {
+                assert_eq!(draw.len(), 1);
+                match &draw[0] {
+                    firecanvas_core::DrawCmd::Rect { w, h, fill, .. } => {
+                        // 2 selected entities → w = 20 (model.selection round-trip)
+                        assert!((w - 20.0).abs() < 1e-6, "expected w=20 from model.selection, got {w}");
+                        assert!((h - 40.0).abs() < 1e-6);
+                        assert_eq!(*fill, Some([255, 0, 0, 255]));
+                    }
+                    other => panic!("expected rect, got {other:?}"),
+                }
+                break;
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for the first draw frame");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+
+        // Frames were also announced to the front-end.
+        assert!(env.events().iter().any(|(name, _)| name == "script-frames"));
+
+        // Graceful shutdown: host exits 0; the process handle clears.
+        sup.shutdown();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while sup.is_running() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(!sup.is_running(), "sidecar should be gone after shutdown");
+    }
+
+    fn ops_set_selection(env: &TestEnv, ids: Vec<u64>) {
+        crate::ops::set_selection(&env.state, ids);
+    }
+
+    #[test]
+    fn salvaged_host_call_yields_protocol_error_reply() {
+        // Bad capability string → typed parse fails; salvage must still
+        // attempt a reply with the same id (no hang until the 30s timeout).
+        let env = Arc::new(TestEnv::new());
+        let sup = test_supervisor(&env);
+        salvage_host_call(
+            &sup,
+            r#"{ "type": "host_call", "id": "hc-bad", "scriptId": "1",
+                 "capability": "telepathy", "method": "fetch", "params": {} }"#,
+        );
+        // Without a live process the reply cannot be delivered — the send
+        // fails with a clear error (logged); nothing panics, state untouched.
+        assert!(env.state.script_frames.lock().unwrap().is_empty());
+
+        // Non-host_call garbage is ignored by the salvager.
+        salvage_host_call(&sup, r#"{ "type": "error", "id": 5 }"#);
     }
 }

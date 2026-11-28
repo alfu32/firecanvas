@@ -42,6 +42,8 @@ pub fn run() {
             commands::camera_set,
             commands::commands_list,
             commands::commands_run,
+            commands::script_ui_event,
+            commands::script_timer_fire,
         ])
         .build(tauri::generate_context!())
         .expect("error while building FireCanvas")

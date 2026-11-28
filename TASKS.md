@@ -29,8 +29,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 
 ## M6 — Bun script host
 
-- [ ] 6.1 `script-runtime/` host program; `bun build --compile` sidecar; Tauri sidecar wiring (spawn per document, supervision, shutdown)
-- [x] 6.2 JSON-lines stdio RPC, serde-typed both ends (`RunScript`, `DrawListFrame`, `UiFrame`, `HostCall`, `TimerFire`, `UiEvent`, `Error`, `Shutdown`) — TS side done (PROTOCOL.md + protocol.ts, +`ready`/`host_call_result`/`stop_script` extensions); Rust side pending (with 6.1)
+- [x] 6.1 Script host + sidecar wiring: supervisor (per-doc process, restart budget 3/60s, kill on close/exit), launcher (dev: bun host.ts; packaged: dist/firecanvas-script-host via externalBin — packaging task 6.11)
+- [x] 6.2 JSON-lines stdio RPC both ends — complete: Rust protocol.rs mirrors PROTOCOL.md; host_call executor (model ops live; http/fs/db per-milestone); e2e test with real bun sidecar
 - [x] 6.3 Worker-per-script-class lifecycle; `onCreate`/`onUpdate`; body/prototype semantics (v1 parity) — host+worker side done
 - [x] 6.4 Drawable-returning hooks: `canvas.*` builders return `Drawable`; host-side structural diff → repaint skip + dirty flags
 - [x] 6.5 Timers (`setInterval`/`setTimeout` in workers) + per-tick interrupt budget (1000ms default, D-017); runaway-loop kill — verified via real Bun Workers
@@ -39,6 +39,9 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 - [x] 6.8 Component templates: `script-runtime/templates/*.ts` (blank, chart, table, kpi-card, data-panel) with commented/sample/mandatory stubs, all verified running; `component.create(templateId)` command + gallery UI remain (backend/UI side)
 - [x] 6.9 Per-entity error badges; worker crash recovery (process survives) — host side done
 - [x] 10.1 `script-runtime/graph.ts`: `graph.line/bar/pie/scatter` desugar → canvas primitives/DrawList
+
+- [ ] 6.11 Packaging: register `script-runtime/dist/firecanvas-script-host` as Tauri `externalBin` (D-021) + `tauri build --debug` smoke test
+- [ ] 6.12 UI paints scripted entities: drawables from snapshot `script_frames` + `script-frames` event; UiTree panels per entity (uirender); error badges visible
 
 ## M7 — Monaco script editor
 
@@ -66,7 +69,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 - [x] 9.7 Oracle (stub: clear NotImplemented + 5-step OCI plan; heavy `oracle` crate deferred — needs system OCI libs)
 - [~] 9.8 `db.query/exec` end-to-end in scripts (RPC bridge + capability grant per connection)
 - [ ] 9.9 Data-bound demo component (self-scheduled refresh via timers)
-- [x] 6.10 Script-side `model` API per DESIGN §5.2 / D-018 — done + host-side guard; 83 tests green (9d99e02); backend half with host-bridge lane
+- [x] 6.10 `model` API per DESIGN §5.2 / D-018 — both halves done (script: 83 tests; Rust: model.rs ops via ops layer + origin tagging; e2e roundtrip verified)
 
 ## M10 — Graphing API
 
@@ -103,4 +106,4 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 - [ ] 14.6 Instance properties panel: declared properties as editors (scope-aware)
 - [ ] 14.7 Hotspots on canvas: instance current-point dragging; update pipeline
 - [ ] 14.8 "Prototype from selection" toolbar button + flow
-- [ ] 14.9 Backend gap: `EntityPatch` gains `font_weight` + `text_color` (ui-parity found; inspector font-weight editor currently disabled)
+- [x] 14.9 Backend gap: `EntityPatch` gained `font_weight` + `text_color` (inspector font-weight editor enabled)

@@ -6,8 +6,11 @@
 //! to the managed [`AppState`] and `emit` to Tauri events.
 //! In tests: [`TestEnv`] owns an `AppState` and records emitted events.
 
-use serde_json::Value;
+#[cfg(test)]
 use std::sync::Mutex;
+
+use serde_json::Value;
+use tauri::Manager;
 
 use crate::state::AppState;
 
@@ -19,10 +22,6 @@ pub trait HostEnv: Send + Sync {
 
     /// Emit a front-end event (`document-changed`, `script-frames`, …).
     fn emit(&self, event: &str, payload: Value);
-
-    /// Log a backend-side diagnostic (reader-thread failures, protocol
-    /// issues). App log only — never surfaced as a script error.
-    fn log(&self, message: &str);
 }
 
 /// Tauri-backed environment (production).
@@ -39,10 +38,6 @@ impl HostEnv for TauriEnv {
     fn emit(&self, event: &str, payload: Value) {
         use tauri::Emitter;
         let _ = self.app.emit(event, payload);
-    }
-
-    fn log(&self, message: &str) {
-        log_line(message);
     }
 }
 
@@ -78,9 +73,6 @@ pub(crate) mod test_env {
         }
         fn emit(&self, event: &str, payload: Value) {
             self.events.lock().unwrap().push((event.into(), payload));
-        }
-        fn log(&self, message: &str) {
-            log_line(message);
         }
     }
 }
