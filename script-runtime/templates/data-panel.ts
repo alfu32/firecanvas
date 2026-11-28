@@ -82,6 +82,49 @@ function drawPanel(args): DrawCmd[] {
 }
 
 // ---------------------------------------------------------------------------
+// SAMPLE: model access (DESIGN.md §5.2, D-018) — read SIBLING entities from
+// the open document. Uncomment to activate. Reads are granted by default;
+// every call is async and round-trips to the backend over the HostCall
+// bridge, so call it from inside a hook (`onUpdate` may be `async`).
+// Mutations (`model.update/create/delete`) go through the backend ops layer
+// (validated + journalled, covered by the undo stack) and target OTHER
+// entities — a script never needs to mutate itself. A model mutation made
+// during one tick does not re-enter that same tick; cascades into other
+// scripts are capped at depth 3 by the host (ping-pong guard).
+// ---------------------------------------------------------------------------
+
+// import { model } from "firecanvas";
+//
+// async function siblingSummary(args): Promise<string> {
+//   // Own placement first: `args.self` is entity metadata {entityId}; the
+//   // geometry lives in the document, read via model.get.
+//   const me = await model.get(args.self?.entityId);
+//   const origin = me?.anchor ?? { x: 0, y: 0 };
+//   // Entities whose bounds fall inside this panel's canvas area (core Rect
+//   // serde: { origin: {x, y}, size: {width, height} }); `kind` filters by
+//   // EntityKind variant name ("Rect", "Ellipse", "Text", …).
+//   const anchors = await model.query({
+//     kind: "Rect",
+//     within: { origin, size: { width: args.width ?? 320, height: args.height ?? 240 } },
+//     limit: 20,
+//   });
+//   // Each EntityView: { id, kind, anchor, size, rotation, style, data }.
+//   return anchors.length === 0
+//     ? "no siblings"
+//     : `${anchors.length} sibling(s), e.g. #${anchors[0].id} @ ${anchors[0].anchor.x},${anchors[0].anchor.y}`;
+// }
+//
+// Hooks may be async — fold the summary into the panel caption:
+//   export async function onUpdate(args) {
+//     const summary = await siblingSummary(args);
+//     return drawPanel(args); // drawPanel could render `summary`
+//   }
+//
+// A component can also WATCH the document: the host re-dispatches onUpdate
+// when the document changes elsewhere (user drags a shape, another script
+// mutates it) — pair model.query with that to live-track sibling geometry.
+
+// ---------------------------------------------------------------------------
 // Component UI panel: cadence control.
 // ---------------------------------------------------------------------------
 

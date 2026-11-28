@@ -11,6 +11,7 @@ import {
   Fragment,
   type DrawListFrameMsg,
   type RunScriptMsg,
+  type HostCallMsg,
 } from "../src/protocol.ts";
 import { canvas } from "../src/canvas.ts";
 
@@ -183,5 +184,38 @@ describe("frame message invariants", () => {
     expect(back).toEqual(msg); // key order may differ; structure identical
     expect(back.frame![0]!.type).toBe("rect");
     expect(back.frame![0]).toHaveProperty("stroke_width");
+  });
+});
+
+describe("document_changed + model host_call (§2.7.2 / §2.11, D-018)", () => {
+  test("document_changed parses with its change origin and round-trips", () => {
+    const line = JSON.stringify({ type: "document_changed", origin: { worker: "e1", tick: 17 } });
+    const msg = parseMessage(line);
+    expect(msg.type).toBe("document_changed");
+    const back = parseMessage(JSON.stringify(msg));
+    expect(back).toEqual(msg);
+  });
+
+  test("document_changed requires origin {worker, tick}", () => {
+    expect(() => parseMessage('{"type":"document_changed"}')).toThrow(ProtocolError);
+    expect(() => parseMessage('{"type":"document_changed","origin":{"worker":"e1"}}')).toThrow(ProtocolError);
+    expect(() => parseMessage('{"type":"document_changed","origin":{"worker":"e1","tick":"x"}}')).toThrow(ProtocolError);
+    // tick 0 = external (non-script) change — legal.
+    expect(parseMessage('{"type":"document_changed","origin":{"worker":"external","tick":0}}').type).toBe("document_changed");
+  });
+
+  test("host_call carries the model capability, op and tick (host→backend, not parseable)", () => {
+    // host_call travels host → backend; parseMessage only handles the
+    // backend → host union, so this is a shape/serialization check.
+    const msg: HostCallMsg = {
+      type: "host_call", id: "hc-1", scriptId: "e1", capability: "model",
+      method: "query", tick: 42,
+      params: { kind: "Rect", within: { origin: { x: 0, y: 0 }, size: { width: 10, height: 10 } } },
+    };
+    const back = JSON.parse(serializeMessage(msg)) as HostCallMsg;
+    expect(back.capability).toBe("model");
+    expect(back.method).toBe("query");
+    expect(back.tick).toBe(42);
+    expect(back.params).toEqual(msg.params);
   });
 });

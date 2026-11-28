@@ -23,13 +23,14 @@ All messages are JSON objects with a `"type"` discriminator (Rust:
 | 2 | `run_script` | backend → host | load/re-address a script instance |
 | 3 | `draw_list_frame` | host → backend | draw-surface update (diffed, D-010) |
 | 4 | `ui_frame` | host → backend | component-UI panel update (diffed, D-010/D-014) |
-| 5 | `host_call` | host → backend | capability call (http/db/fs) |
+| 5 | `host_call` | host → backend | capability call (http/db/fs/model) |
 | 6 | `host_call_result` | backend → host | reply to `host_call` (extension, §2.2) |
 | 7 | `timer_fire` | backend → host | host-driven timer tick (testing/headless, §6) |
 | 8 | `ui_event` | backend → host | control event from the component UI panel |
 | 9 | `stop_script` | backend → host | drop one instance (extension, §2.3) |
 | 10 | `error` | host → backend | script/timeout/crash/protocol failure |
 | 11 | `shutdown` | backend → host | graceful host shutdown |
+| 12 | `document_changed` | backend → host | document mutation notice with change origin (extension, §2.11 — model re-entrancy guard, D-018) |
 
 The eight messages from DESIGN.md §5 (`RunScript`, `DrawListFrame`, `UiFrame`,
 `HostCall`, `TimerFire`, `UiEvent`, `Error`, `Shutdown`) are all present;
@@ -167,7 +168,8 @@ itself is always re-derived from the script (DESIGN.md §5.1).
 ```json
 { "type": "host_call", "id": "hc-1-9f3a", "scriptId": "entity-42",
   "capability": "http", "method": "fetch",
-  "params": { "url": "https://…", "init": { "method": "GET" } } }
+  "params": { "url": "https://…", "init": { "method": "GET" } },
+  "tick": 17 }
 
 { "type": "host_call_result", "id": "hc-1-9f3a", "ok": true,
   "result": { "status": 200, "headers": { … }, "body": "…" } }
@@ -176,17 +178,83 @@ itself is always re-derived from the script (DESIGN.md §5.1).
   "error": "capability denied by user" }
 ```
 
-- `capability` ∈ `"http" | "db" | "fs"`; `method` is the operation
-  (`http.fetch`; `db.query` / `db.exec`; `fs.readFile/writeFile/list/exists`).
+- `capability` ∈ `"http" | "db" | "fs" | "model"`; `method` is the operation
+  (`http.fetch`; `db.query` / `db.exec`; `fs.readFile/writeFile/list/exists`;
+  `model.get/query/selection/update/create/delete`).
 - `params` are the typed arguments from `src/bridge.ts` (the Rust side
   validates against the same shapes; schemas land with M8/M9).
 - `scriptId` is best-effort attribution for logging/permission prompts (the
   class key when the call originates outside a hook dispatch).
+- **`tick`** (model re-entrancy support, §2.11): the host's dispatch
+  sequence number of the hook dispatch during which the call was made, so
+  the backend can tag `document_changed` origins exactly. `0` when the call
+  did not originate inside a hook dispatch. The backend echoes it verbatim
+  on `document_changed.origin.tick` for mutations caused by this call.
 - Calls from one script are concurrent-safe; the backend may answer them in
   any order. Unanswered calls time out worker-side (30 s default) and reject
   the script's promise.
 - **The Rust side is the enforcement point** (D-005 consequence): request
   logging, capability gating, path jailing. The host performs no checks.
+
+#### 2.7.2 `model` capability ops (DESIGN.md §5.2, D-018)
+
+Document model access: reads are granted by default; mutations pass through
+the backend ops layer (validated, journalled — covered by the future undo
+stack). `model.*` is a script-bridge capability, deliberately NOT in the
+command registry (§8.1). The typed script surface is `src/model.ts`
+(`import { model } from "firecanvas"` or `args.model`).
+
+`EntityView` is the projection of a core `Entity` (DESIGN §5.2). Field
+shapes match the core serde representation exactly — `anchor = Point {x, y}`,
+`size = Size {width, height}`, `style` per the `Style` struct (`fill`,
+`stroke`, `stroke_width`, `opacity`, `font_family`, `font_size`,
+`font_weight`, `text_color`; `Rgba = [u8; 4]` as a JSON array), `kind` is the
+`EntityKind` variant name (`"Rect" | "Ellipse" | "Line" | "Ink" | "Text" |
+"Image" | "Table" | "Screenshot" | "Scripted"`), `id` is the core `EntityId`
+(`u64` → JSON number), `data` is the per-kind JSON payload. **One rename**:
+core's `rotation_deg` is projected as **`rotation`**.
+
+| Op | `params` | Result (`ok: true`) |
+|---|---|---|
+| `model.get` | `{ id }` | `EntityView \| null` |
+| `model.query` | `{ kind?, within?, contains?, limit? }` — `within` is a core `Rect` serde `{ origin: {x,y}, size: {width,height} }`, `contains` is `[x, y]` | `EntityView[]` |
+| `model.selection` | `{}` | `EntityId[]` |
+| `model.update` | `{ id, patch }` — `patch` is `Partial<EntityView>` with geometry/style/data keys only (`anchor`, `size`, `rotation`, `style`, `data`); **never `kind`/`id`** | `null` |
+| `model.create` | `{ kind, anchor, size?, style?, data? }` | `EntityId` (the new entity) |
+| `model.delete` | `{ id }` | `null` |
+
+Example:
+
+```json
+{ "type": "host_call", "id": "hc-2-01ab", "scriptId": "entity-42",
+  "capability": "model", "method": "query", "tick": 17,
+  "params": { "kind": "Rect",
+              "within": { "origin": { "x": 0, "y": 0 },
+                          "size": { "width": 400, "height": 300 } },
+              "limit": 20 } }
+
+{ "type": "host_call_result", "id": "hc-2-01ab", "ok": true,
+  "result": [ { "id": 7, "kind": "Rect",
+                "anchor": { "x": 10, "y": 20 },
+                "size": { "width": 120, "height": 80 },
+                "rotation": 0,
+                "style": { "fill": [30,34,42,255], "stroke": null,
+                           "stroke_width": 2.0, "opacity": 1.0,
+                           "font_family": "Zed Plex Sans", "font_size": 16.0,
+                           "font_weight": 400, "text_color": null },
+                "data": null } ] }
+```
+
+Rules:
+
+- `model.update/create/delete` may target **any** entity; a script mutating
+  itself is unnecessary (it already receives its data in `onUpdate`).
+- `model.create` must not create `Scripted` entities with source (script
+  classes are placed through `run_script` by the backend, not by scripts).
+- Every `model.*` **mutation** (`update`/`create`/`delete`) applied by the
+  backend emits a `document_changed` event (§2.11) with the change origin
+  `{ worker: <scriptId of the calling instance>, tick: <host_call.tick> }`.
+  Reads never emit events.
 
 ### 2.8 `timer_fire` — backend → host
 
@@ -226,6 +294,56 @@ line) | `"host"` (internal). `scriptId` is present when attributable. The
 backend maps these to per-entity error badges (M6.9). **The host process
 never dies from script failures** (DESIGN.md §5 failure handling).
 
+### 2.11 `document_changed` — backend → host (extension, D-018)
+
+```json
+{ "type": "document_changed",
+  "origin": { "worker": "entity-42", "tick": 17 } }
+```
+
+The open document changed. The host uses this to re-dispatch `onUpdate` to
+live script instances — this is how an aggregate object recomputes when an
+input shape moves, or a table tracks nearby entities (`model.query`,
+§2.7.2).
+
+**Change origin** (DESIGN.md §5.2):
+
+- `origin.worker` — the `scriptId` of the script instance whose `model.*`
+  mutation caused the change, or a backend-chosen token for non-script
+  changes (`"external"` is the reserved generic; `"ui"`, `"mcp"`, … are
+  allowed when the backend can attribute the source).
+- `origin.tick` — verbatim echo of the originating `host_call.tick` (the
+  host's dispatch sequence number), or `0` when the change is not
+  attributable to a script tick (user edits, external loads, …).
+
+**Re-entrancy guard (binding, DESIGN.md §5.2) — host-side in `src/host.ts`:**
+
+1. **Same-tick self-suppression.** A mutation caused by worker/instance W
+   during tick N does **not** re-dispatch `onUpdate` to W. The host tracks
+   the current dispatch tick per instance and suppresses the echo when
+   `origin.worker` names that instance **and** `origin.tick` matches its
+   current tick. Outside the same tick (e.g. the change event arrives after
+   a later dispatch started) the update IS re-dispatched.
+2. **Cascade depth cap.** A re-dispatch caused by `document_changed` runs at
+   `depth(origin.tick) + 1` (the host remembers the depth of each tick it
+   dispatched; external changes are depth 0). Cross-worker cascades are
+   allowed up to **depth 3**; past that the host stops the cascade — no
+   dispatch — and emits `error {kind: "script", scriptId: <suppressed
+   instance>}` with `message` starting `"model cascade depth exceeded"` so
+   the entity error badge shows the ping-pong (DESIGN §5 failure handling).
+
+Consequences for the backend:
+
+- Every `model.*` **mutation** must emit exactly one `document_changed` per
+  applied change (reads never emit); batching several mutations into one
+  event is allowed (one origin per event — the first/primary mutation's
+  origin).
+- Non-script document changes (canvas edits, undo/redo, file load) SHOULD
+  also emit `document_changed` with `tick: 0` and a non-script `worker`
+  token — that is what lets watching components track user-driven moves.
+- The event carries no payload beyond the origin: scripts observe the change
+  through the model API (`model.query`/`model.get`) in their `onUpdate`.
+
 ---
 
 ## 3. Lifecycle
@@ -259,8 +377,9 @@ continues.
 
 Hooks are `onCreate`, `onUpdate`, `onUiInit`, `onUiChanged` (+ optional
 `onTimer`). Each receives one `args` object (v1 parity):
-`{ canvas, graph, http, db, fs, refresh, width, height, data, init, self }`
-— plus `ui` / `changed` on `onUiChanged`.
+`{ canvas, graph, http, db, fs, model, refresh, width, height, data, init,
+self }` — plus `ui` / `changed` on `onUiChanged`. (`model` is the document
+model API of §2.7.2, D-018.)
 
 A hook **returns** its output; nothing renders until it returns:
 
@@ -353,12 +472,19 @@ cache and must be writable.
 1. Spawn sidecar per open document; wait for `ready` (§2.1).
 2. Write one JSON line per message to stdin; read stdout line-wise; ignore
    stderr (logs) or surface to a debug pane.
-3. Implement the six backend→host senders and the five host→backend
+3. Implement the seven backend→host senders (incl. `document_changed`,
+   §2.11) and the five host→backend
    receivers against §2; validate `frame`/`ui` payloads against
    `draw_list.rs` / §2.6 respectively.
 4. Diff results are advisory (`changed: false` first frames) — trust the
    host's verdict for dirty flags (D-010).
 5. Capability routing: `host_call` → capability gate → Rust impl →
    `host_call_result` with the same `id`.
-6. On process exit without `shutdown`: respawn once, then mark scripted
+6. Model capability (§2.7.2, D-018): route `capability: "model"` to the ops
+   layer over the open `Document`; tag `origin: { worker, tick }` on every
+   `document_changed` emitted because of a script mutation (echo the
+   `host_call.tick`; non-script changes use `tick: 0` + a non-script
+   `worker` token). The same-tick self-suppression and the cascade depth
+   cap are **host-side** (§2.11) — the backend always emits the event.
+7. On process exit without `shutdown`: respawn once, then mark scripted
    entities failed (M6.1 supervision).

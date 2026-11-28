@@ -6,11 +6,12 @@
 //! that document and must be kept in sync with it (same rule as the
 //! `firecanvas.d.ts` sync requirement, D-006..D-012 note).
 //!
-//! Message families (the eight from DESIGN.md §5 plus two documented
-//! extensions, `host_call_result` and `ready`, and `stop_script`):
+//! Message families (the eight from DESIGN.md §5 plus documented extensions,
+//! `host_call_result`, `ready` and `stop_script`, and `document_changed` for
+//! the model re-entrancy guard, DESIGN.md §5.2 / D-018):
 //!
 //!   Backend → Host : run_script, ui_event, timer_fire, host_call_result,
-//!                    stop_script*, shutdown
+//!                    stop_script*, document_changed*, shutdown
 //!   Host → Backend : ready*, draw_list_frame, ui_frame, host_call, error
 //!
 //! Every message is a JSON object with a `"type"` discriminator (serde
@@ -367,6 +368,32 @@ export interface HostCallResultMsg {
   error?: string;
 }
 
+/**
+ * Change-origin tag carried by `document_changed` (DESIGN.md §5.2, D-018).
+ * The backend tags every document mutation with the script (and host tick)
+ * that caused it, so the host can run the re-entrancy guard:
+ *  - `worker` is the `scriptId` of the script instance whose `model.*`
+ *    mutation produced the change, or a backend-chosen token (`"external"`,
+ *    `"ui"`, …) for non-script changes;
+ *  - `tick` echoes the `host_call.tick` of the originating call — the host's
+ *    dispatch sequence number (0 when not attributable to a script tick).
+ */
+export interface ChangeOrigin {
+  worker: string;
+  tick: number;
+}
+
+/**
+ * Backend → host: the open document changed. The host re-dispatches
+ * `onUpdate` to live script instances, subject to the re-entrancy guard
+ * (same-tick self-suppression + cascade depth cap 3 — DESIGN.md §5.2,
+ * host-side in src/host.ts, documented in PROTOCOL.md §2.11).
+ */
+export interface DocumentChangedMsg {
+  type: "document_changed";
+  origin: ChangeOrigin;
+}
+
 /** Backend → host: terminate one script instance (worker stays for siblings). */
 export interface StopScriptMsg {
   type: "stop_script";
@@ -385,6 +412,7 @@ export type BackendMessage =
   | TimerFireMsg
   | HostCallResultMsg
   | StopScriptMsg
+  | DocumentChangedMsg
   | ShutdownMsg;
 
 /** Host → backend: boot greeting (extension; lets the backend verify the sidecar). */
@@ -415,14 +443,28 @@ export interface UiFrameMsg {
   changed: boolean;
 }
 
-/** Host → backend: capability call bridged to Rust (http/db/fs). */
+/**
+ * Capabilities callable from workers. `model` is the document model access
+ * API (DESIGN.md §5.2, D-018): `method` carries the op, `params` the op
+ * payload — typed in src/model.ts, documented in PROTOCOL.md §2.7.2.
+ */
+export type HostCapability = "http" | "db" | "fs" | "model";
+
+/** Host → backend: capability call bridged to Rust (http/db/fs/model). */
 export interface HostCallMsg {
   type: "host_call";
   id: string;
   scriptId: string;
-  capability: "http" | "db" | "fs";
+  capability: HostCapability;
   method: string;
   params: Record<string, unknown>;
+  /**
+   * Host dispatch tick (sequence number) during which the call was made —
+   * echoed back by the backend on `document_changed.origin.tick` so the
+   * host can suppress same-tick self-echoes (DESIGN.md §5.2). `0` when the
+   * call did not originate inside a hook dispatch.
+   */
+  tick: number;
 }
 
 export type ErrorKind = "script" | "timeout" | "worker_crash" | "protocol" | "host";
@@ -496,6 +538,19 @@ export function parseMessage(line: string): BackendMessage {
         throw new ProtocolError("stop_script: scriptId must be a string");
       }
       return raw as StopScriptMsg;
+    }
+    case "document_changed": {
+      const origin = msg.origin as Record<string, unknown> | undefined;
+      if (
+        typeof origin !== "object" ||
+        origin === null ||
+        typeof origin.worker !== "string" ||
+        typeof origin.tick !== "number" ||
+        !Number.isFinite(origin.tick)
+      ) {
+        throw new ProtocolError("document_changed: origin {worker, tick} is required");
+      }
+      return raw as DocumentChangedMsg;
     }
     case "shutdown":
       return raw as ShutdownMsg;

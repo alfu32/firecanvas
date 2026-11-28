@@ -22,6 +22,7 @@
 //! `while(true)` is killed — it cannot block the host).
 
 import { initBridge, resolveHostCall, http, db, fs } from "./bridge.ts";
+import { model } from "./model.ts";
 import { normalizeHookResult, type UiNode, type UiPlacement } from "./protocol.ts";
 import { canvas } from "./canvas.ts";
 import { graph } from "./graph.ts";
@@ -207,6 +208,8 @@ function makeArgs(hook: HookInbound): Record<string, unknown> {
     http,
     db,
     fs,
+    // Document model access (DESIGN.md §5.2, D-018) — async, host-bridged.
+    model,
     // Self-scheduled refresh (D-006): callable from timers/handlers.
     refresh: () => {
       self.postMessage({ kind: "refresh", instanceId: hook.instanceId });
@@ -317,5 +320,5 @@ if (typeof self !== "undefined" && typeof (self as { onmessage?: unknown }).onme
 }
 
 // Exports for direct (in-process) test driving.
-export { http, db, fs };
+export { http, db, fs, model };
 export type { UiNode, UiPlacement };

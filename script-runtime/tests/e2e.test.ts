@@ -25,7 +25,9 @@ class Collector {
           ? { columns: ["a"], rows: [{ a: 1 }] }
           : call.capability === "fs"
             ? true
-            : { status: 200, statusText: "OK", headers: {}, body: "{}" };
+            : call.capability === "model"
+              ? [] // model.query default; ops tests live in model.test.ts
+              : { status: 200, statusText: "OK", headers: {}, body: "{}" };
       this.host.handleMessage({ type: "host_call_result", id: call.id, ok: true, result } as never);
     }
     this.wake();

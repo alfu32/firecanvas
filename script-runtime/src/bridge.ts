@@ -9,7 +9,8 @@
 //!
 //! The Rust implementations arrive in M8 (http/fs) and M9 (db); these typed
 //! stubs define the exact call surface scripts and `firecanvas.d.ts` (M7)
-//! will see.
+//! will see. The `model` capability (DESIGN.md §5.2, D-018) is implemented
+//! in `src/model.ts` on top of the same bridge.
 
 type PostMessage = (msg: unknown) => void;
 
@@ -40,9 +41,14 @@ export function resolveHostCall(id: string, ok: boolean, result: unknown, error?
 /**
  * Forward a capability call to the backend and await its result.
  * Throws when the backend rejects (capability denied, driver error, …).
+ *
+ * `capability` ∈ `"http" | "db" | "fs" | "model"`. `model` is the document
+ * model access API (DESIGN.md §5.2, D-018): `method` carries the op
+ * (`get/query/selection/update/create/delete`), `params` the op payload —
+ * typed surface in `src/model.ts`.
  */
 export async function hostCall(
-  capability: "http" | "db" | "fs",
+  capability: "http" | "db" | "fs" | "model",
   method: string,
   params: Record<string, unknown>,
   timeoutMs = 30_000,

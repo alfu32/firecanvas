@@ -5,8 +5,9 @@
 //! import { canvas, graph } from "firecanvas";
 //! ```
 //!
-//! http/db/fs and the JSX runtime are exported too for explicit imports;
-//! JSX resolves automatically via `firecanvas/jsx-runtime` (D-011).
+//! http/db/fs, the model API (§5.2) and the JSX runtime are exported too for
+//! explicit imports; JSX resolves automatically via `firecanvas/jsx-runtime`
+//! (D-011).
 
 export { canvas, parseColor } from "./canvas.ts";
 export type {
@@ -20,5 +21,18 @@ export { Fragment, isFragment, jsx, jsxs, jsxDEV } from "./jsx-runtime.ts";
 
 export { http, db, fs, hostCall } from "./bridge.ts";
 export type { FetchInit, FetchResponse, DbResult } from "./bridge.ts";
+
+export { model } from "./model.ts";
+export type {
+  EntityId,
+  EntityKindName,
+  EntityStyleView,
+  EntityView,
+  ModelPatch,
+  ModelQuery,
+  PointView,
+  RectView,
+  SizeView,
+} from "./model.ts";
 
 export type { DrawCmd, UiNode, UiChild, UiPlacement, Rgba } from "./protocol.ts";

@@ -15,6 +15,9 @@
 //!    (diff.ts); identical frames are never emitted;
 //!  - capability bridging: worker `host_call`s are forwarded to the backend
 //!    and results routed back;
+//!  - model re-entrancy guard (DESIGN.md §5.2, D-018): `document_changed`
+//!    events re-dispatch `onUpdate` unless they are same-tick self-echoes;
+//!    cross-worker cascades are capped at depth 3 (suppressed + reported);
 //!  - failure isolation: script errors and worker crashes become `error`
 //!    messages (per-entity badges); the host process survives.
 
@@ -32,9 +35,18 @@ import {
   type UiNode,
   type UiPlacement,
 } from "./protocol.ts";
-import type { UiEventMsg, RunScriptMsg } from "./protocol.ts";
+import type { UiEventMsg, RunScriptMsg, DocumentChangedMsg } from "./protocol.ts";
 
 const DEFAULT_BUDGET_MS = 1000;
+
+/**
+ * Cascade depth cap (DESIGN.md §5.2, binding): cross-worker cascades driven
+ * by `model.*` mutations are allowed, but a chain of onUpdate → model
+ * mutation → onUpdate … stops at depth 3 — the host reports the suppressed
+ * re-dispatch to the entity error badge instead of dispatching it (prevents
+ * script ping-pong).
+ */
+const MAX_CASCADE_DEPTH = 3;
 
 /** Per-instance (per-entity) state tracked by the host. */
 interface ScriptInstance {
@@ -57,6 +69,12 @@ interface ScriptInstance {
   failed: boolean;
   /** onUiInit fires once, after the first successful onCreate (panel mount). */
   uiInitSent: boolean;
+  /**
+   * Tick (dispatch seq) currently or most recently dispatched for this
+   * instance — echoed on outgoing `host_call`s so the backend can tag
+   * `document_changed` origins (DESIGN.md §5.2 re-entrancy guard).
+   */
+  currentTick: number;
 }
 
 interface WorkerHandle {
@@ -98,6 +116,13 @@ export class ScriptHost {
   private readonly workers = new Map<string, WorkerHandle>();
   private readonly instances = new Map<string, ScriptInstance>();
   private readonly callWaiters = new Map<string, (reply: { ok: boolean; result?: unknown; error?: string }) => void>();
+  /**
+   * Dispatch seq → cascade depth of that dispatch (DESIGN.md §5.2): when a
+   * `document_changed` names an origin tick, the re-dispatches it triggers
+   * run at `tickDepth(origin.tick) + 1`. Entries are bounded (see
+   * `rememberTickDepth`); external changes have no entry (depth 0).
+   */
+  private readonly tickDepth = new Map<number, number>();
   private readonly lastSource = new Map<string, string>();
   private readonly onShutdown?: () => void;
   private stopped = false;
@@ -149,6 +174,9 @@ export class ScriptHost {
         }
         case "stop_script":
           this.onStopScript(msg.scriptId);
+          break;
+        case "document_changed":
+          this.onDocumentChanged(msg);
           break;
         case "shutdown":
           void this.shutdown().then(() => this.onShutdown?.());
@@ -208,6 +236,7 @@ export class ScriptHost {
         placement: handle.placement,
         failed: false,
         uiInitSent: false,
+        currentTick: 0,
       };
       this.instances.set(msg.scriptId, inst);
       // First placement → onCreate.
@@ -246,6 +275,43 @@ export class ScriptHost {
     // (PROTOCOL.md §6), falling back to the regular update hook.
     const hook = this.workerHasHook(handle, "onTimer") ? "onTimer" : "onUpdate";
     this.dispatch(handle, inst, hook);
+  }
+
+  /**
+   * `document_changed` (DESIGN.md §5.2 re-entrancy guard, host-side): the
+   * backend tags every document mutation with its change origin and the host
+   * re-dispatches `onUpdate` to live instances, EXCEPT:
+   *
+   *  1. **Same-tick self-suppression** — the instance whose own `model.*`
+   *     mutation (during its current tick) produced the change gets no echo;
+   *  2. **Cascade depth cap** — a re-dispatch runs at
+   *     `depth(origin.tick) + 1`; past {@link MAX_CASCADE_DEPTH} (3) the
+   *     host stops the cascade and reports it to the entity error badge.
+   *
+   * External (non-script) changes carry no known origin tick → depth 0, so
+   * every live instance is re-dispatched at cascade depth 1.
+   */
+  private onDocumentChanged(msg: DocumentChangedMsg): void {
+    const { worker, tick } = msg.origin;
+    const originDepth = this.tickDepth.get(tick) ?? 0;
+    for (const inst of [...this.instances.values()]) {
+      // (1) same-tick self-echo: this instance caused the change itself.
+      if (worker === inst.scriptId && tick === inst.currentTick) continue;
+      // (2) cascade depth: stop the chain, report to the entity badge.
+      const depth = originDepth + 1;
+      if (depth > MAX_CASCADE_DEPTH) {
+        this.error({
+          scriptId: inst.scriptId,
+          kind: "script",
+          message:
+            `model cascade depth exceeded (${MAX_CASCADE_DEPTH}) — onUpdate re-dispatch ` +
+            `suppressed (script ping-pong guard, DESIGN.md §5.2)`,
+        });
+        continue;
+      }
+      const handle = this.workers.get(inst.classKey);
+      if (handle) this.dispatch(handle, inst, "onUpdate", {}, depth);
+    }
   }
 
   private workerHasHook(handle: WorkerHandle, _hook: string): boolean {
@@ -395,15 +461,20 @@ export class ScriptHost {
             error: reply.error,
           });
         });
+        // Tick attribution (DESIGN.md §5.2): the dispatch seq of the hook
+        // whose run made this call, echoed back on document_changed so the
+        // host can suppress same-tick self-echoes. 0 = outside a dispatch.
+        const originInst = data.instanceId != null ? this.instances.get(String(data.instanceId)) : undefined;
         this.send({
           type: "host_call",
           id,
           // Instance attribution is best-effort (the worker tags host calls
           // made during one of its hook dispatches; classKey otherwise).
           scriptId: (data.instanceId as string | null) ?? handle.classKey,
-          capability: data.capability as "http" | "db" | "fs",
+          capability: data.capability as "http" | "db" | "fs" | "model",
           method: String(data.method),
           params: (data.params ?? {}) as Record<string, unknown>,
+          tick: originInst?.currentTick ?? 0,
         });
         break;
       }
@@ -466,9 +537,16 @@ export class ScriptHost {
     inst: ScriptInstance,
     hook: "onCreate" | "onUpdate" | "onUiInit" | "onUiChanged" | "onTimer",
     extra: Record<string, unknown> = {},
+    /** Cascade depth of this dispatch (0 = not caused by a document change). */
+    depth = 0,
   ): void {
     if (this.stopped) return;
     const seq = ++seqCounter;
+    // Re-entrancy bookkeeping (DESIGN.md §5.2): remember this tick's depth
+    // for document_changed origin resolution, and stamp the instance so its
+    // own model.* calls carry the tick (self-echo suppression).
+    this.rememberTickDepth(seq, depth);
+    inst.currentTick = seq;
     const message = {
       kind: "hook",
       seq,
@@ -503,6 +581,24 @@ export class ScriptHost {
       clearTimeout(t);
       handle.pending.delete(seq);
     }
+  }
+
+  /**
+   * Record a dispatch tick's cascade depth for later `document_changed`
+   * origin resolution. Entries are kept after the dispatch completes (the
+   * change event may arrive while the origin hook is still awaiting a host
+   * call — or after it returned); the map is pruned by insertion order to
+   * stay bounded.
+   */
+  private rememberTickDepth(seq: number, depth: number): void {
+    if (this.tickDepth.size >= 4096) {
+      let drop = this.tickDepth.size - 2048;
+      for (const key of this.tickDepth.keys()) {
+        if (drop-- <= 0) break;
+        this.tickDepth.delete(key);
+      }
+    }
+    this.tickDepth.set(seq, depth);
   }
 
   private workerSend(handle: WorkerHandle, msg: Record<string, unknown>): void {
