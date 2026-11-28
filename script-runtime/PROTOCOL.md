@@ -286,6 +286,9 @@ Rules:
   `{ worker: <scriptId of the calling instance>, tick: <host_call.tick> }`.
   Reads never emit events.
 
+`skip` (optional) lists instances the backend already re-ran for this change;
+the host leaves them out, so an edit runs each `onUpdate` once.
+
 ### 2.12 Prototype, instance & hotspot hook args (DESIGN.md §5.4, D-025)
 
 > **M16 (D-025) supersedes the §5.3 flat instance model:** placed instances

@@ -49,11 +49,22 @@ fn emit_changed(app: &AppHandle, reason: &str) {
 /// user-driven moves. Used for user edits that mutate document content.
 fn emit_changed_and_notify(app: &AppHandle, supervisor: &ScriptSupervisor, reason: &str) {
     emit_changed(app, reason);
+    let dispatched: Vec<String> = DISPATCHED.with(|d| d.borrow_mut().drain(..).collect());
     supervisor.with(|s| {
         if let Some(s) = s {
-            s.document_changed_external();
+            s.document_changed_external(dispatched);
         }
     });
+}
+
+thread_local! {
+    /// Script ids the current command re-ran itself. The broadcast that follows
+    /// leaves them out, so they run `onUpdate` once per change.
+    static DISPATCHED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn dispatched(id: u64) {
+    DISPATCHED.with(|d| d.borrow_mut().push(id.to_string()));
 }
 
 /// After a scripted target is created/updated, (re-)dispatch its script to
@@ -71,6 +82,8 @@ fn notify_target(supervisor: &ScriptSupervisor, state: &AppState, target: Dispat
     if !dispatchable {
         return;
     }
+    let (DispatchTarget::Entity(id) | DispatchTarget::Instance(id)) = target;
+    dispatched(id);
     supervisor.with(|s| {
         if let Some(s) = s {
             if let Err(e) = s.run_target(target, None) {
@@ -596,6 +609,7 @@ pub fn commands_run(
     }
 
     // every command that changes the document becomes an undo step (D-032)
+    DISPATCHED.with(|d| d.borrow_mut().clear());
     let before = records_history(&id).then(|| state.doc.lock().expect("document mutex poisoned").clone());
     let result = dispatch_command(&state, app, supervisor, id, args)?;
     if let Some(before) = before {
@@ -1097,6 +1111,7 @@ fn dispatch_property_outcome(
         PropertySetOutcome::Prototype(ids) => ids.clone(),
     };
     for id in ids {
+        dispatched(id);
         supervisor.with(|s| {
             if let Some(s) = s {
                 if let Err(e) = s.run_instance_changed(id, Some(trigger.clone())) {
@@ -1129,6 +1144,7 @@ fn dispatch_hotspot_outcome(
         HotspotSetOutcome::Prototype(ids) => ids.clone(),
     };
     for id in ids {
+        dispatched(id);
         supervisor.with(|s| {
             if let Some(s) = s {
                 if let Err(e) = s.run_instance_changed(id, Some(trigger.clone())) {

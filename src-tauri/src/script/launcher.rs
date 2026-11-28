@@ -137,59 +137,87 @@ fn bundled_dist_dir() -> Option<PathBuf> {
     None
 }
 
-/// Cache copy of the bundled dist: `<cacheDir>/firecanvas/host/dist`. The
-/// tree is refreshed (deleted + recopied) whenever the bundled binary is
-/// newer than the cached one — a version upgrade takes effect on next start.
-fn cached_dist_dir() -> Option<PathBuf> {
-    Some(
-        dirs::cache_dir()?
-            .join("firecanvas")
-            .join("host")
-            .join("dist"),
-    )
+/// Root of the cached copies: `<cacheDir>/firecanvas/host`
+/// (`FC_HOST_CACHE_DIR` overrides it in tests).
+fn cache_root() -> Option<PathBuf> {
+    match std::env::var_os("FC_HOST_CACHE_DIR") {
+        Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
+        _ => Some(dirs::cache_dir()?.join("firecanvas").join("host")),
+    }
 }
 
 /// Resolve the packaged flavor from the **bundle resource** dist: materialize
-/// it into the user cache (see [`cached_dist_dir`]) and spawn from there.
+/// it into the user cache (see [`materialize_dist`]) and spawn from there.
 /// Returns `None` when no bundled dist exists (dev checkout).
 fn bundled_resource_command() -> Option<HostCommand> {
     let src = bundled_dist_dir()?;
-    let dst = cached_dist_dir()?;
-    if let Err(e) = materialize_dist(&src, &dst) {
-        eprintln!("[firecanvas:launcher] dist materialization failed: {e}");
-        return None;
-    }
+    let dst = match materialize_dist(&src, &cache_root()?) {
+        Ok(dst) => dst,
+        Err(e) => {
+            eprintln!("[firecanvas:launcher] dist materialization failed: {e}");
+            return None;
+        }
+    };
     Some(HostCommand {
-        program: dst.join("firecanvas-script-host").display().to_string(),
+        program: dst.join(host_bin_name()).display().to_string(),
         args: vec![],
         cwd: dst, // PROTOCOL.md §8: workers + hot-load dir resolve from here
         flavor: "packaged-cache",
     })
 }
 
-/// Recursively copy `src` → `dst` (the whole dist tree), refreshing when the
-/// source's sidecar binary is newer than the cached one (or cache is absent).
-fn materialize_dist(src: &Path, dst: &Path) -> Result<(), String> {
-    let bin_name = host_bin_name();
-    let src_bin = src.join(bin_name);
-    let dst_bin = dst.join(bin_name);
-    let stale = match (std::fs::metadata(&dst_bin), std::fs::metadata(&src_bin)) {
-        (Ok(d), Ok(s)) => {
-            let (dm, sm) = (d.modified().ok(), s.modified().ok());
-            match (dm, sm) {
-                (Some(dm), Some(sm)) => sm > dm,
-                _ => true,
+/// Cached copies unused for this long are removed.
+const KEEP: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
+
+/// Copy the dist tree `src` into `root/<build>` unless that build is already
+/// there, and return the directory. Each build has its own directory, put in
+/// place by a rename: a running copy of the app is never overwritten and never
+/// sees a half-written tree.
+fn materialize_dist(src: &Path, root: &Path) -> Result<PathBuf, String> {
+    let bin = src.join(host_bin_name());
+    let meta = std::fs::metadata(&bin).map_err(|e| format!("cannot read {}: {e}", bin.display()))?;
+    let built = meta
+        .modified()
+        .ok()
+        .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+        .unwrap_or_default();
+    let dst = root.join(format!("{}-{}", built.as_nanos(), meta.len()));
+    let ready = |dir: &Path| dir.join(host_bin_name()).is_file();
+    if !ready(&dst) {
+        static ATTEMPT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let attempt = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let staging = root.join(format!(".staging-{}-{attempt}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&staging);
+        copy_tree(src, &staging)?;
+        if let Err(e) = std::fs::rename(&staging, &dst) {
+            let _ = std::fs::remove_dir_all(&staging);
+            // another process finished the same build first
+            if !ready(&dst) {
+                return Err(format!("cannot place {}: {e}", dst.display()));
             }
         }
-        _ => true,
-    };
-    if !stale {
-        return Ok(());
     }
-    if dst.exists() {
-        std::fs::remove_dir_all(dst).map_err(|e| format!("cannot clear {}: {e}", dst.display()))?;
+    remove_old_builds(root, &dst);
+    Ok(dst)
+}
+
+/// Mark `current` as used and drop builds nobody started for [`KEEP`].
+fn remove_old_builds(root: &Path, current: &Path) {
+    let used = current.join(".used");
+    let _ = std::fs::write(&used, b"");
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path == current || !path.is_dir() {
+            continue;
+        }
+        let last = std::fs::metadata(path.join(".used"))
+            .or_else(|_| std::fs::metadata(&path))
+            .and_then(|m| m.modified());
+        if last.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > KEEP)) {
+            let _ = std::fs::remove_dir_all(path);
+        }
     }
-    copy_tree(src, dst)
 }
 
 fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
@@ -311,35 +339,41 @@ mod tests {
     }
 
     #[test]
-    fn materialize_copies_tree_and_preserves_exec_bit() {
+    fn materialize_gives_each_build_its_own_directory() {
         let tmp = std::env::temp_dir().join(format!("fc-launcher-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
         let src = tmp.join("src-dist");
-        let dst = tmp.join("dst-dist");
+        let root = tmp.join("cache");
+        let bin = src.join(host_bin_name());
         std::fs::create_dir_all(src.join("node_modules/x")).unwrap();
-        std::fs::write(src.join("firecanvas-script-host"), "#!/bin/sh\n").unwrap();
+        std::fs::write(&bin, "#!/bin/sh\n").unwrap();
         std::fs::write(src.join("node_modules/x/index.ts"), "export {};\n").unwrap();
-        materialize_dist(&src, &dst).unwrap();
-        assert!(dst.join("firecanvas-script-host").is_file());
-        assert!(dst.join("node_modules/x/index.ts").is_file());
+        let first = materialize_dist(&src, &root).unwrap();
+        assert!(first.join(host_bin_name()).is_file());
+        assert!(first.join("node_modules/x/index.ts").is_file());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(dst.join("firecanvas-script-host"))
-                .unwrap()
-                .permissions()
-                .mode();
+            let mode = std::fs::metadata(first.join(host_bin_name())).unwrap().permissions().mode();
             assert!(mode & 0o111 != 0, "exec bit not preserved");
         }
-        // Not stale → no recopy (idempotent), then touching the source makes
-        // it stale and the copy refreshes.
-        materialize_dist(&src, &dst).unwrap();
+        // the same build is reused untouched
+        std::fs::write(first.join("node_modules/x/index.ts"), "RUNNING").unwrap();
+        assert_eq!(materialize_dist(&src, &root).unwrap(), first);
+        // a newer build goes elsewhere and leaves the running one alone
         std::thread::sleep(std::time::Duration::from_millis(20));
-        let newer = std::time::SystemTime::now();
-        let f = std::fs::File::options().append(true).open(src.join("firecanvas-script-host")).unwrap();
-        f.set_modified(newer).unwrap();
-        std::fs::write(dst.join("node_modules/x/index.ts"), "STALE").unwrap();
-        materialize_dist(&src, &dst).unwrap();
-        assert_eq!(std::fs::read_to_string(dst.join("node_modules/x/index.ts")).unwrap(), "export {};\n");
+        let f = std::fs::File::options().append(true).open(&bin).unwrap();
+        f.set_modified(std::time::SystemTime::now()).unwrap();
+        drop(f);
+        let second = materialize_dist(&src, &root).unwrap();
+        assert_ne!(second, first);
+        assert_eq!(std::fs::read_to_string(first.join("node_modules/x/index.ts")).unwrap(), "RUNNING");
+        // builds unused for a long time are removed
+        let long_ago = std::time::SystemTime::now() - KEEP - std::time::Duration::from_secs(60);
+        let used = std::fs::File::options().write(true).open(first.join(".used")).unwrap();
+        used.set_modified(long_ago).unwrap();
+        materialize_dist(&src, &root).unwrap();
+        assert!(!first.exists() && second.exists());
         std::fs::remove_dir_all(&tmp).ok();
     }
 
@@ -357,19 +391,18 @@ mod tests {
         // Redirect the *bundled* lookup at the real dist, but materialize
         // into a scratch cache so the test doesn't touch the user's.
         let _env = ENV_LOCK.lock().unwrap();
+        let cache = std::env::temp_dir().join(format!("fc-host-cache-{}", std::process::id()));
+        std::env::set_var("FC_HOST_CACHE_DIR", &cache);
         std::env::set_var("FC_BUNDLED_DIST_DIR", workspace_root().join("script-runtime/dist"));
         let cmd = resolve_host_command().expect("packaged-cache flavor resolves");
         assert_eq!(cmd.flavor, "packaged-cache");
-        // Materialized into the user cache, with the dist tree beside the
-        // binary (worker/shim resolution depends on it, PROTOCOL §8).
-        let cache = dirs::cache_dir().expect("cache dir available");
-        assert_eq!(
-            Path::new(&cmd.program),
-            cache.join("firecanvas/host/dist/firecanvas-script-host")
-        );
+        // Materialized into the cache, with the dist tree beside the binary
+        // (worker/shim resolution depends on it, PROTOCOL §8).
+        assert!(Path::new(&cmd.program).starts_with(&cache));
         assert!(cmd.cwd.join("src/worker.ts").is_file(), "worker sources beside binary");
         assert!(cmd.cwd.join("node_modules/firecanvas").is_dir(), "shim beside binary");
         std::env::remove_var("FC_BUNDLED_DIST_DIR");
+        std::env::remove_var("FC_HOST_CACHE_DIR");
 
         // Spawn: a compiled host prints its ready line on stdout (§2.1).
         use std::io::BufRead;
@@ -386,5 +419,6 @@ mod tests {
         assert!(line.contains("\"ready\""), "expected ready, got: {line}");
         let _ = child.kill();
         let _ = child.wait();
+        std::fs::remove_dir_all(cache).ok();
     }
 }

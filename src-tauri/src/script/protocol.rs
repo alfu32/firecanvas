@@ -240,6 +240,9 @@ pub struct ChangeOrigin {
 #[serde(rename_all = "camelCase")]
 pub struct DocumentChangedMsg {
     pub origin: ChangeOrigin,
+    /// Instances already re-run for this change: no second `onUpdate`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skip: Vec<String>,
 }
 
 /// `stop_script` (§2.3 extension): drop one instance. The host terminates
@@ -782,6 +785,7 @@ mod tests {
             json!({ "type": "timer_fire", "scriptId": "1", "timerId": "t" })
         );
         let m = BackendMessage::DocumentChanged(DocumentChangedMsg {
+            skip: Vec::new(),
             origin: ChangeOrigin { worker: "entity-9".into(), tick: 4 },
         });
         assert_eq!(

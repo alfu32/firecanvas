@@ -124,6 +124,24 @@ describe("object declarations", () => {
   });
 });
 
+describe("document_changed", () => {
+  test("instances named in skip are not run again", async () => {
+    const { host, col } = boot();
+    const source = `
+      import { canvas } from "firecanvas";
+      export class C { n = 0; onCreate() { return canvas.text(0, 0, "0"); } onUpdate() { return canvas.text(0, 0, String(++this.n)); } }
+    `;
+    run(host, "a", source);
+    run(host, "b", source);
+    await col.until(() => col.frames("a").length === 1 && col.frames("b").length === 1);
+    host.handleMessage({ type: "document_changed", origin: { worker: "external", tick: 0 }, skip: ["a"] });
+    await col.until(() => col.frames("b").length === 2);
+    await Bun.sleep(100);
+    expect(col.frames("a").length).toBe(1);
+    await host.shutdown();
+  });
+});
+
 describe("xml.parse", () => {
   test("elements, attributes, entities and CDATA", () => {
     const root = xml.parse(`<?xml version="1.0"?><!-- c --><r a="1 &amp; 2"><i>x</i><i><![CDATA[<y>]]></i><e/></r>`);

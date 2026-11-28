@@ -194,15 +194,35 @@ impl Supervisor {
             cmd.args.join(" ")
         ));
 
-        let mut child = Command::new(&cmd.program)
+        let mut command = Command::new(&cmd.program);
+        command
             .args(&cmd.args)
             .current_dir(&cmd.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             // stderr is the host's log channel (PROTOCOL.md §7) — inherit it
             // into the app log instead of parsing it.
-            .stderr(Stdio::inherit())
-            .spawn()
+            .stderr(Stdio::inherit());
+        // A binary just copied into the cache can be momentarily "text file
+        // busy" while another thread forks: try again.
+        let mut child = None;
+        for attempt in 1..=5 {
+            match command.spawn() {
+                Ok(c) => {
+                    child = Some(Ok(c));
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < 5 => {
+                    std::thread::sleep(Duration::from_millis(40 * attempt));
+                }
+                Err(e) => {
+                    child = Some(Err(e));
+                    break;
+                }
+            }
+        }
+        let mut child = child
+            .expect("the last attempt records its result")
             .map_err(|e| format!("failed to spawn script host '{}': {e}", cmd.program))?;
 
         let stdin = child.stdin.take().expect("stdin piped");
@@ -506,15 +526,16 @@ impl Supervisor {
     /// non-script document changes (`worker: "external"`, `tick: 0`).
     pub fn document_changed(&self, origin: ChangeOrigin) -> Result<(), String> {
         self.inner
-            .send(&BackendMessage::DocumentChanged(DocumentChangedMsg { origin }))
+            .send(&BackendMessage::DocumentChanged(DocumentChangedMsg { origin, skip: Vec::new() }))
     }
 
-    /// Convenience: a non-script (user/external) document change.
-    pub fn document_changed_external(&self) {
-        let _ = self.document_changed(ChangeOrigin {
-            worker: "external".into(),
-            tick: 0,
-        });
+    /// A non-script (user/external) document change; `skip` lists the
+    /// instances that were already re-run because of it.
+    pub fn document_changed_external(&self, skip: Vec<String>) {
+        let origin = ChangeOrigin { worker: "external".into(), tick: 0 };
+        let _ = self
+            .inner
+            .send(&BackendMessage::DocumentChanged(DocumentChangedMsg { origin, skip }));
     }
 }
 
@@ -1361,7 +1382,7 @@ mod tests {
         // shape in protocol tests. Here: no panic + clear error.
         let err = sup.document_changed(ChangeOrigin { worker: "external".into(), tick: 0 });
         assert!(err.is_err()); // host not running in unit test
-        sup.document_changed_external(); // must not panic
+        sup.document_changed_external(Vec::new()); // must not panic
     }
 
     // ----------------------------------------------------------- end-to-end

@@ -17,7 +17,6 @@ import { useEffect, useState } from "react";
 
 import { Icon } from "@/components/Icon";
 import { PrototypeBrowser } from "@/components/PrototypeBrowser";
-import { PrototypeProperties } from "@/components/PrototypeProperties";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -143,8 +142,6 @@ export function Inspector({
                   key={e.id}
                   entity={e}
                   frame={(snapshot?.script_frames ?? []).find((f) => f.entity_id === e.id)}
-                  prototypes={prototypes}
-                  entities={snapshot?.document.entities ?? []}
                   onCommandRun={onCommandRun}
                 />
               ))}
@@ -333,15 +330,11 @@ async function patchEntity(id: number, patch: Record<string, unknown>, onCommand
 function EntityEditor({
   entity,
   frame,
-  prototypes,
-  entities,
   onCommandRun,
 }: {
   entity: Entity;
   /** This entity's latest script-host output (null when none yet). */
   frame: ScriptFrameState | null | undefined;
-  prototypes: PrototypesState;
-  entities: Entity[];
   onCommandRun: () => void;
 }) {
   const commit = (patch: Record<string, unknown>) => void patchEntity(entity.id, patch, onCommandRun);
@@ -391,15 +384,6 @@ function EntityEditor({
         <ScriptPanel frame={frame} onCommandRun={onCommandRun} />
       )}
 
-      {/* ---- prototype properties (14.6) for scripted instances ---- */}
-      {entity.kind === "Scripted" && entity.prototype && (
-        <PrototypeProperties
-          entity={entity}
-          prototypes={prototypes.prototypes}
-          entities={entities}
-          onCommandRun={onCommandRun}
-        />
-      )}
 
       <Section title={geoDisabled ? "Geometry (points-driven)" : "Geometry"}>
         <div className="grid grid-cols-2 gap-x-2">

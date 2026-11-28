@@ -25,7 +25,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { PropEditor } from "@/components/PrototypeProperties";
+import { PropEditor } from "@/components/PropEditor";
 import {
   Tooltip,
   TooltipContent,

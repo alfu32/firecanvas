@@ -529,6 +529,8 @@ export interface ChangeOrigin {
 export interface DocumentChangedMsg {
   type: "document_changed";
   origin: ChangeOrigin;
+  /** Instances the backend already re-ran for this change. */
+  skip?: string[];
 }
 
 /** Backend → host: terminate one script instance (worker stays for siblings). */

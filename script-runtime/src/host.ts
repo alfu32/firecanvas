@@ -346,6 +346,8 @@ export class ScriptHost {
     const { worker, tick } = msg.origin;
     const originDepth = this.tickDepth.get(tick) ?? 0;
     for (const inst of [...this.instances.values()]) {
+      // already re-run by the backend for this very change
+      if (msg.skip?.includes(inst.scriptId)) continue;
       // (1) same-tick self-echo: this instance caused the change itself.
       if (worker === inst.scriptId && tick === inst.currentTick) continue;
       // (2) cascade depth: stop the chain, report to the entity badge.
