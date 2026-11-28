@@ -68,6 +68,9 @@ pub struct InstanceNode {
     /// (`Prototype.children`) and are shared by all instances; resolution
     /// ignores this field.
     pub children: Vec<InstanceNode>,
+    /// Instance-scope input slot values set by hand (D-028); a link wins.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub slot_values: HashMap<String, serde_json::Value>,
 }
 
 impl Default for InstanceNode {
@@ -81,6 +84,7 @@ impl Default for InstanceNode {
             property_values: HashMap::new(),
             hotspot_values: HashMap::new(),
             children: Vec::new(),
+            slot_values: HashMap::new(),
         }
     }
 }
@@ -119,7 +123,7 @@ impl InstanceNode {
     /// Resolve the hotspot positions a script sees (§5.3, PROTOTYPE-LOCAL):
     /// `Instance`-mode hotspots resolve to the memorized current point,
     /// falling back to the reference; `Prototype`-mode hotspots resolve to
-    /// the reference (shared). Sorted by key for deterministic wire output.
+    /// the shared current point, else the reference. Sorted by key for deterministic wire output.
     pub fn resolved_hotspots(&self, proto: &Prototype) -> BTreeMap<String, [f32; 2]> {
         let mut out = BTreeMap::new();
         for h in &proto.hotspots {
@@ -929,15 +933,18 @@ impl Document {
 
     /// Remove a node from wherever it lives; returns the node + its container.
     pub fn remove_instance(&mut self, id: InstanceId) -> Option<(InstanceNode, InstanceOwner)> {
-        if let Some(pos) = self.instances.iter().position(|n| n.id == id) {
-            return Some((self.instances.remove(pos), InstanceOwner::RootScene));
+        let removed = if let Some(pos) = self.instances.iter().position(|n| n.id == id) {
+            Some((self.instances.remove(pos), InstanceOwner::RootScene))
+        } else {
+            self.prototypes.iter_mut().find_map(|p| {
+                let pos = p.children.iter().position(|n| n.id == id)?;
+                Some((p.children.remove(pos), InstanceOwner::Prototype(p.id)))
+            })
+        };
+        if removed.is_some() {
+            self.links.retain(|l| l.from.instance != id && l.to.instance != id);
         }
-        for p in &mut self.prototypes {
-            if let Some(pos) = p.children.iter().position(|n| n.id == id) {
-                return Some((p.children.remove(pos), InstanceOwner::Prototype(p.id)));
-            }
-        }
-        None
+        removed
     }
 
     // ------------------------------------------------------------ counting

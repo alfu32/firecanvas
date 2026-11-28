@@ -107,8 +107,8 @@ Semantics:
   was stopped (`stop_script`) has its worker terminated.
 - **Prototype fields** (`prototype` / `properties` / `hotspots`, §2.12) are
   optional for backward compatibility with non-prototype scripted entities:
-  absent or `null` → the hooks see `args.prototype / args.properties /
-  args.hotspots = null`. On repeat dispatches the host keeps the previous
+  absent or `null` → `args.prototype = null`, and `args.properties` /
+  `args.hotspots` are empty objects (§2.13). On repeat dispatches the host keeps the previous
   values when a field is omitted (the backend SHOULD still send them on
   every dispatch — they are small).
 
@@ -363,6 +363,47 @@ emits `document_changed` (§2.11). Re-dispatch of the moved-to instance: for a
 `changed = { hotspot: key }` (trigger table above) after the host_call reply;
 a script moving **its own** hotspot gets no re-dispatch (same-tick self-echo
 is suppressed host-side, and the script already knows what it did).
+
+### 2.13 Declarations, slots and periodic refresh (DESIGN §5.5, D-028)
+
+Scripts declare their interface with injected globals: `$TEXT`, `$NUMBER`,
+`$CHECKBOX`, `$COLOR`, `$LIST`, `$HOTSPOT`, `$INPUT`, `$OUTPUT`, `$REFRESH`,
+`$CONSTRUCTION` (`src/declare.ts`). Top-level calls are **prototype** scope,
+calls inside `onCreate` are **instance** scope; anywhere else they throw.
+
+`run_script` carries two more optional fields: `inputs` (`{key: value}`, the
+linked value or the object's own) and `outputs` (last known values). Hooks see
+`args.properties`, `args.hotspots`, `args.inputs`, `args.outputs` as objects
+that always exist; declared defaults fill whatever the backend did not send.
+A hook publishes by assigning `args.outputs[key]`.
+
+**Host → backend `declarations`** — after `onCreate`, before that hook's
+frames, when the interface differs from the last one sent:
+
+```json
+{"type":"declarations","scriptId":"3","refreshMs":1000,
+ "construction":{"base":"box","steps":["radius"]},
+ "declarations":[
+  {"type":"property","key":"title","label":"Title","scope":"prototype","kind":"text","default":"Revenue"},
+  {"type":"hotspot","key":"radius","label":"Radius","scope":"instance","position":[16,0],"shape":"circle","color":[255,140,0,255],"operation":"move","anchor":[0,0]},
+  {"type":"slot","direction":"input","key":"value","label":"Value","scope":"instance","default":0}]}
+```
+
+`anchor` is the fraction of the `width`/`height` properties a hotspot's
+points are measured from; `run_script.hotspots` (and `model.set_hotspot`,
+`prototype.hotspot.set`) use object-local coordinates, anchor included.
+
+**Host → backend `outputs`** — `{"type":"outputs","scriptId":"3","values":{…}}`
+whenever the output values change.
+
+**Timers.** `refreshMs` (≥ 50) makes the host call `onUpdate` periodically; a
+tick is skipped while the previous one is still running. Native
+`setTimeout`/`setInterval` belong to the instance that created them
+(`refresh()` addresses it) and are cleared on `stop_script`.
+
+**Host calls and the budget.** The per-tick watchdog is suspended while a
+`host_call` awaits its result. `fetch` in a worker is the bridged
+`http.fetch`.
 
 ### 2.8 `timer_fire` — backend → host
 

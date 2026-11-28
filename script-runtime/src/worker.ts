@@ -17,11 +17,23 @@
 //!
 //! Timers are native (`setTimeout`/`setInterval` — script authors schedule
 //! their own refreshes, D-006); a timer callback calls `refresh()` to ask the
-//! host for an `onUpdate` pass. `FC_BUDGET_MS` on the parent side bounds each
+//! host for an `onUpdate` pass. Timers belong to the instance that started
+//! them and are cleared when it stops. `$REFRESH(ms)` is the declarative form.
+//!
+//! Scripts declare their interface with the `$…` globals (declare.ts, D-028). `FC_BUDGET_MS` on the parent side bounds each
 //! dispatched hook (watchdog → `worker.terminate()`, so even a synchronous
 //! `while(true)` is killed — it cannot block the host).
 
-import { initBridge, resolveHostCall, http, db, fs } from "./bridge.ts";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { initBridge, resolveHostCall, http, db, fs, xml } from "./bridge.ts";
+import {
+  declarationGlobals,
+  emptyManifest,
+  setSinkProvider,
+  type Declaration,
+  type DeclarationSink,
+  type Manifest,
+} from "./declare.ts";
 import { model } from "./model.ts";
 import {
   normalizeHookResult,
@@ -61,6 +73,10 @@ interface HookInbound {
   properties?: PropertiesMap | null;
   /** Resolved hotspot positions (`args.hotspots`, §2.12). */
   hotspots?: HotspotsMap | null;
+  /** Resolved input slot values (`args.inputs`, §2.13). */
+  inputs?: Record<string, unknown> | null;
+  /** Last known output slot values (`args.outputs`, §2.13). */
+  outputs?: Record<string, unknown> | null;
   ui?: unknown;
   /** Re-dispatch trigger (§2.12): `{ key, value }` (onUiChanged) or
    *  `{ property | hotspot: key }` (property/hotspot-driven onUpdate). */
@@ -177,8 +193,14 @@ async function loadSource(classKey: string, source: string, workDir: string): Pr
       await Bun.write(file, wrapped);
       // Note: unique file per source version; never a query-param import
       // (that bypasses module resolution caching semantics).
-      const mod = (await import(file)) as Record<string, unknown>;
-      return extractLoaded(mod);
+      classManifest = emptyManifest();
+      loading = { scope: "prototype", manifest: classManifest };
+      try {
+        const mod = (await import(file)) as Record<string, unknown>;
+        return extractLoaded(mod);
+      } finally {
+        loading = null;
+      }
     } catch (e) {
       lastError = e;
       const msg = e instanceof Error ? e.message : String(e);
@@ -196,9 +218,58 @@ async function loadSource(classKey: string, source: string, workDir: string): Pr
 interface Instance {
   id: string;
   target: Record<string, unknown>;
+  /** Declarations made inside this instance's `onCreate`. */
+  manifest: Manifest;
+  outputs: Record<string, unknown>;
+  timers: Set<unknown>;
 }
 
 const instances = new Map<string, Instance>();
+
+/** Who is running: follows `await`s and timer callbacks. */
+const context = new AsyncLocalStorage<{ instanceId: string; sink: DeclarationSink | null }>();
+/** Prototype-scope declarations of the loaded module. */
+let classManifest: Manifest = emptyManifest();
+/** Sink while the module body is being evaluated. */
+let loading: DeclarationSink | null = null;
+
+setSinkProvider(() => context.getStore()?.sink ?? loading);
+Object.assign(globalThis, declarationGlobals);
+
+/** The full interface of one instance: shared + its own declarations. */
+function manifestOf(inst: Instance): Manifest {
+  return {
+    declarations: [...classManifest.declarations, ...inst.manifest.declarations],
+    refreshMs: inst.manifest.refreshMs ?? classManifest.refreshMs,
+    construction: classManifest.construction,
+  };
+}
+
+/** Make a declared default visible in the hook args that lack a value. */
+function applyDefault(args: Record<string, unknown>, decl: Declaration): void {
+  const into = (field: string, value: unknown) => {
+    const map = args[field] as Record<string, unknown>;
+    if (map[decl.key] === undefined) map[decl.key] = value;
+  };
+  if (decl.type === "property") into("properties", decl.default);
+  else if (decl.type === "hotspot") {
+    const size = (args.properties ?? {}) as Record<string, unknown>;
+    const at: [number, number] = [
+      decl.position[0] + decl.anchor[0] * (Number(size.width) || 0),
+      decl.position[1] + decl.anchor[1] * (Number(size.height) || 0),
+    ];
+    into("hotspots", { reference: at, current: at, operation: decl.operation });
+  } else into(decl.direction === "input" ? "inputs" : "outputs", decl.default);
+}
+
+/** Drop every timer an instance started. */
+function clearTimers(inst: Instance): void {
+  for (const t of inst.timers) {
+    clearTimeout(t as ReturnType<typeof setTimeout>);
+    clearInterval(t as ReturnType<typeof setInterval>);
+  }
+  inst.timers.clear();
+}
 
 function targetOf(inst: Instance, hook: HookName): ((args: Record<string, unknown>) => unknown) | null {
   if (loaded!.ctor) {
@@ -215,8 +286,8 @@ function targetOf(inst: Instance, hook: HookName): ((args: Record<string, unknow
   return fn ?? null;
 }
 
-function makeArgs(hook: HookInbound): Record<string, unknown> {
-  return {
+function makeArgs(hook: HookInbound, inst: Instance): Record<string, unknown> {
+  const args: Record<string, unknown> = {
     // Draw surface builders — RETURN values, D-010.
     canvas,
     graph,
@@ -224,6 +295,7 @@ function makeArgs(hook: HookInbound): Record<string, unknown> {
     http,
     db,
     fs,
+    xml,
     // Document model access (DESIGN.md §5.2, D-018) — async, host-bridged.
     model,
     // Self-scheduled refresh (D-006): callable from timers/handlers.
@@ -245,9 +317,15 @@ function makeArgs(hook: HookInbound): Record<string, unknown> {
     // operation, instance-resolved). All three are null for plain
     // (non-prototype) instances.
     prototype: hook.prototype ?? null,
-    properties: hook.properties ?? null,
-    hotspots: hook.hotspots ?? null,
+    // Always objects: `onCreate` declarations fill them in while the hook
+    // runs, so a destructured reference must already be the live map (§2.13).
+    properties: { ...(hook.properties ?? {}) },
+    hotspots: { ...(hook.hotspots ?? {}) },
+    inputs: { ...(hook.inputs ?? {}) },
+    outputs: Object.assign(inst.outputs, hook.outputs ?? {}),
   };
+  for (const decl of manifestOf(inst).declarations) applyDefault(args, decl);
+  return args;
 }
 
 async function dispatchHook(hook: HookInbound): Promise<void> {
@@ -257,14 +335,21 @@ async function dispatchHook(hook: HookInbound): Promise<void> {
     return;
   }
   currentInstanceId = hook.instanceId;
+  const creating = hook.hook === "onCreate";
+  if (creating) inst.manifest = emptyManifest();
+  /** Interface + outputs, reported with every successful result. */
+  const report = () => ({
+    ...(creating ? { manifest: manifestOf(inst) } : {}),
+    outputs: inst.outputs,
+  });
   try {
     const fn = targetOf(inst, hook.hook);
     if (!fn) {
       // Hook not implemented: a legal no-op (e.g. onTimer absent).
-      self.postMessage({ kind: "hook_result", seq: hook.seq, instanceId: hook.instanceId, hook: hook.hook, ok: true, draw: null, ui: null });
+      self.postMessage({ kind: "hook_result", seq: hook.seq, instanceId: hook.instanceId, hook: hook.hook, ok: true, draw: null, ui: null, ...report() });
       return;
     }
-    const args = makeArgs(hook);
+    const args = makeArgs(hook, inst);
     if (hook.hook === "onUiChanged") {
       args.ui = hook.ui ?? null;
     }
@@ -274,9 +359,17 @@ async function dispatchHook(hook: HookInbound): Promise<void> {
       // on whichever hook the backend targeted (onUpdate in practice).
       args.changed = hook.changed;
     }
-    const raw = await fn(args);
+    const sink: DeclarationSink | null = creating
+      ? {
+          scope: "instance",
+          manifest: inst.manifest,
+          shared: classManifest,
+          onDeclare: (decl) => applyDefault(args, decl),
+        }
+      : null;
+    const raw = await context.run({ instanceId: hook.instanceId, sink }, async () => fn(args));
     const { draw, ui } = normalizeHookResult(raw);
-    self.postMessage({ kind: "hook_result", seq: hook.seq, instanceId: hook.instanceId, hook: hook.hook, ok: true, draw, ui });
+    self.postMessage({ kind: "hook_result", seq: hook.seq, instanceId: hook.instanceId, hook: hook.hook, ok: true, draw, ui, ...report() });
   } catch (e) {
     self.postMessage({
       kind: "hook_result",
@@ -309,13 +402,14 @@ export function handleWorkerMessage(msg: Inbound): void {
       // Lazily materialize the instance on first dispatch (body semantics:
       // the class is instantiated per entity; constructors take no args —
       // configuration arrives via hook args).
-      if (!instances.has(msg.instanceId) && loaded?.ctor) {
+      if (!instances.has(msg.instanceId) && loaded) {
         instances.set(msg.instanceId, {
           id: msg.instanceId,
-          target: new (loaded.ctor as new () => Record<string, unknown>)(),
+          target: loaded.ctor ? new (loaded.ctor as new () => Record<string, unknown>)() : {},
+          manifest: emptyManifest(),
+          outputs: {},
+          timers: new Set(),
         });
-      } else if (!instances.has(msg.instanceId) && loaded) {
-        instances.set(msg.instanceId, { id: msg.instanceId, target: {} });
       }
       void dispatchHook(msg);
       break;
@@ -323,9 +417,26 @@ export function handleWorkerMessage(msg: Inbound): void {
     case "host_call_result":
       resolveHostCall(msg.id, msg.ok, msg.result, msg.error);
       break;
-    case "stop_instance":
+    case "stop_instance": {
+      const inst = instances.get(msg.instanceId);
+      if (inst) clearTimers(inst);
       instances.delete(msg.instanceId);
       break;
+    }
+  }
+}
+
+/** Record each timer against the instance that created it. */
+function trackTimers(): void {
+  const g = globalThis as unknown as Record<string, (...a: unknown[]) => unknown>;
+  for (const name of ["setTimeout", "setInterval"] as const) {
+    const native = g[name]!.bind(globalThis);
+    g[name] = (...a: unknown[]) => {
+      const handle = native(...a);
+      const owner = context.getStore()?.instanceId;
+      if (owner) instances.get(owner)?.timers.add(handle);
+      return handle;
+    };
   }
 }
 
@@ -338,8 +449,12 @@ if (typeof self !== "undefined" && typeof (self as { onmessage?: unknown }).onme
   // handler calls refresh() to request an onUpdate pass; the host re-dispatches
   // with the latest args. Same as args.refresh, callable without the hook args.
   (globalThis as { refresh?: () => void }).refresh = () => {
-    self.postMessage({ kind: "refresh", instanceId: currentInstanceId });
+    self.postMessage({ kind: "refresh", instanceId: context.getStore()?.instanceId ?? currentInstanceId });
   };
+  trackTimers();
+  // Network access goes through the backend (capability-gated, D-029).
+  (globalThis as { fetch?: unknown }).fetch = http.fetch;
+  (globalThis as { xml?: unknown }).xml = xml;
   initBridge((m) => {
     if (m && typeof m === "object" && (m as { kind?: string }).kind === "host_call") {
       self.postMessage({ ...(m as Record<string, unknown>), instanceId: currentInstanceId });
@@ -352,5 +467,5 @@ if (typeof self !== "undefined" && typeof (self as { onmessage?: unknown }).onme
 }
 
 // Exports for direct (in-process) test driving.
-export { http, db, fs, model };
+export { http, db, fs, xml, model };
 export type { UiNode, UiPlacement };

@@ -24,6 +24,8 @@
 //! Every message is a JSON object with a `"type"` discriminator (serde
 //! `#[serde(tag = "type", rename_all = "snake_case")]` on the Rust side).
 
+import type { Manifest } from "./declare.ts";
+
 // ---------------------------------------------------------------------------
 // Draw commands — must match crates/firecanvas-core/src/draw_list.rs exactly:
 // enum DrawCmd with serde(tag = "type", rename_all = "snake_case");
@@ -384,7 +386,7 @@ export function isHotspotOperation(v: unknown): v is HotspotOperation {
  * (`onUiChanged` keeps its `{ key, value }` shape — §2.9; `changed` is absent
  * on pure data/geometry refreshes and `document_changed` re-dispatches.)
  */
-export type ChangedTrigger = { property: string } | { hotspot: string };
+export type ChangedTrigger = { property: string } | { hotspot: string } | { slot: string };
 
 /** Structural guard for a wire-level `changed` trigger. */
 export function isChangedTrigger(v: unknown): v is ChangedTrigger {
@@ -394,6 +396,7 @@ export function isChangedTrigger(v: unknown): v is ChangedTrigger {
   if (keys.length !== 1) return false;
   if ("property" in o) return typeof o.property === "string";
   if ("hotspot" in o) return typeof o.hotspot === "string";
+  if ("slot" in o) return typeof o.slot === "string";
   return false;
 }
 
@@ -457,6 +460,10 @@ export interface RunScriptMsg {
   properties?: PropertiesMap | null;
   /** Resolved hotspot positions (`args.hotspots`, §2.12) — optional/null. */
   hotspots?: HotspotsMap | null;
+  /** Resolved input slot values (§2.13): linked value, else the object's own. */
+  inputs?: Record<string, unknown> | null;
+  /** Last known output slot values (§2.13). */
+  outputs?: Record<string, unknown> | null;
   /**
    * Change trigger that caused this re-dispatch (§2.12): set by the backend
    * when the update is a property set or a hotspot move; absent on plain
@@ -609,7 +616,22 @@ export interface ErrorMessage {
 }
 
 /** Union of everything the host sends to the backend. */
+/** Host → backend: the object's declared interface (§2.13, D-028). */
+export interface DeclarationsMsg extends Manifest {
+  type: "declarations";
+  scriptId: string;
+}
+
+/** Host → backend: the output slot values changed (§2.13). */
+export interface OutputsMsg {
+  type: "outputs";
+  scriptId: string;
+  values: Record<string, unknown>;
+}
+
 export type HostMessage =
+  | DeclarationsMsg
+  | OutputsMsg
   | ReadyMsg
   | DrawListFrameMsg
   | UiFrameMsg

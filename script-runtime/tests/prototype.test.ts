@@ -188,7 +188,7 @@ describe("prototype hook args (DESIGN §5.3 / §2.12) — passthrough", () => {
     await host.shutdown();
   });
 
-  test("non-prototype instance: the three args are null (backward compatible)", async () => {
+  test("non-prototype instance: prototype is null, the value maps are empty", async () => {
     const { host, col } = makeHost();
     const src = `
       import { canvas } from "firecanvas";
@@ -203,8 +203,8 @@ describe("prototype hook args (DESIGN §5.3 / §2.12) — passthrough", () => {
     await col.waitFor((ms) => col.frames("e1").length === 1);
     expect(JSON.parse((col.frames("e1")[0]!.frame![0] as { content: string }).content)).toEqual({
       prototype: null,
-      properties: null,
-      hotspots: null,
+      properties: {},
+      hotspots: {},
     });
     await host.shutdown();
   });

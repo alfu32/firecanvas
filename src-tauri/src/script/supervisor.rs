@@ -21,7 +21,7 @@
 //! all scripted entities are marked failed. Document open/new tears the host
 //! down and spawns a fresh one ("one host process per open document").
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -32,6 +32,7 @@ use serde_json::{json, Value};
 
 use firecanvas_core::{EntityId, EntityKind, InstanceId, Point};
 
+use crate::prototypes::interface;
 use crate::state::ScriptErrorState;
 
 use super::env::{log_line, HostEnv, TauriEnv};
@@ -39,7 +40,7 @@ use super::launcher;
 use super::model;
 use super::protocol::{
     backend_to_line, class_key_for_source, parse_host_line, BackendMessage, Capability,
-    ChangedTrigger, ChangeOrigin, DocumentChangedMsg, DrawListFrameMsg, ErrorMessage, HostCallMsg,
+    ChangedTrigger, ChangeOrigin, DocumentChangedMsg, DrawListFrameMsg, ErrorKind, ErrorMessage, HostCallMsg,
     HostCallResultMsg, HostMessage, PrototypeInfo, RunScriptMsg, ScriptLanguage, ShutdownMsg,
     StopScriptMsg, TimerFireMsg, UiEventMsg, UiFrameMsg,
 };
@@ -76,6 +77,8 @@ struct Inner {
     generation: AtomicU64,
     /// Set while shutting down for good (app exit) — suppresses restarts.
     stopping: AtomicBool,
+    /// Link-driven re-runs per instance in the current one-second window.
+    slot_runs: Mutex<HashMap<InstanceId, (Instant, u32)>>,
 }
 
 impl Inner {
@@ -114,6 +117,7 @@ impl Supervisor {
                 retired: Mutex::new(HashSet::new()),
                 generation: AtomicU64::new(0),
                 stopping: AtomicBool::new(false),
+                slot_runs: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -169,6 +173,7 @@ impl Supervisor {
                 .lock()
                 .expect("frames mutex poisoned")
                 .clear();
+            *state.slots.lock().expect("slots mutex poisoned") = Default::default();
         });
         if let Err(e) = self.ensure_running() {
             log(&format!("respawn after document switch failed: {e}"));
@@ -407,6 +412,42 @@ impl Supervisor {
         }
     }
 
+    /// Re-run the instances whose inputs changed (`args.changed = {slot}`),
+    /// rate-limited so a feedback cycle of links cannot spin forever.
+    pub fn run_changed_inputs(&self, changed: Vec<(InstanceId, String)>) {
+        for (id, slot) in changed {
+            let now = Instant::now();
+            let count = {
+                let mut runs = self.inner.slot_runs.lock().expect("slot runs mutex poisoned");
+                let entry = runs.entry(id).or_insert((now, 0));
+                if now.duration_since(entry.0) >= Duration::from_secs(1) {
+                    *entry = (now, 0);
+                }
+                entry.1 += 1;
+                entry.1
+            };
+            if count > MAX_SLOT_RUNS_PER_SECOND {
+                if count == MAX_SLOT_RUNS_PER_SECOND + 1 {
+                    store_error(
+                        self,
+                        &ErrorMessage {
+                            script_id: Some(id.to_string()),
+                            kind: ErrorKind::Script,
+                            message: format!(
+                                "input '{slot}' changed more than {MAX_SLOT_RUNS_PER_SECOND} times in a second (link cycle?) — updates paused"
+                            ),
+                            detail: None,
+                        },
+                    );
+                }
+                continue;
+            }
+            if let Err(e) = self.run_instance_changed(id, Some(ChangedTrigger::Slot { slot })) {
+                log(&format!("slot re-run of {id}: {e}"));
+            }
+        }
+    }
+
     /// Drop one script instance (`stop_script`) and forget its frames/errors.
     pub fn stop_entity(&self, id: EntityId) -> Result<(), String> {
         self.inner
@@ -550,6 +591,8 @@ fn build_run_script_for_entity(
         prototype: None,
         properties: None,
         hotspots: None,
+        inputs: None,
+        outputs: None,
         changed,
     })
 }
@@ -590,19 +633,18 @@ fn build_run_script_for_instance(
         _ => (200.0, 150.0, Point::new(node.origin[0], node.origin[1])),
     };
 
+    let values = node.resolved_properties(&prototype);
     let hotspots = prototype
         .hotspots
         .iter()
         .map(|h| {
-            let current = node
-                .hotspot_values
-                .get(&h.key)
-                .copied()
-                .unwrap_or(h.reference);
+            let offset = h.anchor_offset(|k| values.get(k));
+            let at = |p: [f32; 2]| [p[0] + offset[0], p[1] + offset[1]];
+            let current = at(h.resolved_current(&node.hotspot_values));
             (
                 h.key.clone(),
                 serde_json::json!({
-                    "reference": h.reference,
+                    "reference": at(h.reference),
                     "current": current,
                     "operation": h.operation,
                 }),
@@ -610,7 +652,10 @@ fn build_run_script_for_instance(
         })
         .collect::<serde_json::Map<String, serde_json::Value>>();
 
+    let (inputs, outputs) = interface::dispatch_slots(state, &doc, id);
     Ok(RunScriptMsg {
+        inputs,
+        outputs,
         script_id: id.to_string(),
         // Class-key policy (unchanged): source hash — every instance of a
         // prototype shares one worker; editing the prototype's source gives
@@ -654,8 +699,27 @@ fn handle_host_message(me: &Supervisor, msg: HostMessage) {
         HostMessage::UiFrame(m) => store_frame(me, &StoredFrame::Ui(m)),
         HostMessage::HostCall(m) => execute_host_call(me, &m),
         HostMessage::Error(m) => store_error(me, &m),
+        HostMessage::Declarations(m) => {
+            let mut changed = false;
+            me.env().with_app_state(&mut |state| changed = interface::apply_declarations(state, &m));
+            if changed {
+                me.env().emit("document-changed", json!({ "reason": "script.declarations" }));
+            }
+        }
+        HostMessage::Outputs(m) => {
+            let mut changed = Vec::new();
+            me.env().with_app_state(&mut |state| {
+                changed = interface::apply_outputs(state, &m.script_id, &m.values);
+            });
+            me.run_changed_inputs(changed);
+            me.env().emit("slot-values", json!({ "scriptId": m.script_id, "values": m.values }));
+        }
     }
 }
+
+/// Link-driven re-runs allowed per instance per second. A cycle of links
+/// whose values never settle is cut off here.
+const MAX_SLOT_RUNS_PER_SECOND: u32 = 60;
 
 enum StoredFrame {
     Draw(DrawListFrameMsg),
@@ -1438,6 +1502,7 @@ export default Probe;
                 kind: firecanvas_core::PropKind::Number,
                 default: serde_json::json!(40),
                 scope: firecanvas_core::PropertyScope::Instance,
+                ..Default::default()
             }],
             hotspots: vec![HotspotDef {
                 key: "pointer".into(),
@@ -1447,6 +1512,7 @@ export default Probe;
                 ..Default::default()
             }],
             children: Vec::new(),
+            ..Default::default()
         });
         assert_eq!(proto_id, 1);
         doc.next_instance_id = instance_id;
@@ -1617,6 +1683,7 @@ export default Gauge;
                 (entry.key, id)
             })
             .collect();
+        let seeded = env.state.doc.lock().unwrap().prototypes.clone();
         let sup = test_supervisor(&env);
         sup.ensure_running().expect("sidecar spawns");
 
@@ -1638,6 +1705,101 @@ export default Gauge;
             assert!(Instant::now() < deadline, "built-ins without a frame: {pending:#?}");
             std::thread::sleep(Duration::from_millis(50));
         }
+        sup.shutdown();
+        // What the scripts declare is exactly what the library seeded
+        // (declarations are applied before the first frame arrives).
+        for (declared, seed) in env.state.doc.lock().unwrap().prototypes.iter().zip(&seeded) {
+            assert_eq!(declared, seed, "built-in '{}' declares something else", seed.name);
+        }
+    }
+
+    /// Poll until `done` or fail with `what`.
+    fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    fn frame_text(env: &TestEnv, id: u64) -> String {
+        let frames = env.state.script_frames.lock().unwrap();
+        let Some(draw) = frames.get(&id.to_string()).and_then(|f| f.draw.as_ref()) else {
+            return String::new();
+        };
+        draw.iter()
+            .filter_map(|c| match c {
+                firecanvas_core::DrawCmd::Text { content, .. } => Some(content.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("|")
+    }
+
+    #[test]
+    fn e2e_clock_refreshes_and_custom_declarations_reach_the_document() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping e2e: bun not available");
+            return;
+        }
+        let env = Arc::new(TestEnv::new());
+        let proto = crate::prototypes::library::create_blank(&env.state, "Custom clock");
+        let source = r#"
+            import { canvas } from "firecanvas";
+            $REFRESH(60);
+            export function onCreate({ properties }) {
+              $TEXT("label", "Label", "now");
+              return canvas.text(0, 0, properties.label + " " + new Date().toISOString());
+            }
+            export const onUpdate = ({ properties }) =>
+              canvas.text(0, 0, properties.label + " " + new Date().toISOString());
+        "#;
+        env.state.doc.lock().unwrap().prototype_mut(proto).unwrap().source = source.into();
+        let id = crate::prototypes::instantiate(&env.state, proto, 0.0, 0.0).unwrap();
+        let sup = test_supervisor(&env);
+        sup.ensure_running().expect("sidecar spawns");
+
+        let mut seen = std::collections::HashSet::new();
+        wait_for("three different timestamps", || {
+            seen.insert(frame_text(&env, id));
+            seen.len() > 3
+        });
+        let doc = env.state.doc.lock().unwrap();
+        let p = doc.prototype(proto).unwrap();
+        let keys: Vec<_> = p.properties.iter().map(|p| p.key.as_str()).collect();
+        assert_eq!(keys, ["label"], "the script's declaration replaced the blank's");
+        drop(doc);
+        sup.shutdown();
+    }
+
+    #[test]
+    fn e2e_slider_drives_a_linked_display() {
+        use firecanvas_core::SlotRef;
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping e2e: bun not available");
+            return;
+        }
+        let env = Arc::new(TestEnv::new());
+        let place = |key: &str| {
+            let proto = crate::prototypes::library::import(&env.state, key).unwrap();
+            crate::prototypes::instantiate(&env.state, proto, 0.0, 0.0).unwrap()
+        };
+        let (slider, display) = (place("slider"), place("readout"));
+        let sup = test_supervisor(&env);
+        sup.ensure_running().expect("sidecar spawns");
+        wait_for("both drawn", || {
+            !frame_text(&env, slider).is_empty() && !frame_text(&env, display).is_empty()
+        });
+
+        let end = |instance, slot: &str| SlotRef { instance, slot: slot.into() };
+        let (_, changed) = interface::link_create(&env.state, end(slider, "value"), end(display, "value")).unwrap();
+        sup.run_changed_inputs(changed);
+        wait_for("the display to show the slider", || frame_text(&env, display).contains("50"));
+
+        // drag the knob to the far end (object-local coordinates)
+        crate::prototypes::hotspot_set(&env.state, Some(slider), None, "knob", [210.0, 22.0]).unwrap();
+        sup.run_instance_changed(slider, Some(ChangedTrigger::Hotspot { hotspot: "knob".into() })).unwrap();
+        wait_for("the display to follow", || frame_text(&env, display).contains("100"));
         sup.shutdown();
     }
 

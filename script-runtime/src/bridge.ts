@@ -160,3 +160,5 @@ export function exists(path: string): Promise<boolean> {
 }
 
 export const fs = { readFile, writeFile, list, exists } as const;
+
+export { xml } from "./xml.ts";

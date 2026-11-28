@@ -19,6 +19,11 @@ export type { GraphOpts, LineOpts as GraphLineOpts, BarOpts, PieOpts, ScatterOpt
 
 export { Fragment, isFragment, jsx, jsxs, jsxDEV } from "./jsx-runtime.ts";
 
+export { xml } from "./xml.ts";
+export type { XmlElement } from "./xml.ts";
+
+export * from "./declare.ts";
+
 export { http, db, fs, hostCall } from "./bridge.ts";
 export type { FetchInit, FetchResponse, DbResult } from "./bridge.ts";
 

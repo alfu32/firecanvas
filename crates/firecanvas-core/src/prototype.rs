@@ -13,11 +13,10 @@
 //!   the shared default and propagate to every placement (backend ops layer);
 //!   `Instance`-scope edits write only that instance's `property_values`.
 //! - **Hotspots**: a hotspot has a prototype-local `reference` point (moved
-//!   only in the prototype editor) and a *current* point. `Instance`-mode
-//!   hotspots memorize the current point per instance
-//!   ([`InstanceNode::hotspot_values`]); `Prototype`-mode hotspots are
-//!   shared — their "current" position **is** the reference point, so
-//!   resolution returns the reference for every instance.
+//!   only in the prototype editor, or by the declaring script) and a
+//!   *current* point. `Instance`-mode hotspots memorize it per instance
+//!   ([`InstanceNode::hotspot_values`]); `Prototype`-mode hotspots share one
+//!   ([`HotspotDef::current`]), resolving to the reference until dragged.
 
 use std::collections::HashMap;
 
@@ -51,6 +50,76 @@ pub struct Prototype {
     /// this prototype — M16, D-025; per-instance child overrides are future
     /// work).
     pub children: Vec<InstanceNode>,
+    /// Input / output slots (DESIGN §5.5, D-028).
+    pub slots: Vec<SlotDef>,
+    /// How clicks build a new instance (`$CONSTRUCTION`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub construction: Option<Construction>,
+}
+
+/// A slot's direction: inputs are fed by links, outputs feed them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SlotDirection {
+    #[default]
+    Input,
+    Output,
+}
+
+/// A prototype-level slot definition (D-028).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SlotDef {
+    pub key: String,
+    pub label: String,
+    pub direction: SlotDirection,
+    /// `Prototype`: one value shared by every instance (static member);
+    /// `Instance`: a value per instance (field).
+    pub scope: PropertyScope,
+    /// Value used while nothing is linked (and no instance value is set).
+    pub default: serde_json::Value,
+    /// Declared by the script (`$INPUT`/`$OUTPUT`): the script owns it.
+    pub declared: bool,
+    /// The default the script last declared (tells user edits apart).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script_default: Option<serde_json::Value>,
+}
+
+impl Default for SlotDef {
+    fn default() -> Self {
+        Self {
+            key: String::new(),
+            label: String::new(),
+            direction: SlotDirection::Input,
+            scope: PropertyScope::Instance,
+            default: serde_json::Value::Null,
+            declared: false,
+            script_default: None,
+        }
+    }
+}
+
+/// How the first clicks of an interactive placement are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConstructionBase {
+    /// One click: the position.
+    #[default]
+    Point,
+    /// Two clicks: opposite corners (`width` / `height`).
+    Box,
+    /// Two clicks: start and end (`width` and direction).
+    Segment,
+    /// Two clicks: centre and radius (`width` / `height`).
+    Circle,
+}
+
+/// Click construction of an instance: the base, then one click per hotspot.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Construction {
+    pub base: ConstructionBase,
+    pub steps: Vec<String>,
 }
 
 /// One declared, instance-editable prototype parameter (DESIGN §5.3).
@@ -67,6 +136,11 @@ pub struct PrototypeProperty {
     pub default: serde_json::Value,
     /// Who may edit it and where the edit lands (see [`PropertyScope`]).
     pub scope: PropertyScope,
+    /// Declared by the script (`$TEXT`, `$NUMBER`…): the script owns it.
+    pub declared: bool,
+    /// The default the script last declared (tells user edits apart).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script_default: Option<serde_json::Value>,
 }
 
 impl Default for PrototypeProperty {
@@ -77,6 +151,8 @@ impl Default for PrototypeProperty {
             kind: PropKind::Text,
             default: serde_json::Value::Null,
             scope: PropertyScope::Instance,
+            declared: false,
+            script_default: None,
         }
     }
 }
@@ -132,6 +208,15 @@ pub struct HotspotDef {
     pub color: [u8; 4],
     /// Prototype-drawing entity ids the operator transforms at resolution.
     pub attached: Vec<EntityId>,
+    /// Shared current point of a `Prototype`-mode hotspot once dragged
+    /// (`None` = at the reference).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current: Option<[f32; 2]>,
+    /// Declared by the script (`$HOTSPOT`): the script owns it.
+    pub declared: bool,
+    /// Fraction of the object's `width` / `height` the points are measured
+    /// from (`[1, 0]` = the top-right corner), so handles follow a resize.
+    pub anchor: [f32; 2],
 }
 
 impl Default for HotspotDef {
@@ -145,16 +230,29 @@ impl Default for HotspotDef {
             shape: HotspotShape::Square,
             color: [255, 140, 0, 255],
             attached: Vec::new(),
+            current: None,
+            declared: false,
+            anchor: [0.0, 0.0],
         }
     }
 }
 
 impl HotspotDef {
+    /// Where the anchor sits for an object of these resolved property values;
+    /// add it to a stored point to get object-local coordinates.
+    pub fn anchor_offset<'a>(
+        &self,
+        property: impl Fn(&str) -> Option<&'a serde_json::Value>,
+    ) -> [f32; 2] {
+        let size = |key| property(key).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        [self.anchor[0] * size("width"), self.anchor[1] * size("height")]
+    }
+
     /// The current point this hotspot resolves to given the instance's
     /// memorized values (prototype-local, §5.3 semantics).
     pub fn resolved_current(&self, values: &HashMap<String, [f32; 2]>) -> [f32; 2] {
         match self.mode {
-            HotspotMode::Prototype => self.reference,
+            HotspotMode::Prototype => self.current.unwrap_or(self.reference),
             HotspotMode::Instance => values.get(&self.key).copied().unwrap_or(self.reference),
         }
     }
@@ -208,6 +306,11 @@ impl Prototype {
     /// Look up a declared property by key.
     pub fn property(&self, key: &str) -> Option<&PrototypeProperty> {
         self.properties.iter().find(|p| p.key == key)
+    }
+
+    /// Look up a declared slot by key and direction.
+    pub fn slot(&self, key: &str, direction: SlotDirection) -> Option<&SlotDef> {
+        self.slots.iter().find(|s| s.key == key && s.direction == direction)
     }
 
     /// Look up a declared hotspot by key.
@@ -278,6 +381,7 @@ mod tests {
                     kind: PropKind::Number,
                     default: json!(40),
                     scope: PropertyScope::Instance,
+                    ..Default::default()
                 },
                 PrototypeProperty {
                     key: "unit".into(),
@@ -285,6 +389,7 @@ mod tests {
                     kind: PropKind::Enum { options: vec!["C".into(), "F".into()] },
                     default: json!("C"),
                     scope: PropertyScope::Prototype,
+                    ..Default::default()
                 },
                 PrototypeProperty {
                     key: "accent".into(),
@@ -292,6 +397,7 @@ mod tests {
                     kind: PropKind::Color,
                     default: json!("#ff0000"),
                     scope: PropertyScope::Instance,
+                    ..Default::default()
                 },
             ],
             hotspots: vec![

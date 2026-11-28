@@ -496,6 +496,38 @@ instance dispatch is the `InstanceId` (string). Re-dispatch triggers
 (`changed = {property|hotspot}`) unchanged in meaning; affected set computed
 over the tree (a definition edit re-dispatches every placement recursively).
 
+### 5.5 Declared object interface: properties, hotspots, slots, timers (D-028)
+
+An object script declares its interface with injected globals, after
+Meshcraft's `$…` forms. **Top level = prototype scope** (one shared value, a
+static member); **inside `onCreate` = instance scope** (a field).
+
+| Declaration | Meaning | Read / write in hooks |
+|---|---|---|
+| `$TEXT/$NUMBER/$CHECKBOX(id, label, default)`, `$COLOR`, `$LIST(id, values, …)` | editable property | `args.properties[id]` |
+| `$HOTSPOT([x,y], id, label, shape, color, {operation, anchor})` | draggable graphical input; `anchor` = fraction of `width`/`height` the point is measured from | `args.hotspots[id].current` (object-local) |
+| `$INPUT(id, label, default)` | slot fed by a link, else set by hand | `args.inputs[id]` |
+| `$OUTPUT(id, label, default)` | slot offered to links | assign `args.outputs[id]` |
+| `$REFRESH(ms)` | periodic `onUpdate` | — |
+| `$CONSTRUCTION(base, …hotspotIds)` | clicks that place a new instance: `point`, `box`, `segment` or `circle`, then one per hotspot | — |
+
+Flow: the host sends `declarations` after `onCreate` (PROTOCOL §2.13); the
+backend merges them into the prototype (`prototypes/interface.rs`). Declared
+entries follow the script, except a default the user edited, which is kept
+while it still fits. Hand-added entries (editor tables) are kept and are
+overridden when the script declares the same id.
+
+**Links** (`Document.links`, saved in `.fcx`) join an output to an input. An
+input has one source; a static input has one source for the whole prototype.
+Outputs are runtime state. When a reported output changes an input value, the
+target re-runs with `args.changed = {slot}`; unchanged values stop the chain,
+and a per-instance limit (60 runs/s) cuts off a cycle that never settles.
+
+Commands: `link.create`, `link.delete`, `prototype.slot.set`,
+`instance.configure` (transform + properties + hotspots in one update). A
+`Prototype`-mode hotspot dragged on any instance moves the shared point
+(`HotspotDef.current`).
+
 ## 6. Graphing API
 
 Script-side module (runs in the worker, no backend involvement):

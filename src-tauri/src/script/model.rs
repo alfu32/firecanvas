@@ -702,6 +702,7 @@ mod tests {
                 },
             ],
             children: Vec::new(),
+            ..Default::default()
         };
         let proto_id = doc.add_prototype(proto);
         let inst = doc.add_root_instance(proto_id, [0.0, 0.0]);
@@ -732,21 +733,20 @@ mod tests {
     }
 
     #[test]
-    fn set_hotspot_rejects_prototype_mode_unknown_key_and_missing_entity() {
+    fn set_hotspot_moves_shared_points_and_rejects_unknown_key_and_missing_entity() {
         let env = TestEnv::new();
         let (_, inst) = seed_prototype_instance(&env);
         let n = Notifier::new();
 
-        // Prototype-mode hotspot: no per-instance current exists.
-        let err = execute(
+        // Prototype-mode hotspot: the shared point moves.
+        execute(
             "set_hotspot",
             &json!({ "id": inst, "key": "shared", "current": [2.0, 2.0] }),
             &origin(),
             &env,
             &mut n.as_fn(),
         )
-        .unwrap_err();
-        assert!(err.contains("Prototype-mode"), "{err}");
+        .unwrap();
         // Unknown hotspot key.
         assert!(execute(
             "set_hotspot",
@@ -765,10 +765,10 @@ mod tests {
             &mut n.as_fn()
         )
         .is_err());
-        // Nothing was written, nothing was notified.
+        // Only the shared move was applied and notified; no instance value.
         let doc = env.state.doc.lock().unwrap();
         assert!(doc.find_instance(inst).unwrap().hotspot_values.is_empty());
-        assert!(n.calls().is_empty());
+        assert_eq!(n.calls().len(), 1);
     }
 
     #[test]

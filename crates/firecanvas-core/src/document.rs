@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::instance::InstanceNode;
+use crate::links::Link;
 use crate::prototype::{Prototype, PrototypeId};
 use crate::{Entity, EntityId, Point, Rect, Size};
 
@@ -40,6 +41,12 @@ pub struct Document {
     /// edits that prototype's definition in place.
     #[serde(default, rename = "editContext")]
     pub edit_context: Option<PrototypeId>,
+    /// Slot links between instances (D-028).
+    #[serde(default)]
+    pub links: Vec<Link>,
+    /// Last allocated link id.
+    #[serde(default, rename = "nextLinkId")]
+    pub next_link_id: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

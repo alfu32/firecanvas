@@ -287,6 +287,7 @@ mod tests {
                     kind: PropKind::Number,
                     default: json!(40),
                     scope: PropertyScope::Instance,
+                    ..Default::default()
                 },
                 PrototypeProperty {
                     key: "unit".into(),
@@ -294,6 +295,7 @@ mod tests {
                     kind: PropKind::Enum { options: vec!["C".into(), "F".into()] },
                     default: json!("C"),
                     scope: PropertyScope::Prototype,
+                    ..Default::default()
                 },
             ],
             hotspots: vec![

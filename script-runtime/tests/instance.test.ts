@@ -302,7 +302,7 @@ describe("instance-id dispatch (M16 §2.12): scriptId = InstanceId, args.id", ()
 // ---------------------------------------------------------------------------
 
 describe("plain (non-prototype) scripted entity path is unchanged (v2 parity)", () => {
-  test("args.id is the entity id; prototype/properties/hotspots stay null", async () => {
+  test("args.id is the entity id; prototype stays null, value maps are empty", async () => {
     const { host, col } = makeHost();
     const src = `
       import { canvas } from "firecanvas";
@@ -324,8 +324,8 @@ describe("plain (non-prototype) scripted entity path is unchanged (v2 parity)", 
     expect(snap.id).toBe("entity-42");
     expect(snap.self).toEqual({ entityId: "entity-42" });
     expect(snap.prototype).toBeNull();
-    expect(snap.properties).toBeNull();
-    expect(snap.hotspots).toBeNull();
+    expect(snap.properties).toEqual({});
+    expect(snap.hotspots).toEqual({});
     await host.shutdown();
   });
 

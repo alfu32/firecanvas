@@ -22,6 +22,7 @@
 //!    messages (per-entity badges); the host process survives.
 
 import { diffFrame } from "./diff.ts";
+import type { Manifest } from "./declare.ts";
 import { pathToFileURL } from "node:url";
 import { dirname } from "node:path";
 import {
@@ -72,6 +73,17 @@ interface ScriptInstance {
   properties: PropertiesMap | null;
   /** Resolved hotspot positions (`args.hotspots`, §2.12). */
   hotspots: HotspotsMap | null;
+  /** Input / output slot values (§2.13). */
+  inputs: Record<string, unknown> | null;
+  outputs: Record<string, unknown> | null;
+  /** Serialized last-sent outputs and manifest (change detection). */
+  sentOutputs: string;
+  sentManifest: string;
+  /** `$REFRESH` interval driving periodic `onUpdate`, if declared. */
+  refreshTimer: ReturnType<typeof setInterval> | null;
+  refreshMs: number | null;
+  /** Dispatches not yet answered (a slow tick is not piled upon). */
+  running: number;
   /** Last emitted frames (prev side of the diff); undefined = none yet. */
   prevDraw?: DrawCmd[] | null;
   prevUi?: UiNode | null;
@@ -94,14 +106,22 @@ interface WorkerHandle {
   classKey: string;
   sourceHash: string | null;
   placement: UiPlacement;
-  /** seq → watchdog timer + terminated flag (suppresses spurious exit errors) */
-  pending: Map<number, ReturnType<typeof setTimeout>>;
+  /** seq → dispatch in flight with its watchdog timer. */
+  pending: Map<number, PendingTick>;
+  /** Host calls awaiting the backend; the watchdog is suspended meanwhile. */
+  waiting: number;
   /** true once the worker's module finished loading (hook queue flushes then). */
   ready: boolean;
   /** Hook messages queued before the worker finished loading its module. */
   queue: Record<string, unknown>[];
   loadError: string | null;
   terminating: boolean;
+}
+
+interface PendingTick {
+  timer: ReturnType<typeof setTimeout> | null;
+  instanceId: string;
+  hook: string;
 }
 
 export interface HostOptions {
@@ -246,6 +266,13 @@ export class ScriptHost {
         prototype: msg.prototype ?? null,
         properties: msg.properties ?? null,
         hotspots: msg.hotspots ?? null,
+        inputs: msg.inputs ?? null,
+        outputs: msg.outputs ?? null,
+        sentOutputs: "{}",
+        sentManifest: "",
+        refreshTimer: null,
+        refreshMs: null,
+        running: 0,
         drawRevision: 0,
         uiRevision: 0,
         placement: handle.placement,
@@ -268,6 +295,8 @@ export class ScriptHost {
       inst.prototype = msg.prototype ?? inst.prototype;
       inst.properties = msg.properties ?? inst.properties;
       inst.hotspots = msg.hotspots ?? inst.hotspots;
+      inst.inputs = msg.inputs ?? inst.inputs;
+      inst.outputs = msg.outputs ?? inst.outputs;
       if (inst.failed) inst.failed = false;
       const extra: Record<string, unknown> = {};
       if (msg.changed !== undefined && msg.changed !== null) extra.changed = msg.changed;
@@ -349,7 +378,7 @@ export class ScriptHost {
     if (handle?.ready) {
       this.workerSend(handle, { kind: "stop_instance", instanceId: scriptId });
     }
-    this.instances.delete(scriptId);
+    this.forgetInstance(scriptId);
     // Terminate-on-empty (D-017b): a class with no placed instances holds no
     // state worth keeping — the worker is terminated and re-booted from the
     // source cache on re-placement.
@@ -391,6 +420,7 @@ export class ScriptHost {
       sourceHash,
       placement: "inspector",
       pending: new Map(),
+      waiting: 0,
       ready: false,
       queue: [],
       loadError: null,
@@ -449,8 +479,14 @@ export class ScriptHost {
         this.removeWorker(handle.classKey);
         break;
       case "hook_result":
-        this.clearWatchdog(handle, Number(data.seq));
+        this.finishTick(handle, Number(data.seq));
         if (data.ok === true) {
+          const id = String((data as { instanceId?: string }).instanceId ?? "");
+          this.applyInterface(
+            id,
+            (data.manifest ?? null) as Manifest | null,
+            (data.outputs ?? null) as Record<string, unknown> | null,
+          );
           this.applyHookResult(handle, {
             instanceId: String((data as { instanceId?: string }).instanceId ?? ""),
             hook: (data.hook as string) ?? "onUpdate",
@@ -474,7 +510,9 @@ export class ScriptHost {
       }
       case "host_call": {
         const id = String(data.id);
+        this.suspendWatchdogs(handle);
         this.callWaiters.set(id, (reply) => {
+          this.resumeWatchdogs(handle);
           handle.worker.postMessage({
             kind: "host_call_result",
             id,
@@ -501,6 +539,55 @@ export class ScriptHost {
         break;
       }
     }
+  }
+
+  // -- declarations, outputs, periodic refresh (§2.13) --------------------------
+
+  private applyInterface(
+    instanceId: string,
+    manifest: Manifest | null,
+    outputs: Record<string, unknown> | null,
+  ): void {
+    const inst = this.instances.get(instanceId);
+    if (!inst) return;
+    if (manifest) {
+      const wire = JSON.stringify(manifest);
+      // A script that declares nothing stays silent unless it used to declare.
+      const empty = manifest.declarations.length === 0 && !manifest.refreshMs && !manifest.construction;
+      if (wire !== inst.sentManifest && !(empty && inst.sentManifest === "")) {
+        inst.sentManifest = wire;
+        this.send({ type: "declarations", scriptId: instanceId, ...manifest });
+      }
+      this.setRefresh(inst, manifest.refreshMs);
+    }
+    if (outputs) {
+      const wire = JSON.stringify(outputs);
+      if (wire !== inst.sentOutputs) {
+        inst.sentOutputs = wire;
+        inst.outputs = JSON.parse(wire) as Record<string, unknown>;
+        this.send({ type: "outputs", scriptId: instanceId, values: inst.outputs });
+      }
+    }
+  }
+
+  private setRefresh(inst: ScriptInstance, ms: number | null): void {
+    if (inst.refreshMs === ms) return;
+    if (inst.refreshTimer !== null) clearInterval(inst.refreshTimer);
+    inst.refreshMs = ms;
+    inst.refreshTimer =
+      ms === null
+        ? null
+        : setInterval(() => {
+            const handle = this.workers.get(inst.classKey);
+            if (handle && inst.running === 0 && !this.stopped) this.dispatch(handle, inst, "onUpdate");
+          }, ms);
+  }
+
+  /** Remove an instance and everything scheduled for it. */
+  private forgetInstance(id: string): void {
+    const inst = this.instances.get(id);
+    if (inst) this.setRefresh(inst, null);
+    this.instances.delete(id);
   }
 
   // -- D-010 diff + emission ---------------------------------------------------
@@ -583,30 +670,51 @@ export class ScriptHost {
       prototype: inst.prototype,
       properties: inst.properties,
       hotspots: inst.hotspots,
+      inputs: inst.inputs,
+      outputs: inst.outputs,
       ...extra,
     };
-    const timer = setTimeout(() => {
-      // Runaway-loop kill: terminate() works even mid-synchronous-loop.
-      handle.pending.clear();
-      this.error({
-        scriptId: inst.scriptId,
-        kind: "timeout",
-        message: `script ${inst.scriptId} exceeded the ${this.budgetMs}ms per-tick budget in ${hook}; worker terminated`,
-      });
-      this.removeWorker(handle.classKey);
-      const failed = this.instances.get(inst.scriptId);
-      if (failed) failed.failed = true;
-    }, this.budgetMs);
-    handle.pending.set(seq, timer);
+    inst.running += 1;
+    const tick: PendingTick = { timer: null, instanceId: inst.scriptId, hook };
+    handle.pending.set(seq, tick);
+    if (handle.waiting === 0) this.arm(handle, tick);
     this.workerSend(handle, message);
   }
 
-  private clearWatchdog(handle: WorkerHandle, seq: number): void {
-    const t = handle.pending.get(seq);
-    if (t) {
-      clearTimeout(t);
-      handle.pending.delete(seq);
+  /** Runaway-loop kill: terminate() works even mid-synchronous-loop. */
+  private arm(handle: WorkerHandle, tick: PendingTick): void {
+    tick.timer = setTimeout(() => {
+      this.error({
+        scriptId: tick.instanceId,
+        kind: "timeout",
+        message: `script ${tick.instanceId} exceeded the ${this.budgetMs}ms per-tick budget in ${tick.hook}; worker terminated`,
+      });
+      this.removeWorker(handle.classKey);
+    }, this.budgetMs);
+  }
+
+  /** Waiting for the backend (a slow query, a request) is not the script's fault. */
+  private suspendWatchdogs(handle: WorkerHandle): void {
+    handle.waiting += 1;
+    for (const tick of handle.pending.values()) {
+      if (tick.timer !== null) clearTimeout(tick.timer);
+      tick.timer = null;
     }
+  }
+
+  private resumeWatchdogs(handle: WorkerHandle): void {
+    handle.waiting = Math.max(0, handle.waiting - 1);
+    if (handle.waiting > 0 || handle.terminating) return;
+    for (const tick of handle.pending.values()) this.arm(handle, tick);
+  }
+
+  private finishTick(handle: WorkerHandle, seq: number): void {
+    const tick = handle.pending.get(seq);
+    if (!tick) return;
+    if (tick.timer !== null) clearTimeout(tick.timer);
+    handle.pending.delete(seq);
+    const inst = this.instances.get(tick.instanceId);
+    if (inst && inst.running > 0) inst.running -= 1;
   }
 
   /**
@@ -637,21 +745,21 @@ export class ScriptHost {
     if (!handle) return;
     this.workers.delete(classKey);
     handle.terminating = true;
-    for (const t of handle.pending.values()) clearTimeout(t);
+    for (const t of handle.pending.values()) if (t.timer !== null) clearTimeout(t.timer);
     handle.pending.clear();
     handle.worker.terminate();
     // Instances lived in the terminated worker — they are gone. The backend
     // re-places them (run_script), which now remounts with onCreate; until
     // then they surface as failed via the accompanying error message.
     for (const [id, inst] of this.instances) {
-      if (inst.classKey === classKey) this.instances.delete(id);
+      if (inst.classKey === classKey) this.forgetInstance(id);
     }
   }
 
   private dropInstance(inst: ScriptInstance, _reason: string): void {
     const handle = this.workers.get(inst.classKey);
     if (handle?.ready) this.workerSend(handle, { kind: "stop_instance", instanceId: inst.scriptId });
-    this.instances.delete(inst.scriptId);
+    this.forgetInstance(inst.scriptId);
     // Terminate-on-empty (D-017b) — same policy as stop_script. When this is
     // a re-address to a different class the old worker is simply discarded;
     // the new class's worker is ensured right after.
@@ -681,7 +789,7 @@ export class ScriptHost {
     }
     for (const w of this.callWaiters.values()) w({ ok: false, error: "host shutdown" });
     this.callWaiters.clear();
-    this.instances.clear();
+    for (const id of [...this.instances.keys()]) this.forgetInstance(id);
   }
 
   /** Test/inspection helper. */

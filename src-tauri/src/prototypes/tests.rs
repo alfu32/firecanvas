@@ -42,6 +42,7 @@ fn make_prototype_with_props(state: &AppState) -> (u64, u64) {
                 kind: firecanvas_core::PropKind::Number,
                 default: json!(40),
                 scope: PropertyScope::Instance,
+                ..Default::default()
             },
             PrototypeProperty {
                 key: "unit".into(),
@@ -51,6 +52,7 @@ fn make_prototype_with_props(state: &AppState) -> (u64, u64) {
                 },
                 default: json!("C"),
                 scope: PropertyScope::Prototype,
+                ..Default::default()
             },
         ],
         hotspots: vec![HotspotDef {
@@ -61,6 +63,7 @@ fn make_prototype_with_props(state: &AppState) -> (u64, u64) {
             ..Default::default()
         }],
         children: Vec::new(),
+        ..Default::default()
     };
     let proto_id = doc.add_prototype(proto);
     let inst = doc.add_root_instance(proto_id, [0.0, 0.0]);
@@ -153,6 +156,7 @@ fn create_from_selection_prefills_nothing_but_resolves_defaults() {
                 kind: firecanvas_core::PropKind::Number,
                 default: json!(7),
                 scope: PropertyScope::Instance,
+                ..Default::default()
             }]),
             ..Default::default()
         },
@@ -232,6 +236,7 @@ fn prototype_update_replaces_properties_and_prunes_overrides() {
                 kind: firecanvas_core::PropKind::Number,
                 default: json!(1),
                 scope: PropertyScope::Instance,
+                ..Default::default()
             }]),
             ..Default::default()
         },
@@ -668,7 +673,7 @@ fn hotspot_set_errors_clearly() {
     assert!(hotspot_set(&state, Some(100), None, "pointer", [0.0, 0.0]).is_err());
     // missing addressing
     assert!(hotspot_set(&state, None, None, "pointer", [0.0, 0.0]).is_err());
-    // Prototype-mode hotspot has no per-instance current — add one and try
+    // A Prototype-mode hotspot dragged on an instance moves the shared point
     {
         let mut doc = state.doc.lock().unwrap();
         doc.prototype_mut(proto_id).unwrap().hotspots.push(HotspotDef {
@@ -679,10 +684,17 @@ fn hotspot_set_errors_clearly() {
             ..Default::default()
         });
     }
-    let err = hotspot_set(&state, Some(inst), None, "pivot", [1.0, 1.0]).unwrap_err();
-    assert!(err.contains("Prototype-mode"), "{err}");
-    // …but the prototype reference move works for it
+    let outcome = hotspot_set(&state, Some(inst), None, "pivot", [1.0, 1.0]).unwrap();
+    assert!(matches!(outcome, HotspotSetOutcome::Prototype(ref ids) if ids.contains(&inst)));
+    let pivot = |state: &AppState| {
+        let doc = state.doc.lock().unwrap();
+        doc.prototype(proto_id).unwrap().hotspot("pivot").unwrap().resolved_current(&Default::default())
+    };
+    assert_eq!(pivot(&state), [1.0, 1.0]);
+    assert!(node_of(&state, inst).hotspot_values.get("pivot").is_none());
+    // moving the reference (prototype editor) resets the shared point
     assert!(hotspot_set(&state, None, Some(proto_id), "pivot", [3.0, 3.0]).is_ok());
+    assert_eq!(pivot(&state), [3.0, 3.0]);
 }
 
 // ---------------------------------------------------- occurrences & list

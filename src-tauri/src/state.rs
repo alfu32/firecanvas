@@ -48,6 +48,16 @@ pub struct AppState {
     /// event; the UI paints scripted drawables from it (instances' frames are
     /// keyed/painted by instance id).
     pub script_frames: Mutex<HashMap<String, ScriptFrameState>>,
+    /// Slot output values (D-028) — runtime state of the open document.
+    pub slots: Mutex<SlotState>,
+}
+
+/// Runtime slot values: what instances offer, and what each script last
+/// reported (so a stale copy of a shared value is not taken for a change).
+#[derive(Debug, Default)]
+pub struct SlotState {
+    pub outputs: firecanvas_core::OutputValues,
+    pub reported: firecanvas_core::OutputValues,
 }
 
 impl AppState {
@@ -62,6 +72,7 @@ impl AppState {
             selection: Mutex::new(Vec::new()),
             viewport: Mutex::new(ViewportSize::default()),
             script_frames: Mutex::new(HashMap::new()),
+            slots: Mutex::new(SlotState::default()),
         }
     }
 

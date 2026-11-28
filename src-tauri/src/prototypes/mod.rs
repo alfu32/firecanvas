@@ -43,6 +43,7 @@
 //!   outside targets are rejected with a clear error. Entity mutations are
 //!   confined in [`crate::ops`].
 
+pub mod interface;
 pub mod library;
 #[cfg(test)]
 mod tests;
@@ -95,6 +96,8 @@ pub struct PrototypeUpdatePatch {
     /// Replaces the hotspot definitions (per-instance currents of removed
     /// hotspots are pruned — see [`prototype_update`]).
     pub hotspots: Option<Vec<HotspotDef>>,
+    /// Replaces the slot definitions (links to removed slots are dropped).
+    pub slots: Option<Vec<firecanvas_core::SlotDef>>,
 }
 
 /// `prototype.list` item (§5.4 wire): the prototype plus its recursive
@@ -356,6 +359,7 @@ pub fn create_from_selection(state: &AppState, name: &str) -> Result<CreateFromS
         properties: Vec::new(),
         hotspots: Vec::new(),
         children: Vec::new(),
+        ..Default::default()
     };
     let prototype_id = doc.add_prototype(prototype);
     let instance_id = doc.add_root_instance(prototype_id, [origin.x, origin.y]);
@@ -424,11 +428,15 @@ pub fn prototype_update(
         if let Some(hotspots) = &patch.hotspots {
             prototype.hotspots = hotspots.clone();
         }
+        if let Some(slots) = &patch.slots {
+            prototype.slots = slots.clone();
+        }
     } // prototype borrow + doc guard end here
 
     // Prune per-instance leftovers of removed declared keys (dead data).
     let mut doc = state.doc.lock().expect("document mutex poisoned");
     prune_instance_leftovers(&mut doc, id);
+    doc.prune_links();
     // Every placement recursively is affected (definition edits re-dispatch
     // all of them — D-022 over the tree).
     Ok(all_placements_of(&doc, id))
@@ -774,11 +782,11 @@ pub enum HotspotSetOutcome {
 
 /// Scope-aware hotspot set (DESIGN §5.3/§5.4).
 ///
-/// - With `instance_id`: writes the placement's memorized current point
-///   (`hotspot_values[key]`, prototype-local). Valid **only for
-///   `Instance`-mode hotspots** (a `Prototype`-mode hotspot has no
-///   per-instance current — move its reference on the prototype instead).
-///   This is the canvas-drag path (also the `model.set_hotspot` path).
+/// - With `instance_id`: moves the hotspot's current point — the placement's
+///   own (`hotspot_values[key]`, prototype-local) for `Instance` mode, the
+///   shared one ([`HotspotDef::current`], affecting every placement) for
+///   `Prototype` mode. This is the canvas-drag path (also
+///   `model.set_hotspot`).
 /// - With `prototype_id` (no instance): moves the hotspot's `reference`
 ///   (prototype-local; prototype editor path). Affects all placements.
 pub fn hotspot_set(
@@ -805,12 +813,21 @@ pub fn hotspot_set(
             .and_then(|p| p.hotspot(key))
             .ok_or_else(|| format!("prototype {owner} declares no hotspot '{key}'"))?
             .clone();
-        if hotspot.mode != firecanvas_core::HotspotMode::Instance {
-            return Err(format!(
-                "hotspot '{key}' is Prototype-mode (shared) — its position is the prototype reference, not per-instance"
-            ));
-        }
         confinement_error(&doc, instance)?;
+        let definition = doc.prototype(owner).expect("prototype looked up above");
+        let values = doc
+            .find_instance(instance)
+            .expect("instance existed above")
+            .resolved_properties(definition);
+        let offset = hotspot.anchor_offset(|k| values.get(k));
+        let (x, y) = (x - offset[0], y - offset[1]);
+        if hotspot.mode == firecanvas_core::HotspotMode::Prototype {
+            let definition = doc.prototype_mut(owner).expect("prototype looked up above");
+            for h in definition.hotspots.iter_mut().filter(|h| h.key == key) {
+                h.current = Some([x, y]);
+            }
+            return Ok(HotspotSetOutcome::Prototype(all_placements_of(&doc, owner)));
+        }
         doc.find_instance_mut(instance)
             .expect("instance existed above")
             .hotspot_values
@@ -828,6 +845,7 @@ pub fn hotspot_set(
             .find(|h| h.key == key)
             .ok_or_else(|| format!("prototype {owner} declares no hotspot '{key}'"))?;
         hotspot.reference = [x, y];
+        hotspot.current = None;
         let affected = all_placements_of(&doc, owner);
         return Ok(HotspotSetOutcome::Prototype(affected));
     }

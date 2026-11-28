@@ -16,6 +16,7 @@ declare const Bun: {
   };
   /** stdin as an async byte stream (host entry reads JSON lines). */
   stdin: { stream(): AsyncIterable<unknown> };
+  sleep(ms: number): Promise<void>;
 };
 
 declare const process: {
@@ -69,6 +70,12 @@ declare module "node:url" {
 }
 declare module "node:path" {
   export function dirname(p: string): string;
+}
+declare module "node:async_hooks" {
+  export class AsyncLocalStorage<T> {
+    getStore(): T | undefined;
+    run<R>(store: T, fn: () => R): R;
+  }
 }
 declare module "node:fs/promises" {
   export function readFile(path: string | URL, enc?: string): Promise<string>;

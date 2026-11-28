@@ -205,6 +205,56 @@ pub struct HotspotSetArgs {
     pub y: f32,
 }
 
+// ---- slots, links, construction (DESIGN §5.5, D-028) ----------------------
+
+/// `prototype.slot.set` — set an input slot by hand.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotSetArgs {
+    pub instance_id: u64,
+    pub key: String,
+    pub value: serde_json::Value,
+}
+
+/// One end of a link.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(inline)]
+pub struct SlotEndArgs {
+    pub instance: u64,
+    pub slot: String,
+}
+
+/// `link.create`.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LinkCreateArgs {
+    /// The output to read.
+    pub from: SlotEndArgs,
+    /// The input to feed.
+    pub to: SlotEndArgs,
+}
+
+/// `link.delete`.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkDeleteArgs {
+    pub link_id: u64,
+}
+
+/// `instance.configure` — transform, property values and hotspot points of
+/// one placement in a single update.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceConfigureArgs {
+    pub instance_id: u64,
+    pub origin: Option<[f32; 2]>,
+    pub axis_u: Option<[f32; 2]>,
+    pub axis_v: Option<[f32; 2]>,
+    #[serde(default)]
+    pub properties: serde_json::Map<String, serde_json::Value>,
+    #[serde(default)]
+    pub hotspots: std::collections::HashMap<String, [f32; 2]>,
+}
+
 // ---- M16 (DESIGN §5.4, TASKS 16.2) ---------------------------------------
 
 /// `prototype.tree` — read; takes no args (`{}`).
@@ -559,6 +609,35 @@ pub fn registry() -> &'static [Command] {
                 category: "Prototypes".into(),
                 args: serde_json::to_value(schema_for!(HotspotSetArgs))
                     .expect("HotspotSetArgs schema"),
+            },
+            Command {
+                id: "prototype.slot.set".into(),
+                title: "Set input value".into(),
+                icon: "command".into(),
+                category: "Prototypes".into(),
+                args: serde_json::to_value(schema_for!(SlotSetArgs)).expect("SlotSetArgs schema"),
+            },
+            Command {
+                id: "link.create".into(),
+                title: "Link output to input".into(),
+                icon: "link".into(),
+                category: "Instances".into(),
+                args: serde_json::to_value(schema_for!(LinkCreateArgs)).expect("LinkCreateArgs schema"),
+            },
+            Command {
+                id: "link.delete".into(),
+                title: "Remove link".into(),
+                icon: "unlink".into(),
+                category: "Instances".into(),
+                args: serde_json::to_value(schema_for!(LinkDeleteArgs)).expect("LinkDeleteArgs schema"),
+            },
+            Command {
+                id: "instance.configure".into(),
+                title: "Configure instance".into(),
+                icon: "cursor".into(),
+                category: "Instances".into(),
+                args: serde_json::to_value(schema_for!(InstanceConfigureArgs))
+                    .expect("InstanceConfigureArgs schema"),
             },
             // ---- instance tree (M16, DESIGN §5.4 / D-025) -------------------
             Command {

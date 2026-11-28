@@ -148,6 +148,12 @@ pub struct RunScriptMsg {
     /// `{ reference: [x, y], current: [x, y] }`, both prototype-local.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hotspots: Option<Value>,
+    /// Resolved input slot values (`args.inputs`, §2.13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inputs: Option<Value>,
+    /// Shared (static) output values this instance should see (§2.13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outputs: Option<Value>,
     /// Change trigger for this re-dispatch (`args.changed`, §2.12): set when
     /// the update is a property set or hotspot move; absent on plain
     /// data/geometry refreshes.
@@ -174,6 +180,8 @@ pub enum ChangedTrigger {
     Property { property: String },
     /// Hotspot moved (instance current point or prototype reference).
     Hotspot { hotspot: String },
+    /// An input slot's value changed.
+    Slot { slot: String },
 }
 
 /// `ui_event` (§2.9): a control in the component UI panel changed.
@@ -332,6 +340,61 @@ pub struct ErrorMessage {
     pub detail: Option<String>,
 }
 
+/// `declarations` (§2.13): the interface an object script declared.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeclarationsMsg {
+    pub script_id: String,
+    #[serde(default)]
+    pub declarations: Vec<Declaration>,
+    #[serde(default)]
+    pub refresh_ms: Option<u32>,
+    #[serde(default)]
+    pub construction: Option<firecanvas_core::Construction>,
+}
+
+/// One `$…` declaration (`script-runtime/src/declare.ts`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Declaration {
+    Property {
+        key: String,
+        label: String,
+        scope: firecanvas_core::PropertyScope,
+        #[serde(flatten)]
+        kind: firecanvas_core::PropKind,
+        #[serde(default)]
+        default: Value,
+    },
+    Hotspot {
+        key: String,
+        label: String,
+        scope: firecanvas_core::PropertyScope,
+        position: [f32; 2],
+        shape: firecanvas_core::HotspotShape,
+        color: [u8; 4],
+        operation: firecanvas_core::HotspotOperation,
+        #[serde(default)]
+        anchor: [f32; 2],
+    },
+    Slot {
+        key: String,
+        label: String,
+        scope: firecanvas_core::PropertyScope,
+        direction: firecanvas_core::SlotDirection,
+        #[serde(default)]
+        default: Value,
+    },
+}
+
+/// `outputs` (§2.13): an instance's output slot values changed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputsMsg {
+    pub script_id: String,
+    pub values: serde_json::Map<String, Value>,
+}
+
 /// Union of everything the host sends to the backend.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -341,6 +404,8 @@ pub enum HostMessage {
     UiFrame(UiFrameMsg),
     HostCall(HostCallMsg),
     Error(ErrorMessage),
+    Declarations(DeclarationsMsg),
+    Outputs(OutputsMsg),
 }
 
 // ---------------------------------------------------------------------------
@@ -367,7 +432,7 @@ pub fn parse_host_line(line: &str) -> Result<Option<HostMessage>, String> {
         .ok_or_else(|| "message must carry a string \"type\"".to_string())?;
     if !matches!(
         tag.as_str(),
-        "ready" | "draw_list_frame" | "ui_frame" | "host_call" | "error"
+        "ready" | "draw_list_frame" | "ui_frame" | "host_call" | "error" | "declarations" | "outputs"
     ) {
         // Unknown host message type — tolerate (log upstream), skip.
         return Ok(None);
@@ -829,6 +894,8 @@ mod tests {
                 properties: None,
                 hotspots: None,
                 changed: None,
+                inputs: None,
+                outputs: None,
             }),
             BackendMessage::HostCallResult(HostCallResultMsg {
                 id: "hc-1".into(),

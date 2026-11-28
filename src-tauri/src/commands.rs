@@ -24,7 +24,8 @@ use crate::registry::{
     self, registry, ComponentCreateArgs, EntityCreateArgs, EntityIdArgs, HotspotSetArgs,
     InstanceAddChildArgs, LibraryImportArgs, InstanceDeleteArgs, InstanceTransformArgs, PathArgs,
     PropertySetArgs, PrototypeCreateArgs, PrototypeEditEnterArgs, PrototypeExplodeArgs,
-    PrototypeInstantiateArgs, SelectionSetArgsCompat,
+    PrototypeInstantiateArgs, SelectionSetArgsCompat, InstanceConfigureArgs, LinkCreateArgs,
+    LinkDeleteArgs, SlotSetArgs,
 };
 use crate::script::protocol::ChangedTrigger;
 use crate::script::supervisor::{DispatchTarget, ScriptSupervisor};
@@ -797,6 +798,7 @@ pub fn commands_run(
                 drawing: a.patch.drawing.or(a.flat.drawing),
                 properties: a.patch.properties.or(a.flat.properties),
                 hotspots: a.patch.hotspots.or(a.flat.hotspots),
+                ..Default::default()
             };
             let affected = prototypes::prototype_update(&state, a.id, &merged)?;
             // Propagate: every instance re-runs its script (source changes
@@ -939,6 +941,50 @@ pub fn commands_run(
                 })),
             }
         }
+        "prototype.slot.set" => {
+            let a: SlotSetArgs = from_args(args, &id)?;
+            let changed = prototypes::interface::slot_set(&state, a.instance_id, &a.key, &a.value)?;
+            dispatch_slot_changes(&supervisor, changed);
+            emit_changed(&app, &id);
+            Ok(Value::Null)
+        }
+        "link.create" => {
+            let a: LinkCreateArgs = from_args(args, &id)?;
+            let end = |e: crate::registry::SlotEndArgs| firecanvas_core::SlotRef {
+                instance: e.instance,
+                slot: e.slot,
+            };
+            let (link, changed) =
+                prototypes::interface::link_create(&state, end(a.from), end(a.to))?;
+            dispatch_slot_changes(&supervisor, changed);
+            emit_changed(&app, &id);
+            Ok(json!({ "id": link }))
+        }
+        "link.delete" => {
+            let a: LinkDeleteArgs = from_args(args, &id)?;
+            let changed = prototypes::interface::link_delete(&state, a.link_id)?;
+            dispatch_slot_changes(&supervisor, changed);
+            emit_changed(&app, &id);
+            Ok(Value::Null)
+        }
+        "instance.configure" => {
+            let a: InstanceConfigureArgs = from_args(args, &id)?;
+            let affected = prototypes::interface::instance_configure(
+                &state,
+                a.instance_id,
+                a.origin,
+                a.axis_u,
+                a.axis_v,
+                &a.properties,
+                &a.hotspots,
+            )?;
+            for instance in affected {
+                notify_target(&supervisor, &state, DispatchTarget::Instance(instance));
+            }
+            // Called on every pointer move: no whole-document re-run.
+            emit_changed(&app, &id);
+            Ok(Value::Null)
+        }
         other => Err(format!("command '{other}' is registered but has no handler")),
     }
 }
@@ -964,6 +1010,15 @@ fn dispatch_property_outcome(
             }
         });
     }
+}
+
+/// Re-run the instances whose inputs changed.
+fn dispatch_slot_changes(supervisor: &ScriptSupervisor, changed: Vec<(u64, String)>) {
+    supervisor.with(|s| {
+        if let Some(s) = s {
+            s.run_changed_inputs(changed);
+        }
+    });
 }
 
 /// Re-dispatch the scripts affected by a hotspot move

@@ -267,6 +267,7 @@ fn resolution_properties_and_hotspots_dual_scope() {
             kind: PropKind::Number,
             default: json!(40),
             scope: PropertyScope::Instance,
+            ..Default::default()
         }],
         hotspots: vec![HotspotDef { key: "ptr".into(), reference: [5.0, 0.0], ..Default::default() }],
         ..Default::default()
