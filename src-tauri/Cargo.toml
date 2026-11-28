@@ -13,6 +13,14 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+# Embed the built UI (../ui/dist) into the binary so it runs standalone —
+# no Vite dev server needed. Build ui/ first (`cd ui && bun run build`),
+# then `cargo build --features custom-protocol` (what `tauri build` does).
+# Without the feature the binary is a DEV binary: it loads devUrl
+# (http://localhost:5173) and needs `bunx @tauri-apps/cli dev`.
+custom-protocol = ["tauri/custom-protocol"]
+
 [dependencies]
 tauri = { version = "2", features = [] }
 # Native open/save dialogs (used by document.open/save when no path is given).
