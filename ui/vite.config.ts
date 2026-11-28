@@ -20,6 +20,8 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    // the editor imports the script API declarations from the runtime
+    fs: { allow: [dirname, path.resolve(dirname, "../script-runtime/firecanvas.d.ts")] },
   },
   build: {
     // Monaco is large; keep chunks readable.

@@ -9,28 +9,28 @@ first, then the code. Architecture & milestone definitions live in
 
 ## Status snapshot
 
-- **Phase:** M5, M6, M9-crate complete. **M14 complete** (14.10 re-dispatch
-  dedupe + 14.11 inspector empty-state text still open). **M15 complete —
-  v0.1.0 RELEASED** (CI run 46100465451 all-green; GitHub Release with
-  AppImage/deb/rpm/tar.gz/DMG/MSI/NSIS/SHA256SUMS; snap verified in CI).
-  **M16 (Meshcraft-style prototype/instance model, D-025) implemented and
-  integrated**: instance tree, hotspot operators, in-place editing, explode —
-  16.1–16.6 done; interactive UX review by the user pending (like M14).
+- **Tasks:** GitHub issues (D-027). M18 "live scripted objects" 18.1–18.9 done:
+  declared object interface, properties, hotspots, slots and links, click
+  construction, window selection, icons, editor completion, permission-gated
+  data access with sources and widgets (DESIGN §5.5–5.7, D-028, D-029).
+- **Releases:** v0.1.0 is the latest published release. Nothing since
+  `c0cd52d` has been pushed.
 - **Remote:** `origin = github.com/alfu32/firecanvas`; release flow: bump
   `src-tauri/tauri.conf.json` version → tag `vX.Y.Z` → push master + tag →
   CI builds + publishes (see `packaging/store/README.md`). AppImage is
   x86_64-only (linuxdeploy's arm64 plugin fails on CI runners — noted in
   release.yml); aarch64 ships deb/rpm/tar.gz.
-- **Last updated:** 2026-11-28 (M16 waves integrated; v0.1.0 released).
+- **Last updated:** 2026-11-28.
 
 ## Verification commands
 
-- Core: `cargo test -p firecanvas-core` (42 tests)
-- Backend + e2e (real Bun sidecar): `cargo test -p firecanvas` (99 tests,
-  incl. sidecar + packaged-cache e2e; self-skip only when bun is absent)
-- UI: `cd ui && bunx --bun tsc -b && bun run build`
-- Script host: `cd script-runtime && bun test` (107 tests) + `./build.sh`
-
+- Core: `cargo test -p firecanvas-core` (45)
+- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (110)
+- DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
+- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (22 tests)
+- Script host: `cd script-runtime && bun test` (116)
+- A running copy of the app keeps `target/debug/dist` busy; build elsewhere
+  with `CARGO_TARGET_DIR=target/agent`.
 - Visual checks: `target/visual/agent.sh` (git-ignored) builds into
   `target/agent` and runs on a virtual X display, so a running copy of the app
   is left alone. `cargo build` also rebuilds `script-runtime/dist` when stale.
@@ -51,16 +51,22 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
-Nothing mid-flight. **M17** (workspace overhaul, D-026) is done up to 17.5;
-open: 17.6–17.11 (TASKS.md), plus 9.8, M7, 14.10/14.11, 15.4, 15.6.
+Nothing mid-flight. Open work is in the issue tracker.
 
-Visual checking: `target/visual/app.sh` builds and runs the app on a virtual
-X display, `target/visual/xin.py` drives it (XTest + screenshots). Both live
-under git-ignored `target/` (recreate if cleaned). Not visually checked:
-save/open file dialogs, hotspot dragging, rotate/resize handles, light theme.
+Not checked on screen: save/open dialogs, resize/rotate handles, light theme,
+File data source and Line/Pie/Gauge widgets with live data, shared-hotspot
+dragging, network database engines through scripts.
 
 ## Known issues / risks
 
+- **Scripts are not sandboxed.** Permission gates (D-029) cover the injected
+  `fetch`/`fs`/`db`; a script can still reach Bun's own APIs. v0.1.0 has no
+  gates at all.
+- Entity ids and instance ids share the script-id namespace (issue #101).
+- Grants are keyed by document path: a different file saved at the same path
+  inherits them.
+- `e2e_packaged_cache_spawn_ready` and the query e2e test failed once right
+  after `script-runtime/dist` was rebuilt; six further runs passed.
 - **M14 double re-dispatch (TASKS 14.10)**: prototype-op mutations make
   affected instances run `onUpdate` twice (explicit changed-tagged re-dispatch
   + generic `document_changed` broadcast). Harmless for pure-draw scripts,
@@ -87,6 +93,13 @@ save/open file dialogs, hotspot dragging, rotate/resize handles, light theme.
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- **2026-11-28 (session 9 — M18):** tasks moved to GitHub issues; M18
+  18.1–18.9 implemented and closed, plus 8.1, 8.2, 9.8, 9.9, 10.2, 7.1, 7.3,
+  17.6. Fixed on the way: editor paste pasted nothing, handle drags shifted
+  drawings, `prototype.update` dropped slots, `cargo build` bundled a stale
+  script host, Escape discarded editor changes. All suites green; features
+  checked on a virtual display.
 
 - **2026-11-28 (session 8 — M17):** user reported the UI as superficially
   working. Fixed and rebuilt per D-026 (see TASKS M17), checking behaviour on
