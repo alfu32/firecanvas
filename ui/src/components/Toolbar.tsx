@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/tooltip";
 import { runCommand } from "@/ipc";
 import type { Snapshot } from "@/types";
+import { themeToggleMeta, type AppTheme } from "@/theme";
 
 /** Canvas tools; "select" is the default (DESIGN.md §4). */
 export type Tool = "select" | "rect" | "ellipse" | "line" | "ink" | "text";
@@ -51,9 +52,17 @@ interface ToolbarProps {
   tool: Tool;
   onToolChange: (tool: Tool) => void;
   onCommandRun: () => void;
+  theme: AppTheme;
+  onThemeChange: (theme: AppTheme) => void;
 }
 
-export function Toolbar({ snapshot, tool, onToolChange, onCommandRun }: ToolbarProps) {
+const THEME_ICONS: Record<AppTheme, IconName> = {
+  dark: "moon",
+  light: "sun",
+  system: "monitor",
+};
+
+export function Toolbar({ snapshot, tool, onToolChange, onCommandRun, theme, onThemeChange }: ToolbarProps) {
   const dispatch = async (id: string, args?: unknown) => {
     try {
       await runCommand(id, args);
@@ -130,7 +139,13 @@ export function Toolbar({ snapshot, tool, onToolChange, onCommandRun }: ToolbarP
         <CommandButton icon="refresh" label="Reset" title="Reset zoom (zoom.reset)" onClick={() => void dispatch("zoom.reset")} />
       </ToolbarGroup>
 
-      <div className="ml-auto pl-2">
+      <div className="ml-auto flex items-center pl-2">
+        <CommandButton
+          icon={THEME_ICONS[theme]}
+          label={themeToggleMeta(theme).label.replace("Theme: ", "")}
+          title={`App theme (canvas stays white; click to cycle) — next: ${themeToggleMeta(theme).next}`}
+          onClick={() => onThemeChange(themeToggleMeta(theme).next)}
+        />
         <CommandButton
           icon="command"
           label="Commands"

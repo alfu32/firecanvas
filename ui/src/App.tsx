@@ -15,6 +15,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { fetchSnapshot, onDocumentChanged } from "@/ipc";
 import type { Snapshot } from "@/types";
+import { applyTheme, loadTheme, saveTheme, type AppTheme } from "@/theme";
 
 /** localStorage id the resizable layout persists under. */
 const LAYOUT_ID = "firecanvas-main-layout";
@@ -23,6 +24,13 @@ export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [tool, setTool] = useState<Tool>(DEFAULT_TOOL);
+  const [theme, setTheme] = useState<AppTheme>(loadTheme);
+
+  // app theme (dark/light/system); the CANVAS is always white (CanvasView)
+  useEffect(() => {
+    saveTheme(theme);
+    return applyTheme(theme);
+  }, [theme]);
 
   const reload = useCallback(() => {
     void fetchSnapshot()
@@ -64,6 +72,8 @@ export function App() {
           tool={tool}
           onToolChange={setTool}
           onCommandRun={reload}
+          theme={theme}
+          onThemeChange={setTheme}
         />
         <div className="min-h-0 flex-1">
           <ResizablePanelGroup direction="horizontal" autoSaveId={LAYOUT_ID}>

@@ -25,6 +25,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 - [ ] 5.10 Inspector basics (fill/stroke/font editing) + `.fcx` open/save end-to-end; **resizable side panel with working drag handle**
 - [ ] 5.11 Keybinding table bound to command ids (no bespoke hot-path handlers)
 - [x] 5.12 Toolbar buttons with icon + text label (labels mandatory for tools — user feedback 2025-11-26)
+- [x] 5.13 Canvas always white + app theme setting (dark/light/system, toolbar cycle, localStorage) — user feedback 2025-11-26
 
 ## M6 — Bun script host
 

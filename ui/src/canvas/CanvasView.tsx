@@ -113,8 +113,9 @@ export function CanvasView({ snapshot, tool, onCommandRun }: CanvasViewProps) {
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const bg = getComputedStyle(document.documentElement).getPropertyValue("--background").trim();
-    ctx.fillStyle = bg || "#0a0a0b";
+    // The canvas is ALWAYS white, independent of the app theme
+    // (user requirement 2025-11-26; theme toggles only the app chrome).
+    ctx.fillStyle = CANVAS_BG;
     ctx.fillRect(0, 0, w, h);
 
     drawGrid(ctx, camera, w, h);
@@ -341,7 +342,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, cam: { pan_x: number; pan_y: nu
   const endY = h / cam.zoom - cam.pan_y;
 
   ctx.lineWidth = 1;
-  ctx.strokeStyle = "rgba(128,128,140,0.13)";
+  ctx.strokeStyle = "rgba(30,35,50,0.10)";
   ctx.beginPath();
   for (let x = startX; x <= endX; x += step) {
     const sx = Math.round((x + cam.pan_x) * cam.zoom) + 0.5;
@@ -356,7 +357,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, cam: { pan_x: number; pan_y: nu
   ctx.stroke();
 
   // world origin axes slightly stronger
-  ctx.strokeStyle = "rgba(128,140,180,0.28)";
+  ctx.strokeStyle = "rgba(40,70,150,0.30)";
   ctx.beginPath();
   const ox = (0 + cam.pan_x) * cam.zoom;
   const oy = (0 + cam.pan_y) * cam.zoom;
@@ -431,7 +432,7 @@ function drawEntity(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam) {
     }
     case "Text": {
       const content = e.text?.content ?? "";
-      ctx.fillStyle = rgba(e.style.text_color, e.style.opacity) ?? stroke ?? "#e5e5e5";
+      ctx.fillStyle = rgba(e.style.text_color, e.style.opacity) ?? stroke ?? "#1f2937";
       ctx.font = `${e.style.font_weight} ${Math.max(6, e.style.font_size * cam.zoom)}px ${e.style.font_family}, sans-serif`;
       ctx.textBaseline = "top";
       for (const [i, line] of content.split("\n").entries()) {
@@ -558,6 +559,9 @@ function drawRaster(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam, x: numbe
  * accent outline + corner handles, never derived from the entity style
  * (DESIGN.md §4).
  */
+/** The canvas surface is always white, whatever the app theme is. */
+const CANVAS_BG = "#ffffff";
+
 const SELECTION_ACCENT = "#4da3ff";
 
 function drawSelectionOutline(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam, dashPhase: number) {
@@ -574,7 +578,7 @@ function drawSelectionOutline(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam
   ctx.strokeRect(x - 2, y - 2, w + 4, h + 4);
   ctx.setLineDash([]);
 
-  ctx.fillStyle = "#0a0a0b";
+  ctx.fillStyle = "#111318";
   const hs = 7; // handle size
   for (const [hx, hy] of [
     [x - 2, y - 2],

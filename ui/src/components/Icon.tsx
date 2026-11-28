@@ -27,7 +27,10 @@ export type IconName =
   | "layers"
   | "play"
   | "refresh"
-  | "command";
+  | "command"
+  | "sun"
+  | "moon"
+  | "monitor";
 
 export interface IconProps {
   name: IconName;

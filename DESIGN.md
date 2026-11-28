@@ -88,6 +88,12 @@ enum DbDriver { Postgres, Mysql, Mariadb, Sqlite, Mssql, Oracle, H2 }
 - Side panels (inspector etc.) are **resizable via a working drag handle**
   (shadcn Resizable or equivalent), persisted per session.
 - Selection visuals per §4 selection UX (contrast outline, handles, marquee).
+- **Canvas surface is always white** (`#ffffff`), independent of the app
+  theme; grid/selection colors are tuned for that fixed background.
+- **App theme** (dark / light / system) is a user setting cycled in the
+  toolbar (`ui/src/theme.ts`, localStorage-persisted, `system` follows the
+  OS preference live); it affects app chrome only. A fuller settings dialog
+  arrives with later milestones.
 
 - **Canvas viewport**: HTML canvas (Canvas2D first; PixiJS/WebGL only if
   profiling demands). Camera transform, grid, entity painting from
