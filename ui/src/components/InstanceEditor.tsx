@@ -355,7 +355,8 @@ function InstanceSlots({
                     </>
                   ) : (
                     <>
-                      <div className="truncate rounded border bg-muted/40 px-2 py-1 font-mono text-[11px]" title={showValue(value)}>
+                      {/* w-0 + min-w-full: a long value must not widen the panel */}
+                      <div className="w-0 min-w-full truncate rounded border bg-muted/40 px-2 py-1 font-mono text-[11px]" title={showValue(value).slice(0, 2000)}>
                         {showValue(value) || "—"}
                       </div>
                       {targets.map((l) => (

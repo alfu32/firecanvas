@@ -1,7 +1,7 @@
 //! Script-host supervision (TASKS 6.1): one sidecar process per open
 //! document, JSON-lines stdio RPC (see [`super::protocol`]), crash restart
-//! with a budget, host-call execution (http/db/fs → clear NotImplemented
-//! until M8/M9; model → [`super::model`]), per-entity frame/error storage +
+//! with a budget, host-call execution (http/db/fs → [`crate::capabilities`];
+//! model → [`super::model`]), per-entity frame/error storage +
 //! `script-frames` events.
 //!
 //! Threading model (chosen over `tauri-plugin-shell`/tokio for zero extra
@@ -32,6 +32,7 @@ use serde_json::{json, Value};
 
 use firecanvas_core::{EntityId, EntityKind, InstanceId, Point};
 
+use crate::capabilities;
 use crate::prototypes::interface;
 use crate::state::ScriptErrorState;
 
@@ -872,8 +873,8 @@ fn mark_all_scripted_failed(env: &Arc<dyn HostEnv>, message: &str) {
 
 /// Execute a `host_call` and reply with `host_call_result` (same `id`).
 /// The Rust side is the enforcement point (D-005): every call is logged.
-/// `http`/`fs` are clear NotImplemented stubs until M8, `db` until M9;
-/// `model` is fully implemented (DESIGN §5.2 / D-018).
+/// `model` runs inline (DESIGN §5.2 / D-018); `http`, `fs` and `db` check
+/// the document's grants and run on their own thread (§5.6, D-029).
 fn execute_host_call(me: &Supervisor, m: &HostCallMsg) {
     // Change origin: parsed straight from the HostCall envelope (§2.7) —
     // `worker` = the calling instance's scriptId, `tick` = the host's
@@ -904,6 +905,25 @@ fn execute_host_call(me: &Supervisor, m: &HostCallMsg) {
         }
     };
 
+    // Requests, files and queries can take seconds: off the reader thread.
+    if m.capability != Capability::Model {
+        let me = me.clone();
+        let m = m.clone();
+        std::thread::spawn(move || {
+            let name = capability_name(m.capability);
+            let outcome = capabilities::execute(me.env().as_ref(), name, &m.method, &m.params);
+            let (ok, result, error) = match outcome {
+                Ok(v) => (true, Some(v), None),
+                Err(e) => (false, None, Some(e)),
+            };
+            let reply = HostCallResultMsg { id: m.id.clone(), ok, result, error };
+            if let Err(e) = me.inner.send(&BackendMessage::HostCallResult(reply)) {
+                log(&format!("cannot reply to host_call {}: {e}", m.id));
+            }
+        });
+        return;
+    }
+
     let (ok, result, error) = match m.capability {
         Capability::Model => {
             match model::execute(&m.method, &m.params, &origin, me.env().as_ref(), &mut notifier) {
@@ -911,9 +931,7 @@ fn execute_host_call(me: &Supervisor, m: &HostCallMsg) {
                 Err(e) => (false, None, Some(e)),
             }
         }
-        Capability::Http => not_implemented("http", "M8"),
-        Capability::Fs => not_implemented("fs", "M8"),
-        Capability::Db => not_implemented("db", "M9"),
+        _ => unreachable!("handled on its own thread above"),
     };
 
     let reply = HostCallResultMsg {
@@ -943,16 +961,6 @@ fn execute_host_call(me: &Supervisor, m: &HostCallMsg) {
             }
         }
     }
-}
-
-fn not_implemented(capability: &str, milestone: &str) -> (bool, Option<Value>, Option<String>) {
-    (
-        false,
-        None,
-        Some(format!(
-            "NotImplemented: capability '{capability}' is not bridged yet (planned {milestone})"
-        )),
-    )
 }
 
 fn capability_name(c: Capability) -> &'static str {
@@ -1302,42 +1310,6 @@ mod tests {
     }
 
     // ------------------------------------------------- host-call executor
-
-    #[test]
-    fn http_fs_db_calls_get_clear_notimplemented() {
-        let env = Arc::new(TestEnv::new());
-        let sup = test_supervisor(&env);
-        // No live process: the reply fails to send (logged), but the executor
-        // must not panic and must attempt a result for each capability.
-        for (cap, method, milestone) in [
-            (Capability::Http, "fetch", "M8"),
-            (Capability::Fs, "readFile", "M8"),
-            (Capability::Db, "query", "M9"),
-        ] {
-            // We cannot observe the reply without a process; call the
-            // not_implemented helper directly for the contract, and the full
-            // executor for the no-panic property.
-            let (ok, result, error) = not_implemented(capability_name(cap), milestone);
-            assert!(!ok);
-            assert!(result.is_none());
-            assert!(error.unwrap().contains(&format!("'{}'", capability_name_cap(cap))));
-            execute_host_call(
-                &sup,
-                &HostCallMsg {
-                    id: format!("hc-{method}"),
-                    script_id: "1".into(),
-                    capability: cap,
-                    method: method.into(),
-                    params: json!({}),
-                    tick: 0,
-                },
-            );
-        }
-    }
-
-    fn capability_name_cap(c: Capability) -> &'static str {
-        capability_name(c)
-    }
 
     #[test]
     fn model_call_over_executor_against_test_document() {
@@ -1805,6 +1777,50 @@ export default Gauge;
             frames.values().any(|f| f.error.as_ref().is_some_and(|e| e.message.contains("link cycle")))
         });
         sup.shutdown();
+    }
+
+    #[test]
+    fn e2e_a_query_feeds_a_table_once_allowed() {
+        use firecanvas_core::{ConnectionDef, DbDriver, SlotRef};
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping e2e: bun not available");
+            return;
+        }
+        let file = std::env::temp_dir().join(format!("fc-e2e-{}.sqlite", std::process::id()));
+        std::fs::write(&file, "").unwrap();
+        let def = ConnectionDef::new("sales", DbDriver::Sqlite, "", file.display().to_string(), "");
+        for sql in ["create table t (region text, amount integer)", "insert into t values ('North', 41)"] {
+            crate::capabilities::run_for_test(def.clone(), sql);
+        }
+        let env = Arc::new(TestEnv::new());
+        let place = |key: &str| {
+            let proto = crate::prototypes::library::import(&env.state, key).unwrap();
+            crate::prototypes::instantiate(&env.state, proto, 0.0, 0.0).unwrap()
+        };
+        let (query, table) = (place("sql-source"), place("table"));
+        env.state.doc.lock().unwrap().connections.push(def);
+        for (key, value) in [("connection", "sales"), ("sql", "select * from t")] {
+            crate::prototypes::property_set(&env.state, Some(query), None, key, &json!(value)).unwrap();
+        }
+        let end = |instance, slot: &str| SlotRef { instance, slot: slot.into() };
+        interface::link_create(&env.state, end(query, "data"), end(table, "rows")).ok();
+        let sup = test_supervisor(&env);
+        sup.ensure_running().expect("sidecar spawns");
+
+        wait_for("the permission request", || {
+            !env.state.permissions.lock().unwrap().list().pending.is_empty()
+        });
+        // the slots exist once the scripts declared them (seeded already)
+        interface::link_create(&env.state, end(query, "data"), end(table, "rows")).unwrap();
+        let grant = env.state.permissions.lock().unwrap().list().pending[0].grant.clone();
+        env.state.permissions.lock().unwrap().grant(grant, None).unwrap();
+        sup.restart_for_document();
+        wait_for("the table to show the row", || {
+            let text = frame_text(&env, table);
+            text.contains("North") && text.contains("41") && text.contains("region")
+        });
+        sup.shutdown();
+        std::fs::remove_file(file).ok();
     }
 
     #[test]

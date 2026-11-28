@@ -179,3 +179,20 @@ mod tests {
         assert!(chain.resolve("env:NO_SUCH_SCHEME").is_err());
     }
 }
+
+/// The resolver the app uses: an empty ref means "no password", otherwise
+/// `env:<VAR>` or `file:<path>`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DbSecrets;
+
+impl SecretResolver for DbSecrets {
+    fn resolve(&self, secret_ref: &str) -> DbResult<Option<String>> {
+        if secret_ref.is_empty() {
+            Ok(None)
+        } else if secret_ref.starts_with("env:") {
+            EnvSecretResolver.resolve(secret_ref)
+        } else {
+            FileSecretResolver.resolve(secret_ref)
+        }
+    }
+}

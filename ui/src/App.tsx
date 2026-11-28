@@ -27,6 +27,8 @@ import { CanvasView, type ContextMenuRequest } from "@/canvas/CanvasView";
 import { CommandPanelDialog, listenForCommandPanel } from "@/components/CommandPanelDialog";
 import { buildActionGroups, DEFAULT_TOOL, shapeIcon, type LibraryEntry, type SelectedInstance, type Tool } from "@/actions";
 import { ContextMenu, type MenuItem } from "@/components/ContextMenu";
+import { DataDialog } from "@/components/DataDialog";
+import { PermissionBar } from "@/components/PermissionBar";
 import { LeftPanel } from "@/components/LeftPanel";
 import { Ribbon } from "@/components/Ribbon";
 import { EditContextBar } from "@/components/EditContextBar";
@@ -35,7 +37,7 @@ import { PrototypeEditorDialog } from "@/components/PrototypeEditorDialog";
 import { TemplateGalleryDialog } from "@/components/TemplateGalleryDialog";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { fetchSnapshot, onDocumentChanged, onScriptFrames, onSlotValues, runCommand } from "@/ipc";
+import { fetchSnapshot, onDocumentChanged, onPermissionsChanged, onScriptFrames, onSlotValues, runCommand } from "@/ipc";
 import {
   enterEditContext as enterEditContextApi,
   exitEditContext,
@@ -81,6 +83,7 @@ export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [dataOpen, setDataOpen] = useState(false);
   const [editorProtoId, setEditorProtoId] = useState<number | null>(null);
   const [tool, setTool] = useState<Tool>(DEFAULT_TOOL);
   const [theme, setTheme] = useState<AppTheme>(loadTheme);
@@ -187,6 +190,12 @@ export function App() {
     }).then((u) => (unlisten = u));
     return () => unlisten?.();
   }, []);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void onPermissionsChanged(reload).then((u) => (unlisten = u));
+    return () => unlisten?.();
+  }, [reload]);
 
   // slot values changed (a script published an output): refresh them, at
   // most a few times a second
@@ -474,6 +483,7 @@ export function App() {
       constructing: tool === "construct" ? (constructPrototype?.name ?? null) : null,
       openComponents: () => setGalleryOpen(true),
       openCommands: () => setPaletteOpen(true),
+      openData: () => setDataOpen(true),
       snap,
       toggleSnap,
       theme,
@@ -566,6 +576,10 @@ export function App() {
     <TooltipProvider delayDuration={200}>
       <div className="flex h-screen flex-col">
         <Ribbon groups={groups} title={snapshot?.path ?? "untitled"} />
+        <PermissionBar
+          requests={snapshot?.permissions?.pending ?? []}
+          onAnswer={(command, request) => dispatch(command, { grant: request.grant })}
+        />
         {editContextPrototype && (
           <EditContextBar
             path={["Root", editContextPrototype.name]}
@@ -578,7 +592,7 @@ export function App() {
             {leftPanel && (
               <>
                 <ResizablePanel id="tools" order={1} defaultSize={15} minSize={10} maxSize={30}>
-                  <LeftPanel groups={[groups.draw, groups.edit, groups.objects, ...groups.shapes, groups.view]} />
+                  <LeftPanel groups={[groups.draw, groups.edit, groups.objects, groups.data, ...groups.shapes, groups.view]} />
                 </ResizablePanel>
                 <ResizableHandle withHandle />
               </>
@@ -628,6 +642,13 @@ export function App() {
           openState={paletteOpen}
           onOpenChange={setPaletteOpen}
           onCommandRun={reload}
+        />
+        <DataDialog
+          open={dataOpen}
+          onOpenChange={setDataOpen}
+          connections={snapshot?.document.connections ?? []}
+          granted={snapshot?.permissions?.granted ?? []}
+          onChanged={reload}
         />
         <TemplateGalleryDialog
           open={galleryOpen}

@@ -97,8 +97,34 @@ export interface Document {
    * edit-context chrome (16.4) falls back to local UI state.
    */
   editContext?: number | null;
+  /** Database connections scripts may use (no passwords). */
+  connections?: ConnectionDef[];
   /** Slot links between instances (D-028). */
   links?: Link[];
+}
+
+/** `firecanvas-core` `ConnectionDef`. */
+export interface ConnectionDef {
+  name: string;
+  driver: string;
+  host: string;
+  port: number | null;
+  database: string;
+  user: string;
+  /** `env:VARIABLE` / `file:/path` — never the password. */
+  secret_ref: string;
+}
+
+/** One thing a document's scripts may be allowed to do. */
+export type Grant =
+  | { kind: "net"; host: string }
+  | { kind: "read"; folder: string }
+  | { kind: "write"; folder: string }
+  | { kind: "database"; name: string; definition: string };
+
+export interface PermissionRequest {
+  grant: Grant;
+  label: string;
 }
 
 /** One end of a slot link. */
@@ -145,6 +171,8 @@ export interface Snapshot {
   script_frames: ScriptFrameState[];
   /** Current slot values per instance id (only instances that have slots). */
   slot_values?: Record<string, { inputs: Record<string, unknown>; outputs: Record<string, unknown> }>;
+  /** Granted and requested script permissions. */
+  permissions?: { granted: Grant[]; pending: PermissionRequest[] };
 }
 
 // ---------------------------------------------------------------- M6 frames

@@ -205,6 +205,23 @@ pub struct HotspotSetArgs {
     pub y: f32,
 }
 
+// ---- data access (DESIGN §5.6, D-029) ------------------------------------
+
+/// `connection.delete` / `connection.test`.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ConnectionNameArgs {
+    pub name: String,
+}
+
+/// `permission.*`: the grant, as listed in the snapshot.
+fn grant_schema() -> serde_json::Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": { "grant": { "type": "object" } },
+        "required": ["grant"]
+    })
+}
+
 // ---- slots, links, construction (DESIGN §5.5, D-028) ----------------------
 
 /// `prototype.slot.set` — set an input slot by hand.
@@ -639,6 +656,53 @@ pub fn registry() -> &'static [Command] {
                 category: "Instances".into(),
                 args: serde_json::to_value(schema_for!(InstanceConfigureArgs))
                     .expect("InstanceConfigureArgs schema"),
+            },
+            // ---- data access (DESIGN §5.6, D-029) ----------------------------
+            Command {
+                id: "connection.save".into(),
+                title: "Save database connection".into(),
+                icon: "database-save".into(),
+                category: "Data".into(),
+                args: serde_json::json!({
+                    "type": "object",
+                    "properties": { "connection": { "type": "object" }, "replaces": { "type": "string" } },
+                    "required": ["connection"]
+                }),
+            },
+            Command {
+                id: "connection.delete".into(),
+                title: "Delete database connection".into(),
+                icon: "database-delete".into(),
+                category: "Data".into(),
+                args: serde_json::to_value(schema_for!(ConnectionNameArgs)).expect("ConnectionNameArgs schema"),
+            },
+            Command {
+                id: "connection.test".into(),
+                title: "Test database connection".into(),
+                icon: "database-test".into(),
+                category: "Data".into(),
+                args: serde_json::to_value(schema_for!(ConnectionNameArgs)).expect("ConnectionNameArgs schema"),
+            },
+            Command {
+                id: "permission.grant".into(),
+                title: "Allow a script permission".into(),
+                icon: "shield-check".into(),
+                category: "Data".into(),
+                args: grant_schema(),
+            },
+            Command {
+                id: "permission.deny".into(),
+                title: "Deny a script permission".into(),
+                icon: "shield-off".into(),
+                category: "Data".into(),
+                args: grant_schema(),
+            },
+            Command {
+                id: "permission.revoke".into(),
+                title: "Revoke a script permission".into(),
+                icon: "shield-minus".into(),
+                category: "Data".into(),
+                args: grant_schema(),
             },
             // ---- instance tree (M16, DESIGN §5.4 / D-025) -------------------
             Command {

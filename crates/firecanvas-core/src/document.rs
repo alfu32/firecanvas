@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::instance::InstanceNode;
+use crate::connections::ConnectionDef;
 use crate::links::Link;
 use crate::prototype::{Prototype, PrototypeId};
 use crate::{Entity, EntityId, Point, Rect, Size};
@@ -41,6 +42,9 @@ pub struct Document {
     /// edits that prototype's definition in place.
     #[serde(default, rename = "editContext")]
     pub edit_context: Option<PrototypeId>,
+    /// Database connections scripts may name in `db.query` (no secrets).
+    #[serde(default)]
+    pub connections: Vec<ConnectionDef>,
     /// Slot links between instances (D-028).
     #[serde(default)]
     pub links: Vec<Link>,

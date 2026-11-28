@@ -401,6 +401,10 @@ tick is skipped while the previous one is still running. Native
 `setTimeout`/`setInterval` belong to the instance that created them
 (`refresh()` addresses it) and are cleared on `stop_script`.
 
+**`http`, `fs`, `db`.** Implemented backend-side with per-document grants
+(DESIGN §5.6); a refusal is an `ok: false` result starting
+`permission required:` or `permission denied:`.
+
 **Host calls and the budget.** The per-tick watchdog is suspended while a
 `host_call` awaits its result. `fetch` in a worker is the bridged
 `http.fetch`.

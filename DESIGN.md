@@ -541,6 +541,30 @@ link, right-click a link to remove it, or pick the source in Properties. The
 prototype editor has tables for properties, slots and hotspots; entries declared
 by the script are read-only there.
 
+### 5.6 Data access and permissions (D-029)
+
+Hooks get `fetch` (= `args.http.fetch`), `args.fs.readFile/writeFile/list/exists`,
+`args.db.query/exec`, `xml.parse` and `JSON`. All but the parsers are host
+calls executed by the backend (`src-tauri/src/capabilities/`), off the reader
+thread.
+
+| Call | Grant needed | Rules |
+|---|---|---|
+| `http` | `host:port` | http/https only; every redirect hop is checked; credentials headers stay with the first host; 10 MB, 20 s |
+| `fs` | folder, read and write separately | judged on the real path (symlinks followed); relative to the document's folder; text files ≤ 10 MB |
+| `db` | connection, as defined now | definitions live in `Document.connections` without secrets (`env:` / `file:` references); editing one asks again |
+
+A refused call fails with `permission required: …` and appears in the
+Permissions bar. Grants are stored in the app configuration directory keyed by
+document path (never in the `.fcx`); allowing or revoking restarts the script
+host. **Limit:** this gates the injected APIs only. The Bun script process is
+not sandboxed, so a hostile script can reach Bun's own file and process APIs.
+
+Built-ins: sources **Web data**, **File data**, **Database query** (output
+`data`, with a dotted-path selection and a refresh interval) and widgets
+**Table**, **Line**, **Pie**, **Bar chart**, **Gauge**, **Stat card**,
+**Value display**, fed through slot links.
+
 ## 6. Graphing API
 
 Script-side module (runs in the worker, no backend involvement):

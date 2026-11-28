@@ -71,6 +71,7 @@ export interface ActionContext {
   constructing: string | null;
   openComponents: () => void;
   openCommands: () => void;
+  openData: () => void;
   snap: boolean;
   toggleSnap: () => void;
   theme: AppTheme;
@@ -266,5 +267,13 @@ export function buildActionGroups(ctx: ActionContext) {
     ],
   };
 
-  return { file, draw, edit, objects, shapes, view };
+  const data: ActionGroup = {
+    id: "data",
+    label: "Data",
+    actions: [
+      { id: "data.connections", label: "Data access", icon: "database", title: "Database connections and script permissions", run: ctx.openData },
+    ],
+  };
+
+  return { file, draw, edit, objects, data, shapes, view };
 }

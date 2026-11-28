@@ -1,0 +1,141 @@
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::PathBuf;
+
+use firecanvas_core::{ConnectionDef, DbDriver};
+use serde_json::{json, Value};
+
+use super::*;
+use crate::script::env::test_env::TestEnv;
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("fc-cap-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.canonicalize().unwrap()
+}
+
+/// Grant whatever was asked for last.
+fn allow_pending(env: &TestEnv) -> String {
+    let mut permissions = env.state.permissions.lock().unwrap();
+    let request = permissions.list().pending.last().cloned().expect("a pending request");
+    permissions.grant(request.grant, None).unwrap();
+    request.label
+}
+
+#[test]
+fn files_need_a_grant_and_cannot_leave_the_folder() {
+    let env = TestEnv::new();
+    let dir = scratch("fs");
+    let inside = dir.join("granted");
+    std::fs::create_dir_all(&inside).unwrap();
+    std::fs::write(dir.join("secret.txt"), "s").unwrap();
+    std::fs::write(inside.join("a.txt"), "hello").unwrap();
+    std::os::unix::fs::symlink(dir.join("secret.txt"), inside.join("link.txt")).unwrap();
+    std::os::unix::fs::symlink(dir.join("new.txt"), inside.join("dangling.txt")).unwrap();
+    let call = |method: &str, params: Value| execute(&env, "fs", method, &params);
+    let file = |p: PathBuf| json!({ "path": p.display().to_string() });
+
+    let refused = call("readFile", file(inside.join("a.txt"))).unwrap_err();
+    assert!(refused.starts_with("permission required"), "{refused}");
+    assert_eq!(env.events().len(), 1);
+    call("readFile", file(inside.join("a.txt"))).unwrap_err();
+    assert_eq!(env.events().len(), 1, "asked once");
+    assert!(allow_pending(&env).ends_with("granted"));
+
+    assert_eq!(call("readFile", file(inside.join("a.txt"))).unwrap(), json!("hello"));
+    assert_eq!(call("list", file(inside.clone())).unwrap(), json!(["a.txt", "dangling.txt", "link.txt"]));
+    assert!(call("readFile", file(inside.join("link.txt"))).is_err(), "symlink out");
+    assert!(call("readFile", file(inside.join("../secret.txt"))).is_err(), "dot-dot out");
+    assert_eq!(call("exists", file(inside.join("nope"))).unwrap(), json!(false));
+
+    // reading does not grant writing
+    let write = |p: PathBuf| json!({ "path": p.display().to_string(), "content": "x" });
+    assert!(call("writeFile", write(inside.join("b.txt"))).is_err());
+    allow_pending(&env);
+    call("writeFile", write(inside.join("b.txt"))).unwrap();
+    assert!(call("writeFile", write(inside.join("dangling.txt"))).is_err());
+    assert!(!dir.join("new.txt").exists());
+    assert!(call("readFile", json!({ "path": "a.txt" })).unwrap_err().contains("save the document"));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A one-thread HTTP server answering `/go` with a redirect to `target`.
+fn serve(redirect_to: Option<String>) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().take(4) {
+            let mut stream = stream.unwrap();
+            let mut buffer = [0u8; 2048];
+            let n = stream.read(&mut buffer).unwrap();
+            let request = String::from_utf8_lossy(&buffer[..n]).into_owned();
+            let reply = match (&redirect_to, request.contains(" /go ")) {
+                (Some(to), true) => format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+                _ => "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 7\r\nConnection: close\r\n\r\n{\"v\":1}".to_string(),
+            };
+            stream.write_all(reply.as_bytes()).unwrap();
+        }
+    });
+    port
+}
+
+#[test]
+fn http_asks_per_host_including_redirect_targets() {
+    let env = TestEnv::new();
+    let other = serve(None);
+    let port = serve(Some(format!("http://127.0.0.1:{other}/data")));
+    let fetch = |url: String| execute(&env, "http", "fetch", &json!({ "url": url }));
+
+    assert!(fetch(format!("http://127.0.0.1:{port}/x")).is_err());
+    allow_pending(&env);
+    let ok = fetch(format!("http://127.0.0.1:{port}/x")).unwrap();
+    assert_eq!((ok["status"].as_u64(), ok["body"].as_str()), (Some(200), Some("{\"v\":1}")));
+
+    let blocked = fetch(format!("http://127.0.0.1:{port}/go")).unwrap_err();
+    assert!(blocked.contains(&other.to_string()), "{blocked}");
+    assert!(fetch("file:///etc/passwd".into()).unwrap_err().contains("only http"));
+}
+
+#[test]
+fn database_calls_need_a_grant_for_the_exact_definition() {
+    let env = TestEnv::new();
+    let dir = scratch("db");
+    let path = dir.join("t.sqlite");
+    std::fs::write(&path, "").unwrap();
+    let def = ConnectionDef::new("sales", DbDriver::Sqlite, "", path.display().to_string(), "");
+    env.state.doc.lock().unwrap().connections.push(def);
+    let call = |method: &str, sql: &str| {
+        execute(&env, "db", method, &json!({ "connection": "sales", "sql": sql, "params": [] }))
+    };
+
+    assert!(call("query", "select 1").unwrap_err().starts_with("permission required"));
+    assert!(allow_pending(&env).contains("SQLite file"));
+    call("exec", "create table t (region text, amount integer)").unwrap();
+    assert_eq!(call("exec", "insert into t values ('EU', 5)").unwrap()["affected"], json!(1));
+    let rows = call("query", "select * from t").unwrap();
+    assert_eq!(rows["rows"], json!([{ "region": "EU", "amount": 5 }]));
+
+    env.state.doc.lock().unwrap().connections[0].database = dir.join("other.sqlite").display().to_string();
+    assert!(call("query", "select 1").unwrap_err().starts_with("permission required"), "changed definition");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn grants_persist_per_document_path() {
+    let dir = scratch("store");
+    let doc = dir.join("a.fcx");
+    std::fs::write(&doc, "").unwrap();
+    let mut p = permissions::Permissions::default();
+    p.store = Some(dir.join("conf/permissions.json"));
+    let grant = Grant::Net { host: "example.org:443".into() };
+    p.grant(grant.clone(), Some(&doc)).unwrap();
+    p.open(None);
+    assert!(!p.allows(&grant));
+    p.open(Some(&doc));
+    assert!(p.allows(&grant));
+    p.revoke(&grant, Some(&doc)).unwrap();
+    p.open(Some(&doc));
+    assert!(!p.allows(&grant));
+    std::fs::remove_dir_all(dir).ok();
+}

@@ -25,8 +25,9 @@ use crate::registry::{
     InstanceAddChildArgs, LibraryImportArgs, InstanceDeleteArgs, InstanceTransformArgs, PathArgs,
     PropertySetArgs, PrototypeCreateArgs, PrototypeEditEnterArgs, PrototypeExplodeArgs,
     PrototypeInstantiateArgs, SelectionSetArgsCompat, InstanceConfigureArgs, LinkCreateArgs,
-    LinkDeleteArgs, SlotSetArgs,
+    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs,
 };
+use crate::capabilities;
 use crate::script::protocol::ChangedTrigger;
 use crate::script::supervisor::{DispatchTarget, ScriptSupervisor};
 use crate::script::templates;
@@ -157,7 +158,9 @@ pub fn document_get(state: State<AppState>) -> DocumentSnapshot {
     frames.sort_by_key(|f| (f.entity_id.unwrap_or(u64::MAX), f.script_id.clone()));
     let document = state.doc.lock().expect("document mutex poisoned").clone();
     let slot_values = prototypes::interface::snapshot_slots(&state, &document);
+    let permissions = state.permissions.lock().expect("permissions mutex poisoned").list();
     DocumentSnapshot {
+        permissions,
         slot_values,
         document,
         selection: state.selection.lock().expect("selection mutex poisoned").clone(),
@@ -977,6 +980,55 @@ pub fn commands_run(
                 notify_target(&supervisor, &state, DispatchTarget::Instance(instance));
             }
             // Called on every pointer move: no whole-document re-run.
+            emit_changed(&app, &id);
+            Ok(Value::Null)
+        }
+        "connection.save" => {
+            #[derive(serde::Deserialize)]
+            struct SaveArgs {
+                connection: firecanvas_core::ConnectionDef,
+                /// The name being edited, when it is not a new connection.
+                replaces: Option<String>,
+            }
+            let a: SaveArgs = from_args(args, &id)?;
+            ops::save_connection(&state, a.connection, a.replaces.as_deref())?;
+            emit_changed(&app, &id);
+            Ok(Value::Null)
+        }
+        "connection.delete" => {
+            let a: ConnectionNameArgs = from_args(args, &id)?;
+            ops::delete_connection(&state, &a.name)?;
+            emit_changed(&app, &id);
+            Ok(Value::Null)
+        }
+        "connection.test" => {
+            let a: ConnectionNameArgs = from_args(args, &id)?;
+            capabilities::test_connection(&state, &a.name)?;
+            Ok(Value::Null)
+        }
+        "permission.grant" | "permission.deny" | "permission.revoke" => {
+            #[derive(serde::Deserialize)]
+            struct GrantArgs {
+                grant: capabilities::Grant,
+            }
+            let a: GrantArgs = from_args(args, &id)?;
+            let path = state.file_path.lock().expect("path mutex poisoned").clone();
+            {
+                let mut permissions = state.permissions.lock().expect("permissions mutex poisoned");
+                match id.as_str() {
+                    "permission.grant" => permissions.grant(a.grant, path.as_deref())?,
+                    "permission.revoke" => permissions.revoke(&a.grant, path.as_deref())?,
+                    _ => permissions.deny(a.grant),
+                }
+            }
+            if id != "permission.deny" {
+                // scripts start over, so a call refused in onCreate is retried
+                supervisor.with(|s| {
+                    if let Some(s) = s {
+                        s.restart_for_document();
+                    }
+                });
+            }
             emit_changed(&app, &id);
             Ok(Value::Null)
         }

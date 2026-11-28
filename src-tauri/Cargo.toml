@@ -37,3 +37,7 @@ serde_json = "1"
 schemars = "1"
 # Domain model: document, entities, geometry, .fcx persistence.
 firecanvas-core = { path = "../crates/firecanvas-core" }
+ureq = "3"
+url = "2"
+firecanvas-db = { version = "0.1.0", path = "../crates/firecanvas-db" }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }

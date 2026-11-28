@@ -75,6 +75,12 @@ export async function onScriptFrames(
   return unlisten;
 }
 
+/** A script asked for a permission it does not have. */
+export async function onPermissionsChanged(cb: () => void): Promise<() => void> {
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen("permissions-changed", cb);
+}
+
 /** A script published new output slot values. */
 export async function onSlotValues(cb: () => void): Promise<() => void> {
   const { listen } = await import("@tauri-apps/api/event");

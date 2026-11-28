@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use firecanvas_core::{Camera, Document, DrawCmd, EntityId, InstanceId, SelectionTarget};
 
+use crate::capabilities::permissions::{PermissionList, Permissions};
 use crate::script::protocol::{UiNode, UiPlacement};
 
 /// Size of the canvas viewport in screen pixels. Reported by the front-end
@@ -48,6 +49,8 @@ pub struct AppState {
     /// event; the UI paints scripted drawables from it (instances' frames are
     /// keyed/painted by instance id).
     pub script_frames: Mutex<HashMap<String, ScriptFrameState>>,
+    /// What the open document's scripts are allowed to do (D-029).
+    pub permissions: Mutex<Permissions>,
     /// Slot output values (D-028) — runtime state of the open document.
     pub slots: Mutex<SlotState>,
 }
@@ -73,6 +76,7 @@ impl AppState {
             viewport: Mutex::new(ViewportSize::default()),
             script_frames: Mutex::new(HashMap::new()),
             slots: Mutex::new(SlotState::default()),
+            permissions: Mutex::new(Permissions::default()),
         }
     }
 
@@ -144,6 +148,8 @@ pub struct DocumentSnapshot {
     /// Per-scripted-entity latest drawables / UI trees / errors, ordered by
     /// entity id for stable diffs on the front-end.
     pub script_frames: Vec<ScriptFrameState>,
+    /// Granted and requested script permissions.
+    pub permissions: PermissionList,
     /// Current input and output values of every instance that has slots.
     pub slot_values: HashMap<InstanceId, InstanceSlots>,
 }

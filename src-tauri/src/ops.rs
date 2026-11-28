@@ -38,6 +38,7 @@ pub fn new_document(state: &AppState) {
     state.selection.lock().expect("selection mutex poisoned").clear();
     state.script_frames.lock().expect("frames mutex poisoned").clear();
     *state.slots.lock().expect("slots mutex poisoned") = Default::default();
+    state.permissions.lock().expect("permissions mutex poisoned").open(None);
 }
 
 /// Load a `.fcx` file into the open document (core persistence).
@@ -50,6 +51,7 @@ pub fn open_document(state: &AppState, path: &Path) -> Result<(), String> {
     state.selection.lock().expect("selection mutex poisoned").clear();
     state.script_frames.lock().expect("frames mutex poisoned").clear();
     *state.slots.lock().expect("slots mutex poisoned") = Default::default();
+    state.permissions.lock().expect("permissions mutex poisoned").open(Some(path));
     Ok(())
 }
 
@@ -68,6 +70,10 @@ pub fn save_document(state: &AppState, path: Option<&Path>) -> Result<String, St
     let doc = state.doc.lock().expect("document mutex poisoned");
     save_document_file(&doc, &target)
         .map_err(|e| format!("failed to save {}: {e}", target.display()))?;
+    // grants given while the document was unsaved (or under another name) follow it
+    if let Err(e) = state.permissions.lock().expect("permissions mutex poisoned").persist(Some(&target)) {
+        eprintln!("[firecanvas] {e}");
+    }
     drop(doc);
     *state.file_path.lock().expect("path mutex poisoned") = Some(target.clone());
     Ok(target.display().to_string())
@@ -496,6 +502,45 @@ pub fn reorder(state: &AppState, targets: &[SelectionTarget], to_front: bool) {
     let (picked, rest): (Vec<_>, Vec<_>) =
         std::mem::take(&mut doc.instances).into_iter().partition(|n| picked_instance(n.id));
     doc.instances = if to_front { [rest, picked].concat() } else { [picked, rest].concat() };
+}
+
+// ------------------------------------------------------------- connections
+
+/// Add a connection, or replace the one named `replaces`. Names are unique.
+pub fn save_connection(
+    state: &AppState,
+    def: firecanvas_core::ConnectionDef,
+    replaces: Option<&str>,
+) -> Result<(), String> {
+    if def.name.trim().is_empty() {
+        return Err("a connection needs a name".into());
+    }
+    if def.database.trim().is_empty() {
+        return Err("a connection needs a database (for SQLite: the file path)".into());
+    }
+    if !def.secret_ref.is_empty() && !def.secret_ref.starts_with("env:") && !def.secret_ref.starts_with("file:") {
+        return Err("the password reference must be env:VARIABLE or file:/path — never the password itself".into());
+    }
+    let mut doc = state.doc.lock().expect("document mutex poisoned");
+    let old = replaces.unwrap_or(&def.name).to_string();
+    if def.name != old && doc.connections.iter().any(|c| c.name == def.name) {
+        return Err(format!("there is already a connection named '{}'", def.name));
+    }
+    match doc.connections.iter_mut().find(|c| c.name == old) {
+        Some(existing) => *existing = def,
+        None => doc.connections.push(def),
+    }
+    Ok(())
+}
+
+pub fn delete_connection(state: &AppState, name: &str) -> Result<(), String> {
+    let mut doc = state.doc.lock().expect("document mutex poisoned");
+    let before = doc.connections.len();
+    doc.connections.retain(|c| c.name != name);
+    if doc.connections.len() == before {
+        return Err(format!("no connection named '{name}'"));
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------------ camera

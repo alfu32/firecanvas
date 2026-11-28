@@ -51,8 +51,10 @@ struct Builtin {
     inputs: &'static [(&'static str, &'static str)],
     outputs: &'static [(&'static str, &'static str)],
     refresh_ms: Option<u32>,
+    /// Top-level helpers the body uses.
+    helpers: &'static str,
     /// Body of `draw(args)`; sees `w`, `h`, `style`, `num(key, default)`,
-    /// `handle(key)`.
+    /// `handle(key)`. A body that awaits makes `draw` async.
     body: &'static str,
 }
 
@@ -69,6 +71,57 @@ const ARROWS: &str = "Arrows";
 const DIAGRAM: &str = "Diagram";
 const DASHBOARD: &str = "Dashboard";
 const INPUTS: &str = "Inputs";
+const DATA: &str = "Data";
+
+
+/// `numbers(source, field)`: a list, comma separated text or rows → numbers.
+const SERIES: &str = r##"const list = (source) => Array.isArray(source) ? source
+  : Array.isArray(source?.rows) ? source.rows
+  : typeof source === "string" ? source.split(",") : [];
+const numberOf = (item, field) => {
+  if (item === null || typeof item !== "object") return Number(item);
+  if (field) return Number(item[field]);
+  return Number(Object.values(item).find((v) => typeof v === "number"));
+};
+const numbers = (source, field) => list(source).map((v) => numberOf(v, field)).filter(Number.isFinite);
+const label = (x, y, content, size = 12, color = "#0f172aff", weight = 400) =>
+  canvas.text(x, y, String(content), { size, color, weight });"##;
+
+/// Data sources: `refresh(args, key, load)` reloads when the inputs of the
+/// load change or the interval passed, keeps the last good data, publishes it
+/// and draws a status card.
+const SOURCE: &str = r##"const cache = new Map();
+const pick = (data, path) => String(path ?? "").split(".").filter(Boolean)
+  .reduce((value, key) => value?.[key], data);
+const parse = (format, content) =>
+  format === "json" ? JSON.parse(content)
+  : format === "xml" ? xml.parse(content)
+  : format === "lines" ? content.split("\n").filter(Boolean)
+  : content;
+async function refresh(args, key, load, w, h, style) {
+  const every = Math.max(1, Number(args.properties.interval) || 30) * 1000;
+  let last = cache.get(args.id);
+  if (key && (!last || last.key !== key || Date.now() - last.at >= every)) {
+    last = { key, at: Date.now(), data: last?.key === key ? last.data : undefined, error: null };
+    try {
+      last.data = await load();
+    } catch (e) {
+      last.error = String(e.message ?? e);
+    }
+    cache.set(args.id, last);
+  }
+  const selected = pick(last?.data, args.properties.path);
+  args.outputs.data = selected === undefined ? null : selected;
+  const size = Array.isArray(selected) ? `${selected.length} items` : selected === undefined ? "no data" : "ready";
+  const status = !key ? "set it up in Properties" : last?.error ?? `${size} · ${new Date(last.at).toLocaleTimeString()}`;
+  const fit = Math.max(8, Math.floor((w - 24) / 6.5));
+  return [
+    canvas.rect(0, 0, w, h, { fill: style.fill, stroke: last?.error ? "#dc2626ff" : style.color, strokeWidth: style.width, radius: 8 }),
+    canvas.text(12, 22, String(args.properties.title), { size: 13, color: "#0f172aff", weight: 700 }),
+    ...[0, 1, 2].map((i) => status.slice(i * fit, (i + 1) * fit)).filter(Boolean).map((line, i) =>
+      canvas.text(12, 42 + i * 15, line, { size: 11, color: last?.error ? "#b91c1cff" : "#475569ff" })),
+  ];
+}"##;
 
 const BUILTINS: &[Builtin] = &[
     Builtin {
@@ -82,6 +135,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"return canvas.rect(0, 0, w, h, { fill: style.fill, stroke: style.color, strokeWidth: style.width, radius: Math.max(0, Math.min(w / 2, h / 2, handle("radius")[0])) });"#,
     },
     Builtin {
@@ -95,6 +149,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"return poly(ring(64, w / 2, h / 2, w / 2, h / 2));"#,
     },
     Builtin {
@@ -108,6 +163,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"return poly([[w / 2, 0], [w, h], [0, h]]);"#,
     },
     Builtin {
@@ -121,6 +177,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"return poly([[0, 0], [w, h], [0, h]]);"#,
     },
     Builtin {
@@ -134,6 +191,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"const n = Math.max(3, Math.min(64, Math.round(num("sides", 6))));
   return poly(ring(n, w / 2, h / 2, w / 2, h / 2));"#,
     },
@@ -148,6 +206,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"const n = Math.max(3, Math.min(64, Math.round(num("points", 5))));
   const [ix, iy] = handle("inner");
   const k = Math.max(0.05, Math.min(1, Math.hypot((ix - w / 2) / (w / 2 || 1), (iy - h / 2) / (h / 2 || 1))));
@@ -170,6 +229,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"const x1 = Math.max(0, Math.min(w * 0.475, handle("arm")[0])), x2 = w - x1, y1 = (x1 * h) / (w || 1), y2 = h - y1;
   return poly([[x1, 0], [x2, 0], [x2, y1], [w, y1], [w, y2], [x2, y2], [x2, h], [x1, h], [x1, y2], [0, y2], [0, y1], [x1, y1]]);"#,
     },
@@ -184,6 +244,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"const d = Math.max(0, Math.min(w, w - handle("head")[0]));
   return poly([[0, h * 0.28], [w - d, h * 0.28], [w - d, 0], [w, h / 2], [w - d, h], [w - d, h * 0.72], [0, h * 0.72]]);"#,
     },
@@ -198,6 +259,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"const d = Math.max(0, Math.min(w / 2, handle("head")[0]));
   return poly([[0, h / 2], [d, 0], [d, h * 0.28], [w - d, h * 0.28], [w - d, 0], [w, h / 2], [w - d, h], [w - d, h * 0.72], [d, h * 0.72], [d, h]]);"#,
     },
@@ -212,6 +274,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"const d = Math.max(0, Math.min(w / 2, w - handle("depth")[0]));
   return poly([[0, 0], [w - d, 0], [w, h / 2], [w - d, h], [0, h], [d, h / 2]]);"#,
     },
@@ -226,6 +289,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"return poly([[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]]);"#,
     },
     Builtin {
@@ -239,6 +303,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"const d = Math.max(0, Math.min(w, handle("skew")[0]));
   return poly([[d, 0], [w, 0], [w - d, h], [0, h]]);"#,
     },
@@ -253,6 +318,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"const d = Math.max(0, Math.min(w / 2, handle("inset")[0]));
   return poly([[d, 0], [w - d, 0], [w, h], [0, h]]);"#,
     },
@@ -267,6 +333,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"const b = h * 0.77;
   const [tx, ty] = handle("tail");
   return poly([[0, 0], [w, 0], [w, b], [w * 0.4, b], [tx, ty], [w * 0.22, b], [0, b]]);"#,
@@ -282,6 +349,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"const ry = Math.min(h / 4, w / 5);
   const arc = (cy, from, to) => Array.from({ length: 25 }, (_, i) => {
     const a = from + ((to - from) * i) / 24;
@@ -303,6 +371,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[("value", "Value")],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r##"const fed = Number(args.inputs.value ?? NaN);
   const value = Number.isFinite(fed) ? fed : num("value", 0), delta = num("delta", 0);
   return [
@@ -318,13 +387,14 @@ const BUILTINS: &[Builtin] = &[
         category: DASHBOARD,
         size: (260, 160),
         base: ConstructionBase::Box,
-        properties: &[Prop::Text("values", "Values (comma separated)", "4,8,6,11,9")],
+        properties: &[Prop::Text("values", "Values (comma separated)", "4,8,6,11,9"), Prop::Text("field", "Field of each row", "")],
         hotspot: None,
         inputs: &[("values", "Values")],
         outputs: &[],
         refresh_ms: None,
+        helpers: SERIES,
         body: r##"const source = args.inputs.values ?? args.properties.values ?? "";
-  const data = (Array.isArray(source) ? source : String(source).split(",")).map(Number).filter(Number.isFinite);
+  const data = numbers(source, args.properties.field);
   const max = Math.max(1, ...data), gap = 8, bw = (w - gap * (data.length + 1)) / Math.max(1, data.length);
   return [
     canvas.rect(0, 0, w, h, { fill: "#ffffffff", stroke: style.color, strokeWidth: style.width, radius: 8 }),
@@ -345,6 +415,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[("value", "Value")],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r##"const value = args.inputs.value;
   const shown = value === null || value === undefined ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
   return [
@@ -364,6 +435,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[],
         refresh_ms: Some(1000),
+        helpers: "",
         body: r##"const now = new Date();
   const shown = { time: now.toLocaleTimeString(), date: now.toLocaleDateString(), iso: now.toISOString() };
   return [
@@ -382,6 +454,7 @@ const BUILTINS: &[Builtin] = &[
         inputs: &[],
         outputs: &[("value", "Value")],
         refresh_ms: None,
+        helpers: "",
         body: r##"const min = num("min", 0), max = num("max", 100);
   const t = Math.max(0, Math.min(1, (handle("knob")[0] - 10) / Math.max(1, w - 20)));
   const value = Math.round(min + t * (max - min));
@@ -394,10 +467,184 @@ const BUILTINS: &[Builtin] = &[
     canvas.text(0, h / 2 - 14, `${args.properties.title}: ${value}`, { size: 13, color: "#0f172aff" }),
   ];"##,
     },
+    Builtin {
+        key: "table",
+        name: "Table",
+        category: DASHBOARD,
+        size: (360, 180),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Table")],
+        hotspot: None,
+        inputs: &[("rows", "Rows")],
+        outputs: &[],
+        refresh_ms: None,
+        helpers: SERIES,
+        body: r##"const rows = list(args.inputs.rows);
+  const named = rows.some((r) => r !== null && typeof r === "object" && !Array.isArray(r));
+  const columns = args.inputs.rows?.columns
+    ?? (named ? [...new Set(rows.flatMap((r) => Object.keys(r ?? {})))] : rows[0] && Array.isArray(rows[0]) ? rows[0].map((_, i) => `#${i + 1}`) : ["value"]);
+  const cells = (r) => Array.isArray(r) ? r : r !== null && typeof r === "object" ? columns.map((c) => r[c]) : [r];
+  const cw = w / Math.max(1, columns.length), fit = Math.max(1, Math.floor((cw - 10) / 7));
+  const show = (v) => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v)).slice(0, fit);
+  const visible = Math.max(0, Math.floor((h - 48) / 18));
+  return [
+    canvas.rect(0, 0, w, h, { fill: "#ffffffff", stroke: style.color, strokeWidth: style.width, radius: 6 }),
+    label(8, 16, args.properties.title, 13, "#0f172aff", 700),
+    canvas.rect(1, 24, w - 2, 20, { fill: style.fill }),
+    ...columns.map((c, i) => label(8 + i * cw, 38, show(c), 11, "#0f172aff", 700)),
+    ...rows.slice(0, visible).flatMap((r, y) => cells(r).slice(0, columns.length).map((v, x) => label(8 + x * cw, 58 + y * 18, show(v), 11))),
+    ...(rows.length > visible ? [label(w - 90, 16, `${visible} of ${rows.length}`, 10, "#64748bff")] : []),
+  ];"##,
+    },
+    Builtin {
+        key: "line-chart",
+        name: "Line chart",
+        category: DASHBOARD,
+        size: (280, 160),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Trend"), Prop::Text("values", "Values (comma separated)", "3,5,4,8,7,10"), Prop::Text("field", "Field of each row", "")],
+        hotspot: None,
+        inputs: &[("values", "Values")],
+        outputs: &[],
+        refresh_ms: None,
+        helpers: SERIES,
+        body: r##"const data = numbers(args.inputs.values ?? args.properties.values, args.properties.field);
+  const low = Math.min(0, ...data), high = Math.max(low + 1, ...data);
+  const x = (i) => 12 + (i * (w - 24)) / Math.max(1, data.length - 1);
+  const y = (v) => h - 12 - ((v - low) / (high - low)) * (h - 40);
+  return [
+    canvas.rect(0, 0, w, h, { fill: "#ffffffff", stroke: style.color, strokeWidth: style.width, radius: 8 }),
+    label(10, 18, args.properties.title, 13, "#0f172aff", 700),
+    label(w - 70, 18, data.length ? data[data.length - 1] : "no data", 13),
+    canvas.line(12, y(0), w - 12, y(0), { color: "#cbd5e1ff", width: 1 }),
+    ...(data.length > 1 ? [canvas.path(data.map((v, i) => [x(i), y(v)]), { color: style.color, width: Math.max(1, style.width) })] : []),
+    ...data.map((v, i) => canvas.circle(x(i), y(v), 2.5, { fill: style.color })),
+  ];"##,
+    },
+    Builtin {
+        key: "pie-chart",
+        name: "Pie chart",
+        category: DASHBOARD,
+        size: (260, 180),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Share"), Prop::Text("values", "Values (comma separated)", "5,3,2"), Prop::Text("field", "Value field of each row", ""), Prop::Text("name", "Name field of each row", "")],
+        hotspot: None,
+        inputs: &[("values", "Values")],
+        outputs: &[],
+        refresh_ms: None,
+        helpers: SERIES,
+        body: r##"const source = args.inputs.values ?? args.properties.values;
+  const items = list(source).map((r, i) => ({ value: numberOf(r, args.properties.field), name: String(r?.[args.properties.name] ?? `#${i + 1}`) }))
+    .filter((s) => Number.isFinite(s.value) && s.value > 0);
+  const total = items.reduce((sum, s) => sum + s.value, 0);
+  const colors = ["#2563ebff", "#16a34aff", "#f59e0bff", "#dc2626ff", "#7c3aedff", "#0891b2ff", "#db2777ff", "#65a30dff"];
+  const r = Math.max(10, Math.min((h - 40) / 2, w / 4)), cx = r + 12, cy = 28 + r;
+  let angle = -Math.PI / 2;
+  const slices = items.map((s, i) => {
+    const to = angle + (s.value / total) * Math.PI * 2;
+    const steps = Math.max(2, Math.ceil((to - angle) * 20));
+    const arc = Array.from({ length: steps + 1 }, (_, k) => {
+      const a = angle + ((to - angle) * k) / steps;
+      return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+    });
+    angle = to;
+    return canvas.path([[cx, cy], ...arc], { close: true, fill: colors[i % colors.length], color: "#ffffffff", width: 1 });
+  });
+  return [
+    canvas.rect(0, 0, w, h, { fill: "#ffffffff", stroke: style.color, strokeWidth: style.width, radius: 8 }),
+    label(10, 18, args.properties.title, 13, "#0f172aff", 700),
+    ...slices,
+    ...items.slice(0, Math.floor((h - 30) / 16)).flatMap((s, i) => [
+      canvas.rect(cx + r + 14, 30 + i * 16, 9, 9, { fill: colors[i % colors.length] }),
+      label(cx + r + 28, 39 + i * 16, `${s.name} ${Math.round((100 * s.value) / total)}%`, 11),
+    ]),
+  ];"##,
+    },
+    Builtin {
+        key: "gauge",
+        name: "Gauge",
+        category: DASHBOARD,
+        size: (200, 130),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Load"), Prop::Number("value", "Value", 40.0), Prop::Number("min", "Minimum", 0.0), Prop::Number("max", "Maximum", 100.0)],
+        hotspot: None,
+        inputs: &[("value", "Value")],
+        outputs: &[],
+        refresh_ms: None,
+        helpers: SERIES,
+        body: r##"const fed = Number(args.inputs.value ?? NaN);
+  const value = Number.isFinite(fed) ? fed : num("value", 0);
+  const min = num("min", 0), max = num("max", 100);
+  const t = Math.max(0, Math.min(1, (value - min) / (max - min || 1)));
+  const r = Math.max(10, Math.min(w / 2 - 14, h - 52)), cx = w / 2, cy = h - 24;
+  const arc = (to) => Array.from({ length: 41 }, (_, i) => {
+    const a = Math.PI + (Math.PI * to * i) / 40;
+    return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+  });
+  return [
+    canvas.rect(0, 0, w, h, { fill: "#ffffffff", stroke: style.color, strokeWidth: style.width, radius: 8 }),
+    label(10, 18, args.properties.title, 13, "#0f172aff", 700),
+    canvas.path(arc(1), { color: "#e2e8f0ff", width: 10 }),
+    ...(t > 0 ? [canvas.path(arc(t), { color: style.color, width: 10 })] : []),
+    label(cx - 14, cy, Math.round(value * 100) / 100, 20, "#0f172aff", 700),
+  ];"##,
+    },
+    Builtin {
+        key: "http-source",
+        name: "Web data",
+        category: DATA,
+        size: (240, 90),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Web data"), Prop::Text("url", "URL", ""), Prop::Choice("format", "Format", &["json", "xml", "text", "lines"]), Prop::Text("path", "Select (e.g. items.0.price)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
+        hotspot: None,
+        inputs: &[],
+        outputs: &[("data", "Data")],
+        refresh_ms: Some(1000),
+        helpers: SOURCE,
+        body: r##"const url = String(args.properties.url ?? "").trim();
+  const format = args.properties.format;
+  return await refresh(args, url && `${format}\n${url}`, async () => {
+    const response = await args.http.fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
+    return parse(format, await response.text());
+  }, w, h, style);"##,
+    },
+    Builtin {
+        key: "file-source",
+        name: "File data",
+        category: DATA,
+        size: (240, 90),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "File data"), Prop::Text("file", "File path", ""), Prop::Choice("format", "Format", &["json", "xml", "text", "lines"]), Prop::Text("path", "Select (e.g. items.0.price)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
+        hotspot: None,
+        inputs: &[],
+        outputs: &[("data", "Data")],
+        refresh_ms: Some(1000),
+        helpers: SOURCE,
+        body: r##"const file = String(args.properties.file ?? "").trim();
+  const format = args.properties.format;
+  return await refresh(args, file && `${format}\n${file}`, async () => parse(format, await args.fs.readFile(file)), w, h, style);"##,
+    },
+    Builtin {
+        key: "sql-source",
+        name: "Database query",
+        category: DATA,
+        size: (240, 90),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Database query"), Prop::Text("connection", "Connection name", ""), Prop::Text("sql", "SQL query", ""), Prop::Text("path", "Select (e.g. items.0.price)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
+        hotspot: None,
+        inputs: &[],
+        outputs: &[("data", "Data")],
+        refresh_ms: Some(1000),
+        helpers: SOURCE,
+        body: r##"const connection = String(args.properties.connection ?? "").trim();
+  const sql = String(args.properties.sql ?? "").trim();
+  return await refresh(args, connection && sql && `${connection}\n${sql}`, async () => (await args.db.query(connection, sql)).rows, w, h, style);"##,
+    },
 ];
 
 fn default_fill(category: &str) -> &'static str {
-    if category == DASHBOARD || category == INPUTS {
+    if category == DASHBOARD || category == INPUTS || category == DATA {
         "#bfdbfeff"
     } else {
         "#93c5fdff"
@@ -481,6 +728,10 @@ fn script(b: &Builtin) -> String {
     let base = format!("{:?}", b.base).to_lowercase();
     let steps = b.hotspot.map(|s| format!(", {}", js(s.key))).unwrap_or_default();
     top.push(format!("$CONSTRUCTION({}{steps}); // clicks that place a new one", js(&base)));
+    if !b.helpers.is_empty() {
+        top.push(format!("\n{}", b.helpers));
+    }
+    let draw = if b.body.contains("await ") { "async function" } else { "function" };
 
     let mut declared: Vec<String> =
         all_properties(b.size, fill, b.properties).iter().map(declaration).collect();
@@ -503,7 +754,7 @@ import {{ canvas }} from "firecanvas";
 
 {top}
 
-function draw(args) {{
+{draw} draw(args) {{
   const num = (key, fallback) => {{
     const v = Number(args.properties[key] ?? fallback);
     return Number.isFinite(v) ? v : fallback;
@@ -623,6 +874,7 @@ pub fn create_blank(state: &AppState, name: &str) -> PrototypeId {
         inputs: &[],
         outputs: &[],
         refresh_ms: None,
+        helpers: "",
         body: r#"return poly([[0, 0], [w, 0], [w, h], [0, h]]);"#,
     };
     let prototype = Prototype { name: name.to_string(), ..definition(&blank) };

@@ -7,6 +7,7 @@
 //! The Bun script sidecar ([`script::supervisor`]) is spawned per open
 //! document and talks JSON-lines RPC over stdio.
 
+mod capabilities;
 mod commands;
 mod ops;
 mod prototypes;
@@ -24,6 +25,13 @@ pub fn run() {
         .manage(state::AppState::new())
         .manage(script::supervisor::ScriptSupervisor::new())
         .setup(|app| {
+            // grants persist in the app's configuration directory (D-029)
+            if let Some(config) = dirs::config_dir() {
+                use tauri::Manager;
+                let state = app.state::<state::AppState>();
+                let mut permissions = state.permissions.lock().expect("permissions mutex poisoned");
+                permissions.store = Some(config.join("firecanvas").join("permissions.json"));
+            }
             // One document is open from the start (M5 single-document model)
             // → spawn its sidecar now; scripted entities dispatch on `ready`.
             use tauri::Manager;

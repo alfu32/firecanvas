@@ -23,7 +23,7 @@ function tabGroups(tab: Tab, g: Groups): ActionGroup[] {
     case "Insert":
       return [g.draw, ...g.shapes];
     case "Objects":
-      return [g.objects];
+      return [g.objects, g.data];
     case "View":
       return [g.view];
   }
