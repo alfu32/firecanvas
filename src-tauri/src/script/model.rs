@@ -677,7 +677,7 @@ mod tests {
     /// Prototype + one root instance with an Instance-mode hotspot `pointer`
     /// (reference [5, 0]) and a Prototype-mode hotspot `shared`.
     fn seed_prototype_instance(env: &TestEnv) -> (u64, u64) {
-        use firecanvas_core::{Entity, HotspotDef, HotspotMode, Prototype};
+        use firecanvas_core::{HotspotDef, HotspotMode, Prototype};
         let mut doc = env.state.doc.lock().unwrap();
         let proto = Prototype {
             id: 0,

@@ -35,6 +35,7 @@ import {
   setInstanceHotspot,
 } from "@/prototypes/api";
 import type { Entity, InstanceNode, PrototypeSummary, Snapshot } from "@/types";
+import { selectionTarget } from "@/types";
 import type { Tool } from "@/components/Toolbar";
 import {
   ROTATE_SNAP_STEP,
@@ -820,14 +821,14 @@ export function CanvasView({
           const ids = selection.includes(hit.id)
             ? selection.filter((id) => id !== hit.id)
             : [...selection, hit.id];
-          void runCommand("selection.set", { ids })
+          void runCommand("selection.set", { targets: ids.map((id) => selectionTarget("entity", id)) })
             .then(onCommandRun)
             .catch(() => {});
           return;
         }
         if (!selection.includes(hit.id)) {
           // plain click on an unselected entity: select it and start moving it
-          void runCommand("selection.set", { ids: [hit.id] }).catch(() => {});
+          void runCommand("selection.set", { targets: [selectionTarget("entity", hit.id)] }).catch(() => {});
           // §5.4 selection is one target set: entity click clears instances
           if (!ev.shiftKey && (selectedInstances?.length ?? 0) > 0) onInstanceSelectionChange?.([]);
         }
@@ -856,7 +857,7 @@ export function CanvasView({
         // selection is one §5.4 target set: clicking an instance clears the
         // backend's entity selection (kept when shift-adding).
         if (!ev.shiftKey && selection.length > 0) {
-          void runCommand("selection.set", { ids: [] }).catch(() => {});
+          void runCommand("selection.set", { targets: [] }).catch(() => {});
         }
         const starts = new Map<number, [number, number]>();
         for (const id of next) {
@@ -1146,7 +1147,7 @@ export function CanvasView({
           if (dragPx < SELECT_CLICK_THRESHOLD_PX) {
             // plain click on empty space → clear (shift-click keeps selection)
             if (!drag.additive) {
-              void runCommand("selection.set", { ids: [] })
+              void runCommand("selection.set", { targets: [] })
                 .then(onCommandRun)
                 .catch(() => {});
               onInstanceSelectionChange?.([]);
@@ -1161,7 +1162,7 @@ export function CanvasView({
           };
           const hitIds = entities.filter((e) => marqueeIntersects(e, rect)).map((e) => e.id);
           const ids = drag.additive ? Array.from(new Set([...(snapshot?.selection ?? []), ...hitIds])) : hitIds;
-          void runCommand("selection.set", { ids })
+          void runCommand("selection.set", { targets: ids.map((id) => selectionTarget("entity", id)) })
             .then(onCommandRun)
             .catch(() => {});
           // M16 (16.5): the window select includes instances whose resolved

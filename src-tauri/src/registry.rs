@@ -71,6 +71,30 @@ pub struct SelectionSetArgs {
     pub targets: Vec<firecanvas_core::SelectionTarget>,
 }
 
+/// Lenient arg shape for `selection.set` (M16 integration fix): the canonical
+/// wire is `{targets: [{type, id}]}`, but the M14 UI shipped `{ids: [n]}`
+/// (entity ids). Accept both — `ids` maps to entity targets — so older
+/// clients and scripts keep working.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(untagged)]
+pub enum SelectionSetArgsCompat {
+    Targets(SelectionSetArgs),
+    /// M14 legacy: plain entity ids.
+    LegacyIds { ids: Vec<u64> },
+}
+
+impl SelectionSetArgsCompat {
+    pub fn into_targets(self) -> Vec<firecanvas_core::SelectionTarget> {
+        match self {
+            Self::Targets(a) => a.targets,
+            Self::LegacyIds { ids } => ids
+                .into_iter()
+                .map(|id| firecanvas_core::SelectionTarget::Entity { id })
+                .collect(),
+        }
+    }
+}
+
 /// Hand-built schema for [`SelectionSetArgs`] (core type, no schemars).
 fn selection_set_schema() -> Value {
     serde_json::json!({
@@ -80,9 +104,14 @@ fn selection_set_schema() -> Value {
                 "type": "array",
                 "items": { "type": "object" },
                 "description": "SelectionTarget objects: {\"type\":\"entity\"|\"instance\",\"id\":n}"
+            },
+            "ids": {
+                "type": "array",
+                "items": { "type": "integer", "minimum": 0 },
+                "description": "Legacy (M14): entity ids; same as entity targets"
             }
         },
-        "required": ["targets"]
+        "anyOf": [ { "required": ["targets"] }, { "required": ["ids"] } ]
     })
 }
 
@@ -568,5 +597,29 @@ mod tests {
                 c.id
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod selection_compat_tests {
+    use super::*;
+    use firecanvas_core::SelectionTarget;
+    use serde_json::json;
+
+    #[test]
+    fn compat_parses_targets_and_legacy_ids() {
+        let a: SelectionSetArgsCompat = serde_json::from_value(
+            json!({ "targets": [ { "type": "instance", "id": 3 } ] }),
+        )
+        .unwrap();
+        assert_eq!(a.into_targets(), vec![SelectionTarget::Instance { id: 3 }]);
+        let b: SelectionSetArgsCompat = serde_json::from_value(json!({ "ids": [1, 2] })).unwrap();
+        assert_eq!(
+            b.into_targets(),
+            vec![SelectionTarget::Entity { id: 1 }, SelectionTarget::Entity { id: 2 }]
+        );
+        let c: SelectionSetArgsCompat = serde_json::from_value(json!({ "targets": [] })).unwrap();
+        assert!(c.into_targets().is_empty());
+        assert!(serde_json::from_value::<SelectionSetArgsCompat>(json!({})).is_err());
     }
 }

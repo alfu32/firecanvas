@@ -26,7 +26,7 @@ first, then the code. Architecture & milestone definitions live in
 ## Verification commands
 
 - Core: `cargo test -p firecanvas-core` (42 tests)
-- Backend + e2e (real Bun sidecar): `cargo test -p firecanvas` (90 tests,
+- Backend + e2e (real Bun sidecar): `cargo test -p firecanvas` (91 tests,
   incl. sidecar + packaged-cache e2e; self-skip only when bun is absent)
 - UI: `cd ui && bunx --bun tsc -b && bun run build`
 - Script host: `cd script-runtime && bun test` (107 tests) + `./build.sh`
@@ -81,6 +81,15 @@ Interactive UX review of M14 by the user still pending.
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- **2026-11-28 (session 7 — finish M16 selection fix):** picked up an
+  unfinished uncommitted change: `selection.set` moved to
+  `{targets:[{type,id}]}` (M16) but the UI still sent `{ids}`. UI now sends
+  targets (CanvasView, via `selectionTarget`); backend accepts both shapes
+  (`SelectionSetArgsCompat`; JSON schema now has `ids` + anyOf — note the
+  minimal validator ignores anyOf, the typed parse rejects `{}`). Added
+  tests (compat parse, schema). Verified: cargo test -p firecanvas (91),
+  core (42), bun test (107), tsc -b + vite build green.
 
 - **2026-11-28 (session 6 — M16 + v0.1.0 release):** (a) **v0.1.0 released** —
   release CI fixed across 3 rounds (run evidence: 46094668176 → missing ui

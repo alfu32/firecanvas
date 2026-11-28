@@ -24,7 +24,7 @@ use crate::registry::{
     self, registry, ComponentCreateArgs, EntityCreateArgs, EntityIdArgs, HotspotSetArgs,
     InstanceAddChildArgs, InstanceDeleteArgs, InstanceTransformArgs, PathArgs,
     PropertySetArgs, PrototypeCreateArgs, PrototypeEditEnterArgs, PrototypeExplodeArgs,
-    PrototypeInstantiateArgs, SelectionSetArgs,
+    PrototypeInstantiateArgs, SelectionSetArgsCompat,
 };
 use crate::script::protocol::ChangedTrigger;
 use crate::script::supervisor::{DispatchTarget, ScriptSupervisor};
@@ -665,8 +665,8 @@ pub fn commands_run(
             Ok(json!({ "deleted": removed }))
         }
         "selection.set" => {
-            let a: SelectionSetArgs = from_args(args, &id)?;
-            ops::set_selection(&state, a.targets);
+            let a: SelectionSetArgsCompat = from_args(args, &id)?;
+            ops::set_selection(&state, a.into_targets());
             emit_changed(&app, &id);
             Ok(Value::Null)
         }
@@ -1145,8 +1145,11 @@ mod tests {
             .is_ok()
         );
         assert!(validate(&json!({ "targets": [] }), &cmd.args, "args").is_ok());
-        // targets is required.
-        assert!(validate(&json!({}), &cmd.args, "args").is_err());
+        // (`{}` passes the minimal validator, which ignores anyOf; the typed
+        // SelectionSetArgsCompat parse rejects it — see registry tests.)
         assert!(validate(&json!({ "targets": 5 }), &cmd.args, "args").is_err());
+        // legacy M14 shape still validates; bad ids don't.
+        assert!(validate(&json!({ "ids": [1, 2] }), &cmd.args, "args").is_ok());
+        assert!(validate(&json!({ "ids": ["a"] }), &cmd.args, "args").is_err());
     }
 }
