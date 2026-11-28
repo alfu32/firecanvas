@@ -178,4 +178,41 @@ component (ui/src/components/Icon.tsx) references entries by name:
         <path d="M9 3v18M15 3v18M3 9h18M3 15h18" />
       </g>
     </symbol>
+
+    <symbol id="icon-prototype" viewBox="0 0 24 24">
+      <!-- prototype: a master shape with an instance ghost beside it -->
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3.5" y="3.5" width="11" height="11" rx="1.5" />
+        <circle cx="16.5" cy="16.5" r="4" stroke-width="1.4" opacity="0.55" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-hotspot" viewBox="0 0 24 24">
+      <!-- hotspot: target crosshair point -->
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="6.5" />
+        <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
+        <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" stroke-width="1.4" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-pencil" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m4 20 .9-3.6L16.4 4.9a1.6 1.6 0 0 1 2.3 0l.4.4a1.6 1.6 0 0 1 0 2.3L7.6 19.1z" />
+        <path d="m14.5 6.8 2.7 2.7" stroke-width="1.4" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-plus" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 5v14M5 12h14" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-eye" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+        <circle cx="12" cy="12" r="3" />
+      </g>
+    </symbol>
 </svg>

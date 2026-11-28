@@ -80,6 +80,7 @@ type Matchers = {
   toEqual(expected: unknown): void;
   toThrow(pattern?: RegExp | string | (new (...args: never[]) => Error)): void;
   toBeDefined(): void;
+  toBeUndefined(): void;
   toBeNull(): void;
   toMatchObject(expected: unknown): void;
   toHaveProperty(key: string): void;

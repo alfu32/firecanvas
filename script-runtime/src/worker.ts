@@ -23,7 +23,15 @@
 
 import { initBridge, resolveHostCall, http, db, fs } from "./bridge.ts";
 import { model } from "./model.ts";
-import { normalizeHookResult, type UiNode, type UiPlacement } from "./protocol.ts";
+import {
+  normalizeHookResult,
+  type ChangedTrigger,
+  type HotspotsMap,
+  type PropertiesMap,
+  type PrototypeInfo,
+  type UiNode,
+  type UiPlacement,
+} from "./protocol.ts";
 import { canvas } from "./canvas.ts";
 import { graph } from "./graph.ts";
 
@@ -47,8 +55,16 @@ interface HookInbound {
   data: unknown;
   init: unknown;
   self: unknown;
+  /** Prototype identity (`args.prototype`, DESIGN §5.3 / §2.12). */
+  prototype?: PrototypeInfo | null;
+  /** Resolved property values (`args.properties`, §2.12). */
+  properties?: PropertiesMap | null;
+  /** Resolved hotspot positions (`args.hotspots`, §2.12). */
+  hotspots?: HotspotsMap | null;
   ui?: unknown;
-  changed?: { key: string; value: unknown };
+  /** Re-dispatch trigger (§2.12): `{ key, value }` (onUiChanged) or
+   *  `{ property | hotspot: key }` (property/hotspot-driven onUpdate). */
+  changed?: { key: string; value: unknown } | ChangedTrigger;
 }
 interface HostCallResultInbound {
   kind: "host_call_result";
@@ -220,6 +236,13 @@ function makeArgs(hook: HookInbound): Record<string, unknown> {
     data: hook.data,
     init: hook.init,
     self: hook.self,
+    // Object prototypes & hotspots (DESIGN.md §5.3, D-019, §2.12): identity,
+    // resolved properties (instance values over prototype defaults) and
+    // resolved hotspot positions (reference + current, instance-resolved).
+    // All three are null for plain (non-prototype) instances.
+    prototype: hook.prototype ?? null,
+    properties: hook.properties ?? null,
+    hotspots: hook.hotspots ?? null,
   };
 }
 
@@ -240,7 +263,12 @@ async function dispatchHook(hook: HookInbound): Promise<void> {
     const args = makeArgs(hook);
     if (hook.hook === "onUiChanged") {
       args.ui = hook.ui ?? null;
-      args.changed = hook.changed ?? null;
+    }
+    if (hook.changed !== undefined && hook.changed !== null) {
+      // args.changed (DESIGN §5.1 + §5.3): onUiChanged gets { key, value };
+      // property/hotspot re-dispatches (§2.12) get { property | hotspot: key }
+      // on whichever hook the backend targeted (onUpdate in practice).
+      args.changed = hook.changed;
     }
     const raw = await fn(args);
     const { draw, ui } = normalizeHookResult(raw);

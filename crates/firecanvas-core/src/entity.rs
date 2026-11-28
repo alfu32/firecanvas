@@ -1,3 +1,4 @@
+use crate::prototype::PrototypeRef;
 use crate::{EntityId, Point, Rect, Size};
 use serde::{Deserialize, Serialize};
 
@@ -93,6 +94,12 @@ pub struct Entity {
     pub style: Style,
     pub text: Option<TextData>,
     pub script: Option<ScriptData>,
+    /// Prototype link (DESIGN §5.3): `Some` when this `Scripted` entity is an
+    /// **instance** of an object prototype — the script source, declared
+    /// properties and hotspots then live on the referenced `Prototype`, not
+    /// here. `None` for plain (own-script) scripted entities and all other
+    /// kinds. Serde-defaulted so v1 documents load unchanged.
+    pub prototype: Option<PrototypeRef>,
     /// Per-kind payload: ink points, table cells, image reference, …
     pub data: serde_json::Value,
 }
@@ -108,6 +115,7 @@ impl Default for Entity {
             style: Style::default(),
             text: None,
             script: None,
+            prototype: None,
             data: serde_json::Value::Null,
         }
     }
@@ -126,6 +134,13 @@ impl Entity {
 
     pub fn bounds(&self) -> Rect {
         Rect::new(self.anchor, self.size)
+    }
+
+    /// Whether this entity is an **instance** of an object prototype
+    /// (DESIGN §5.3) — a `Scripted` entity carrying a [`PrototypeRef`]; the
+    /// script source then resolves through the referenced `Prototype`.
+    pub fn is_prototype_instance(&self) -> bool {
+        self.prototype.is_some()
     }
 
     // ---- table payload helpers ----

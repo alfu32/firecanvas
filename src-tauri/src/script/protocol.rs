@@ -104,6 +104,13 @@ pub struct UiNode {
 
 /// `run_script` (§2.2): load or re-address a script instance.
 /// First dispatch for a `scriptId` → `onCreate`; repeat → `onUpdate`.
+///
+/// Prototype/hotspot extensions (PROTOCOL.md §2.12, mirrored from
+/// `script-runtime/src/protocol.ts` — keep in sync): the `prototype`,
+/// `properties`, `hotspots` and `changed` fields are optional and only set
+/// for prototype instances ([`firecanvas_core::PrototypeRef`]); plain
+/// (own-script) scripted entities omit them (backward compatible — old
+/// frames never carry the fields).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunScriptMsg {
@@ -128,6 +135,45 @@ pub struct RunScriptMsg {
     /// Entity metadata (`args.self`).
     #[serde(rename = "self", default)]
     pub self_meta: Value,
+    /// Prototype identity (`args.prototype`, §2.12) — `{ id, name }`, with
+    /// the core `PrototypeId` serialized as a string. `None` = plain
+    /// non-prototype instance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prototype: Option<PrototypeInfo>,
+    /// Resolved property values (`args.properties`, §2.12): instance values
+    /// layered over prototype defaults — flat map, key → JSON value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub properties: Option<Value>,
+    /// Resolved hotspot positions (`args.hotspots`, §2.12): key →
+    /// `{ reference: [x, y], current: [x, y] }`, both prototype-local.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hotspots: Option<Value>,
+    /// Change trigger for this re-dispatch (`args.changed`, §2.12): set when
+    /// the update is a property set or hotspot move; absent on plain
+    /// data/geometry refreshes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<ChangedTrigger>,
+}
+
+/// `args.prototype` on the wire (PROTOCOL.md §2.12): the core `PrototypeId`
+/// as a string (scripts treat ids opaquely) plus the human name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrototypeInfo {
+    /// Core `PrototypeId`, serialized as a string on the wire.
+    pub id: String,
+    pub name: String,
+}
+
+/// `args.changed` re-dispatch trigger (PROTOCOL.md §2.12): which declared
+/// property or hotspot caused this `onUpdate`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ChangedTrigger {
+    /// Instance property set, or prototype-scope default propagated here.
+    Property { property: String },
+    /// Hotspot moved (instance current point or prototype reference).
+    Hotspot { hotspot: String },
 }
 
 /// `ui_event` (§2.9): a control in the component UI panel changed.
@@ -680,6 +726,79 @@ mod tests {
     }
 
     #[test]
+    fn run_script_prototype_fields_wire_shape() {
+        // PROTOCOL.md §2.12 wire shape (mirrors script-runtime/src/protocol.ts
+        // guards): prototype {id: string, name}, properties flat map,
+        // hotspots {reference, current} pairs, changed trigger.
+        let sample = json!({
+            "type": "run_script",
+            "scriptId": "42",
+            "classKey": "class-abc",
+            "source": "class Gauge {}",
+            "width": 200.0,
+            "height": 100.0,
+            "data": {},
+            "init": {},
+            "self": { "entityId": "42" },
+            "prototype": { "id": "7", "name": "gauge" },
+            "properties": { "threshold": 85, "unit": "C" },
+            "hotspots": { "pointer": { "reference": [5.0, 0.0], "current": [3.0, 4.0] } },
+            "changed": { "hotspot": "pointer" }
+        });
+        let msg: BackendMessage = serde_json::from_value(sample.clone()).unwrap();
+        let BackendMessage::RunScript(inner) = &msg else { panic!("expected run_script") };
+        assert_eq!(inner.prototype.as_ref().unwrap().id, "7");
+        assert_eq!(inner.properties.as_ref().unwrap()["threshold"], 85);
+        assert_eq!(
+            inner.hotspots.as_ref().unwrap()["pointer"]["current"],
+            json!([3.0, 4.0])
+        );
+        assert_eq!(inner.changed, Some(ChangedTrigger::Hotspot { hotspot: "pointer".into() }));
+        // Serialized shape matches the sample exactly (camelCase, optional
+        // fields present).
+        assert_eq!(serde_json::to_value(&msg).unwrap(), sample);
+
+        // Property trigger variant.
+        let msg: RunScriptMsg = serde_json::from_value(json!({
+            "type": "run_script", "scriptId": "1", "classKey": "k",
+            "width": 1.0, "height": 1.0, "data": {}, "init": {}, "self": {},
+            "changed": { "property": "threshold" }
+        }))
+        .unwrap();
+        assert_eq!(msg.changed, Some(ChangedTrigger::Property { property: "threshold".into() }));
+
+        // Old-style message without the extensions still parses (backward
+        // compatible), and they are omitted when None on serialize.
+        let plain: RunScriptMsg = serde_json::from_value(json!({
+            "type": "run_script", "scriptId": "1", "classKey": "k",
+            "width": 1.0, "height": 1.0, "data": {}, "init": {}, "self": {}
+        }))
+        .unwrap();
+        assert!(plain.prototype.is_none());
+        assert!(plain.properties.is_none());
+        assert!(plain.hotspots.is_none());
+        assert!(plain.changed.is_none());
+        let v = serde_json::to_value(&plain).unwrap();
+        assert!(v.get("prototype").is_none());
+        assert!(v.get("changed").is_none());
+
+        // Malformed extension → parse error (fail loudly at the boundary,
+        // same policy as protocol.ts).
+        assert!(serde_json::from_value::<BackendMessage>(json!({
+            "type": "run_script", "scriptId": "1", "classKey": "k",
+            "width": 1.0, "height": 1.0, "data": {}, "init": {}, "self": {},
+            "prototype": { "id": 7, "name": "gauge" }
+        }))
+        .is_err());
+        assert!(serde_json::from_value::<BackendMessage>(json!({
+            "type": "run_script", "scriptId": "1", "classKey": "k",
+            "width": 1.0, "height": 1.0, "data": {}, "init": {}, "self": {},
+            "changed": { "property": 5 }
+        }))
+        .is_err());
+    }
+
+    #[test]
     fn parse_host_line_lenient() {
         // Unknown type → None (skip, never fatal).
         assert!(parse_host_line(r#"{ "type": "future_msg", "x": 1 }"#).unwrap().is_none());
@@ -706,6 +825,10 @@ mod tests {
                 data: json!({}),
                 init: json!({}),
                 self_meta: json!({ "entityId": "42" }),
+                prototype: None,
+                properties: None,
+                hotspots: None,
+                changed: None,
             }),
             BackendMessage::HostCallResult(HostCallResultMsg {
                 id: "hc-1".into(),

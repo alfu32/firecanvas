@@ -35,4 +35,16 @@ export type {
   SizeView,
 } from "./model.ts";
 
-export type { DrawCmd, UiNode, UiChild, UiPlacement, Rgba } from "./protocol.ts";
+export type {
+  DrawCmd,
+  UiNode,
+  UiChild,
+  UiPlacement,
+  Rgba,
+  // Object prototypes & hotspots (DESIGN §5.3, D-019 — PROTOCOL.md §2.12).
+  PrototypeInfo,
+  HotspotPosition,
+  PropertiesMap,
+  HotspotsMap,
+  ChangedTrigger,
+} from "./protocol.ts";

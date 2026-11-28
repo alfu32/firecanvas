@@ -36,6 +36,12 @@ import {
   type UiPlacement,
 } from "./protocol.ts";
 import type { UiEventMsg, RunScriptMsg, DocumentChangedMsg } from "./protocol.ts";
+import type {
+  ChangedTrigger,
+  HotspotsMap,
+  PropertiesMap,
+  PrototypeInfo,
+} from "./protocol.ts";
 
 const DEFAULT_BUDGET_MS = 1000;
 
@@ -60,6 +66,12 @@ interface ScriptInstance {
   self: unknown;
   /** Latest UI state reported by the backend (args.ui for onUiChanged). */
   ui: unknown;
+  /** Prototype identity (`args.prototype`, DESIGN §5.3; null = non-prototype). */
+  prototype: PrototypeInfo | null;
+  /** Resolved property values (`args.properties`, §2.12). */
+  properties: PropertiesMap | null;
+  /** Resolved hotspot positions (`args.hotspots`, §2.12). */
+  hotspots: HotspotsMap | null;
   /** Last emitted frames (prev side of the diff); undefined = none yet. */
   prevDraw?: DrawCmd[] | null;
   prevUi?: UiNode | null;
@@ -231,6 +243,9 @@ export class ScriptHost {
         init: msg.init,
         self: msg.self,
         ui: null,
+        prototype: msg.prototype ?? null,
+        properties: msg.properties ?? null,
+        hotspots: msg.hotspots ?? null,
         drawRevision: 0,
         uiRevision: 0,
         placement: handle.placement,
@@ -239,17 +254,24 @@ export class ScriptHost {
         currentTick: 0,
       };
       this.instances.set(msg.scriptId, inst);
-      // First placement → onCreate.
+      // First placement → onCreate (never carries a change trigger).
       this.dispatch(handle, inst, "onCreate");
     } else {
-      // Repeat run_script for a known instance = data/geometry refresh.
+      // Repeat run_script for a known instance = data/geometry refresh, or a
+      // property/hotspot update (§2.12): when the backend sets `changed`, it
+      // is forwarded so onUpdate can react selectively (args.changed).
       inst.width = msg.width;
       inst.height = msg.height;
       inst.data = msg.data;
       inst.init = msg.init;
       inst.self = msg.self;
+      inst.prototype = msg.prototype ?? inst.prototype;
+      inst.properties = msg.properties ?? inst.properties;
+      inst.hotspots = msg.hotspots ?? inst.hotspots;
       if (inst.failed) inst.failed = false;
-      this.dispatch(handle, inst, "onUpdate");
+      const extra: Record<string, unknown> = {};
+      if (msg.changed !== undefined && msg.changed !== null) extra.changed = msg.changed;
+      this.dispatch(handle, inst, "onUpdate", extra);
     }
   }
 
@@ -557,6 +579,10 @@ export class ScriptHost {
       data: inst.data,
       init: inst.init,
       self: inst.self,
+      // Prototype/hotspot hook args (DESIGN §5.3, §2.12) — latest state.
+      prototype: inst.prototype,
+      properties: inst.properties,
+      hotspots: inst.hotspots,
       ...extra,
     };
     const timer = setTimeout(() => {

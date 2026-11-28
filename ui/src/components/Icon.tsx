@@ -31,7 +31,12 @@ export type IconName =
   | "sun"
   | "moon"
   | "monitor"
-  | "grid";
+  | "grid"
+  | "prototype"
+  | "hotspot"
+  | "pencil"
+  | "plus"
+  | "eye";
 
 export interface IconProps {
   name: IconName;

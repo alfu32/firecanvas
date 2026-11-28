@@ -36,12 +36,12 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 - [x] 6.5 Timers (`setInterval`/`setTimeout` in workers) + per-tick interrupt budget (1000ms default, D-017); runaway-loop kill — verified via real Bun Workers
 - [x] 6.6 Component UI hooks: `onUiInit`/`onUiChanged`; `firecanvas/jsx-runtime` serializing `UiNode {type, props, children}` (D-014/D-011); note: Bun JSX config lives in tsconfig.json, not bunfig
 - [ ] 6.7 `ui/src/uirender`: ComponentRegistry (name → real React component, props schema-validated; includes privileged `editor`/Monaco) reconciling UiNode trees; panel placement (inspector/overlay/modal); `UiEvent` round-trip
-- [x] 6.8 Component templates: `script-runtime/templates/*.ts` (blank, chart, table, kpi-card, data-panel) with commented/sample/mandatory stubs, all verified running; `component.create(templateId)` command + gallery UI remain (backend/UI side)
+- [x] 6.8 Component templates: `script-runtime/templates/*.ts` (blank, chart, table, kpi-card, data-panel) with commented/sample/mandatory stubs, all verified running; `component.create(templateId)` command + template-gallery dialog UI (6.8-UI)
 - [x] 6.9 Per-entity error badges; worker crash recovery (process survives) — host side done
 - [x] 10.1 `script-runtime/graph.ts`: `graph.line/bar/pie/scatter` desugar → canvas primitives/DrawList
 
 - [ ] 6.11 Packaging: register `script-runtime/dist/firecanvas-script-host` as Tauri `externalBin` (D-021) + `tauri build --debug` smoke test
-- [ ] 6.12 UI paints scripted entities: drawables from snapshot `script_frames` + `script-frames` event; UiTree panels per entity (uirender); error badges visible
+- [x] 6.12 UI paints scripted entities: drawables from snapshot `script_frames` + `script-frames` event; UiTree panels per entity (uirender); error badges visible
 
 ## M7 — Monaco script editor
 
@@ -98,12 +98,13 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` cancelled
 
 ## M14 — Object prototypes & hotspots (D-019, DESIGN §5.3)
 
-- [ ] 14.1 Core model: `Prototype`, `PrototypeProperty` (kind/scope/default), `HotspotDef` (reference/mode), `PrototypeRef` on Scripted entities; `.fcx` version bump + round-trip tests
-- [ ] 14.2 Backend ops + commands: `prototype.create_from_selection`, `prototype.list/update/delete/instantiate`, scoped property set, hotspot set; registry entries; `document.undo/redo` placeholder commands (clear NotImplemented until the undo milestone)
-- [ ] 14.3 Script integration: `args.prototype/properties/hotspots` in hooks; property + hotspot changes → `onUpdate` (`args.changed`); d.ts declarations (pairs with M7)
-- [ ] 14.4 Prototype browser UI: list + remove/rename/edit/instantiate
-- [ ] 14.5 Prototype editor: code (Monaco) + preview + drawing-canvas panels; hotspot reference placement
-- [ ] 14.6 Instance properties panel: declared properties as editors (scope-aware)
-- [ ] 14.7 Hotspots on canvas: instance current-point dragging; update pipeline
-- [ ] 14.8 "Prototype from selection" toolbar button + flow
+- [x] 14.1 Core model: `Prototype`, `PrototypeProperty` (kind/scope/default), `HotspotDef` (reference/mode), `PrototypeRef` on Scripted entities; `.fcx` version bump + round-trip tests (v1 docs load unchanged, re-save as v2)
+- [x] 14.2 Backend ops + commands: `prototype.create_from_selection`, `prototype.list/update/delete/instantiate`, scoped property set, hotspot set; registry entries + schema tests; `model.set_hotspot` host-call op (supervisor re-dispatch with `changed` on cross-entity moves)
+- [x] 14.3 Script integration: `args.prototype/properties/hotspots` in hooks; property + hotspot changes → `onUpdate` (`args.changed`); PROTOCOL §2.12; d.ts declarations land with M7 (noted there)
+- [x] 14.4 Prototype browser UI: list + remove/rename/edit/instantiate
+- [x] 14.5 Prototype editor: code (Monaco) + preview (local drawing render) + drawing-canvas panels; hotspot reference placement
+- [x] 14.6 Instance properties panel: declared properties as editors (scope-aware, "affects all N instances" badge on Prototype scope)
+- [x] 14.7 Hotspots on canvas: instance current-point dragging (Prototype-mode shows locked visual)
+- [x] 14.8 "Prototype from selection" toolbar button + flow
 - [x] 14.9 Backend gap: `EntityPatch` gained `font_weight` + `text_color` (inspector font-weight editor enabled)
+- [ ] 14.10 Dedupe prototype-mutation re-dispatch: affected instances currently run `onUpdate` twice per prototype-op mutation — once via the explicit `run_script` (with `changed`) and once via the generic `document_changed` broadcast (host-side plain re-dispatch to all instances). Pick a fix: host-side suppression of the plain dispatch for instances just changed-tagged-dispatched, or backend-side (don't broadcast for ops that explicitly re-dispatch all affected). Also covers `model.set_hotspot` cross-entity moves.

@@ -5,7 +5,7 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
-import type { Camera, CommandInfo, Snapshot, ViewportSize } from "./types";
+import type { Camera, CommandInfo, ScriptFrameState, Snapshot, ViewportSize } from "./types";
 
 /** Full snapshot of the open document (paint input). */
 export function fetchSnapshot(): Promise<Snapshot> {
@@ -38,4 +38,38 @@ export async function onDocumentChanged(cb: () => void): Promise<() => void> {
   const { listen } = await import("@tauri-apps/api/event");
   const unlisten = await listen("document-changed", cb);
   return unlisten;
+}
+
+/**
+ * Live script-host output (M6.12): the backend emits `script-frames` with one
+ * `ScriptFrameState` payload whenever a scripted entity's draw surface, UI
+ * tree or error state updates. Payload is a single frame — merge by
+ * `script_id` (see App.tsx).
+ */
+export async function onScriptFrames(
+  cb: (frame: ScriptFrameState) => void,
+): Promise<() => void> {
+  const { listen } = await import("@tauri-apps/api/event");
+  const unlisten = await listen<ScriptFrameState>("script-frames", (ev) => cb(ev.payload));
+  return unlisten;
+}
+
+/**
+ * Forward a component-UI control event to the script host (PROTOCOL §2.9):
+ * UI → backend → `UiEvent` → worker → `onUiChanged`. This is the transport
+ * for the §5.1 round trip, deliberately NOT a registry command.
+ */
+export function scriptUiEvent(
+  scriptId: string,
+  key: string,
+  component: string,
+  value: unknown,
+): Promise<void> {
+  return invoke("script_ui_event", {
+    scriptId,
+    key,
+    component,
+    value: value ?? null,
+    ui: null,
+  });
 }

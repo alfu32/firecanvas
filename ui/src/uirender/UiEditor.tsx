@@ -18,8 +18,8 @@ export interface UiEditorProps {
   value?: string;
   /** Monaco language id ("typescript" | "javascript" | …). */
   language?: string;
-  /** Editor height in px (default 240). */
-  height?: number;
+  /** Editor height in px, or a CSS size like "100%" (default 240). */
+  height?: number | string;
   readOnly?: boolean;
   onChange?: (value: string) => void;
 }

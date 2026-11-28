@@ -16,6 +16,8 @@
 import { useEffect, useState } from "react";
 
 import { Icon } from "@/components/Icon";
+import { PrototypeBrowser } from "@/components/PrototypeBrowser";
+import { PrototypeProperties } from "@/components/PrototypeProperties";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -26,18 +28,27 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { runCommand } from "@/ipc";
+import { runCommand, scriptUiEvent } from "@/ipc";
 import type { Entity, Rgba, Snapshot } from "@/types";
+import type { PrototypesState } from "@/prototypes/api";
+import type { PrototypeSummary } from "@/types";
 import { UiTreeRenderer } from "@/uirender/Renderer";
 import { DEMO_UI_TREE } from "@/uirender/demo";
 import type { UiEvent } from "@/uirender/types";
+import type { ScriptFrameState } from "@/types";
 
 interface InspectorProps {
   snapshot: Snapshot | null;
+  /** Prototype registry state (App-owned hook; shared with the canvas). */
+  prototypes: PrototypesState;
+  /** World point where new instances are placed (viewport center). */
+  placement: { x: number; y: number };
+  /** Open the prototype editor (14.5). */
+  onEditPrototype: (prototype: PrototypeSummary) => void;
   onCommandRun: () => void;
 }
 
-export function Inspector({ snapshot, onCommandRun }: InspectorProps) {
+export function Inspector({ snapshot, prototypes, placement, onEditPrototype, onCommandRun }: InspectorProps) {
   const selected = (snapshot?.document.entities ?? []).filter((e) =>
     (snapshot?.selection ?? []).includes(e.id),
   );
@@ -48,6 +59,7 @@ export function Inspector({ snapshot, onCommandRun }: InspectorProps) {
         <TabsList className="mx-2 mt-2">
           <TabsTrigger value="properties">Properties</TabsTrigger>
           <TabsTrigger value="component-ui">Component UI</TabsTrigger>
+          <TabsTrigger value="prototypes">Prototypes</TabsTrigger>
         </TabsList>
 
         <TabsContent value="properties" className="min-h-0 flex-1">
@@ -60,7 +72,14 @@ export function Inspector({ snapshot, onCommandRun }: InspectorProps) {
                 />
               )}
               {selected.map((e) => (
-                <EntityEditor key={e.id} entity={e} onCommandRun={onCommandRun} />
+                <EntityEditor
+                  key={e.id}
+                  entity={e}
+                  frame={(snapshot?.script_frames ?? []).find((f) => f.entity_id === e.id)}
+                  prototypes={prototypes}
+                  entities={snapshot?.document.entities ?? []}
+                  onCommandRun={onCommandRun}
+                />
               ))}
             </div>
           </ScrollArea>
@@ -73,12 +92,22 @@ export function Inspector({ snapshot, onCommandRun }: InspectorProps) {
                 Demo of <code className="font-mono">ui/src/uirender</code>: a
                 serialized <code className="font-mono">UiNode</code> tree
                 reconciled against the ComponentRegistry into the app's real
-                shadcn/ui components (D-014/D-015). In M6 this tree arrives
-                from script JSX hooks.
+                shadcn/ui components (D-014/D-015). Live scripted-entity
+                panels render per entity in the Properties tab (M6.12).
               </p>
               <ComponentUiDemo />
             </div>
           </ScrollArea>
+        </TabsContent>
+
+        <TabsContent value="prototypes" className="min-h-0 flex-1">
+          <PrototypeBrowser
+            state={prototypes}
+            entities={snapshot?.document.entities ?? []}
+            placement={placement}
+            onEdit={onEditPrototype}
+            onCommandRun={onCommandRun}
+          />
         </TabsContent>
       </Tabs>
     </div>
@@ -235,7 +264,20 @@ async function patchEntity(id: number, patch: Record<string, unknown>, onCommand
   }
 }
 
-function EntityEditor({ entity, onCommandRun }: { entity: Entity; onCommandRun: () => void }) {
+function EntityEditor({
+  entity,
+  frame,
+  prototypes,
+  entities,
+  onCommandRun,
+}: {
+  entity: Entity;
+  /** This entity's latest script-host output (null when none yet). */
+  frame: ScriptFrameState | null | undefined;
+  prototypes: PrototypesState;
+  entities: Entity[];
+  onCommandRun: () => void;
+}) {
   const commit = (patch: Record<string, unknown>) => void patchEntity(entity.id, patch, onCommandRun);
   const remove = async () => {
     try {
@@ -252,13 +294,46 @@ function EntityEditor({ entity, onCommandRun }: { entity: Entity; onCommandRun: 
   return (
     <div className="flex flex-col gap-3 rounded-lg border bg-card p-3">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-medium">
+        <span className="flex items-center gap-1.5 text-xs font-medium">
           {entity.kind} <span className="font-mono text-muted-foreground">#{entity.id}</span>
+          {frame?.error && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  role="status"
+                  className="inline-flex items-center gap-1 rounded bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium text-destructive"
+                >
+                  <Icon name="script" size={10} />
+                  script error
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="left" className="max-w-72">
+                <span className="font-mono text-[10px]">{frame.error.kind}</span>:
+                {frame.error.message}
+                {frame.error.detail ? ` — ${frame.error.detail}` : ""}
+              </TooltipContent>
+            </Tooltip>
+          )}
         </span>
         <Button variant="ghost" size="icon-xs" aria-label="Delete entity" onClick={() => void remove()}>
           <Icon name="trash" size={13} />
         </Button>
       </div>
+
+      {/* ---- live script panel (M6.12): error detail + component UI tree ---- */}
+      {frame && (
+        <ScriptPanel frame={frame} onCommandRun={onCommandRun} />
+      )}
+
+      {/* ---- prototype properties (14.6) for scripted instances ---- */}
+      {entity.kind === "Scripted" && (
+        <PrototypeProperties
+          entity={entity}
+          prototypes={prototypes.prototypes}
+          entities={entities}
+          onCommandRun={onCommandRun}
+        />
+      )}
 
       <Section title={geoDisabled ? "Geometry (points-driven)" : "Geometry"}>
         <div className="grid grid-cols-2 gap-x-2">
@@ -357,6 +432,59 @@ function EntityEditor({ entity, onCommandRun }: { entity: Entity; onCommandRun: 
             </TooltipContent>
           </Tooltip>
         </Section>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Live script panel (M6.12): the per-entity error badge detail (kind +
+ * message) and — when the script's `onUiInit`/`onUiChanged` hooks returned a
+ * UiTree — the component-UI panel rendered through `ui/src/uirender`
+ * (registry-reconciled, props schema-validated). Control events travel the
+ * §5.1 round trip: `scriptUiEvent` → backend → worker → `onUiChanged`.
+ */
+function ScriptPanel({ frame, onCommandRun }: { frame: ScriptFrameState; onCommandRun: () => void }) {
+  const onUiEvent = (ev: UiEvent) => {
+    void scriptUiEvent(frame.script_id, ev.key, ev.component, ev.value)
+      .then(onCommandRun)
+      .catch((err) => console.error("script_ui_event failed:", err));
+  };
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
+      <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        <Icon name="script" size={12} />
+        Component UI
+        <span className="ml-auto font-mono normal-case">
+          {frame.placement} · rev {frame.ui_revision}
+        </span>
+      </div>
+
+      {frame.error && (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/50 bg-destructive/10 px-2.5 py-2 text-[11px] text-destructive"
+        >
+          <span className="font-mono">{frame.error.kind}</span>: {frame.error.message}
+          {frame.error.detail && (
+            <div className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap font-mono text-[10px] opacity-80">
+              {frame.error.detail}
+            </div>
+          )}
+        </div>
+      )}
+
+      {frame.ui ? (
+        <UiTreeRenderer nodes={[frame.ui]} onUiEvent={onUiEvent} />
+      ) : (
+        !frame.error && (
+          <div className="text-[11px] text-muted-foreground">
+            No UI tree yet — this script has not returned one from{" "}
+            <code className="font-mono">onUiInit</code>/
+            <code className="font-mono">onUiChanged</code>.
+          </div>
+        )
       )}
     </div>
   );

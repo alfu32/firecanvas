@@ -9,6 +9,7 @@
 
 mod commands;
 mod ops;
+mod prototypes;
 mod registry;
 mod script;
 mod state;
@@ -44,6 +45,14 @@ pub fn run() {
             commands::commands_run,
             commands::script_ui_event,
             commands::script_timer_fire,
+            // Object prototypes (M14, DESIGN §5.3)
+            commands::prototype_list,
+            commands::prototype_create_from_selection,
+            commands::prototype_update,
+            commands::prototype_delete,
+            commands::prototype_instantiate,
+            commands::prototype_property_set,
+            commands::prototype_hotspot_set,
         ])
         .build(tauri::generate_context!())
         .expect("error while building FireCanvas")

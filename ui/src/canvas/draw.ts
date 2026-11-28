@@ -11,7 +11,7 @@
  * styles — only *chosen between* based on the fill underneath.
  */
 
-import type { Entity } from "@/types";
+import type { DrawCmd, Entity } from "@/types";
 import type { Cam, AnyHandle } from "./editing";
 import { handleScreenPositions, worldToScreen } from "./editing";
 import { entityCenter, rotateAround, entityPoints, type WorldPoint } from "./hittest";
@@ -281,6 +281,215 @@ function drawRaster(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam, x: numbe
   if (img.complete && img.naturalWidth > 0) {
     ctx.drawImage(img, x, y, e.size.width * cam.zoom, e.size.height * cam.zoom);
   }
+}
+
+// ------------------------------------------------- scripted drawables (M6.12)
+
+/** Serde `Rgba` → CSS color string (alpha 0–255). */
+function cmdColor(c: [number, number, number, number] | null): string | null {
+  return c ? `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})` : null;
+}
+
+/**
+ * Paint a scripted entity's latest `DrawList` frame (M6.12): the commands are
+ * in prototype-local coords, translated by the instance anchor + camera
+ * (world = local + anchor; screen = (world + pan) * zoom).
+ */
+export function drawDrawCmds(
+  ctx: CanvasRenderingContext2D,
+  cmds: DrawCmd[],
+  anchor: { x: number; y: number },
+  cam: Cam,
+) {
+  const X = (v: number) => (v + anchor.x + cam.pan_x) * cam.zoom;
+  const Y = (v: number) => (v + anchor.y + cam.pan_y) * cam.zoom;
+  const S = (v: number) => v * cam.zoom;
+
+  for (const cmd of cmds) {
+    ctx.save();
+    switch (cmd.type) {
+      case "line": {
+        const color = cmdColor(cmd.color);
+        if (!color) break;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(0.5, S(cmd.width));
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(X(cmd.x1), Y(cmd.y1));
+        ctx.lineTo(X(cmd.x2), Y(cmd.y2));
+        ctx.stroke();
+        break;
+      }
+      case "rect": {
+        const fill = cmdColor(cmd.fill);
+        const stroke = cmdColor(cmd.stroke);
+        const x = X(cmd.x);
+        const y = Y(cmd.y);
+        const w = S(cmd.w);
+        const h = S(cmd.h);
+        if (cmd.radius > 0) {
+          ctx.beginPath();
+          ctx.roundRect(x, y, w, h, S(cmd.radius));
+          if (fill) {
+            ctx.fillStyle = fill;
+            ctx.fill();
+          }
+          if (stroke) {
+            ctx.strokeStyle = stroke;
+            ctx.lineWidth = Math.max(0.5, S(cmd.stroke_width));
+            ctx.stroke();
+          }
+        } else {
+          if (fill) {
+            ctx.fillStyle = fill;
+            ctx.fillRect(x, y, w, h);
+          }
+          if (stroke) {
+            ctx.strokeStyle = stroke;
+            ctx.lineWidth = Math.max(0.5, S(cmd.stroke_width));
+            ctx.strokeRect(x, y, w, h);
+          }
+        }
+        break;
+      }
+      case "circle": {
+        const fill = cmdColor(cmd.fill);
+        const stroke = cmdColor(cmd.stroke);
+        ctx.beginPath();
+        ctx.arc(X(cmd.cx), Y(cmd.cy), Math.max(0.25, S(cmd.r)), 0, Math.PI * 2);
+        if (fill) {
+          ctx.fillStyle = fill;
+          ctx.fill();
+        }
+        if (stroke) {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = Math.max(0.5, S(cmd.stroke_width));
+          ctx.stroke();
+        }
+        break;
+      }
+      case "path": {
+        // D-017: closed paths may carry a fill (pie slices, area charts).
+        const color = cmdColor(cmd.color);
+        const fill = cmdColor(cmd.fill ?? null);
+        if (!color && !fill) break;
+        const pts = cmd.points.map(([px, py]) => ({ x: X(px), y: Y(py) }));
+        if (pts.length < 2) break;
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (const p of pts.slice(1)) ctx.lineTo(p.x, p.y);
+        if (cmd.close) ctx.closePath();
+        if (fill) {
+          ctx.fillStyle = fill;
+          ctx.fill();
+        }
+        if (color) {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = Math.max(0.5, S(cmd.width));
+          ctx.lineJoin = "round";
+          ctx.lineCap = "round";
+          ctx.stroke();
+        }
+        break;
+      }
+      case "text": {
+        const color = cmdColor(cmd.color) ?? "#1f2937";
+        ctx.fillStyle = color;
+        ctx.font = `${cmd.weight} ${Math.max(6, S(cmd.size))}px ${cmd.family}, sans-serif`;
+        ctx.textBaseline = "top";
+        for (const [i, line] of cmd.content.split("\n").entries()) {
+          ctx.fillText(line, X(cmd.x), Y(cmd.y) + i * S(cmd.size) * 1.3);
+        }
+        break;
+      }
+    }
+    ctx.restore();
+  }
+}
+
+/**
+ * Script error badge (M6.9, canvas side): a small red marker at the bounds'
+ * top-right corner of a scripted entity whose host reported an error. The
+ * full message lives in the inspector's script panel.
+ */
+export function drawScriptErrorBadge(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam) {
+  const s = worldToScreen({ x: e.anchor.x + e.size.width, y: e.anchor.y }, cam);
+  const r = 7;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(s.x + r + 2, s.y - r - 2, r, 0, Math.PI * 2);
+  ctx.fillStyle = "#dc2626";
+  ctx.fill();
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // exclamation mark
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(s.x + r + 2, s.y - r - 4.2);
+  ctx.lineTo(s.x + r + 2, s.y - r - 0.6);
+  ctx.moveTo(s.x + r + 2, s.y - r + 1.6);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ------------------------------------------------------------- hotspots (M14)
+
+export interface HotspotHandle {
+  key: string;
+  label: string;
+  mode: string;
+  /** Prototype-local point (reference or resolved current). */
+  point: WorldPoint;
+}
+
+/**
+ * Hotspot handle visuals (M14.7): instance-mode current points are live
+ * handles (draggable); prototype-mode points render shared/locked — a gray
+ * diamond with a lock stem, never draggable on canvas (DESIGN §5.3).
+ */
+export function drawHotspotHandle(
+  ctx: CanvasRenderingContext2D,
+  hs: HotspotHandle,
+  anchor: { x: number; y: number },
+  cam: Cam,
+  opts: { active?: boolean } = {},
+) {
+  const s = worldToScreen({ x: anchor.x + hs.point.x, y: anchor.y + hs.point.y }, cam);
+  const instance = hs.mode !== "Prototype";
+  ctx.save();
+  ctx.beginPath();
+  if (instance) {
+    // live current point: circle pin (accent when active/selected entity)
+    ctx.arc(s.x, s.y, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = opts.active ? ACCENT_DARK : "#94a3b8";
+  } else {
+    // shared reference point: diamond = "locked / shared"
+    ctx.moveTo(s.x, s.y - 6);
+    ctx.lineTo(s.x + 6, s.y);
+    ctx.lineTo(s.x, s.y + 6);
+    ctx.lineTo(s.x - 6, s.y);
+    ctx.closePath();
+    ctx.fillStyle = "#64748b";
+  }
+  ctx.fill();
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  if (opts.active) {
+    ctx.shadowColor = ACCENT_DARK;
+    ctx.shadowBlur = 6;
+    ctx.stroke();
+  }
+  if (hs.label) {
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.fillStyle = "#334155";
+    ctx.textBaseline = "bottom";
+    ctx.fillText(hs.label, s.x + 8, s.y - 4);
+  }
+  ctx.restore();
 }
 
 // --------------------------------------------------------- selection visuals

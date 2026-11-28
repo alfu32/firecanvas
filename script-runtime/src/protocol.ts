@@ -14,6 +14,11 @@
 //!                    stop_script*, document_changed*, shutdown
 //!   Host → Backend : ready*, draw_list_frame, ui_frame, host_call, error
 //!
+//! Prototype & hotspot support (DESIGN.md §5.3, D-019) extends `run_script`
+//! with `prototype` / `properties` / `hotspots` / `changed` — shapes in
+//! `PrototypeInfo` / `HotspotPosition` / `ChangedTrigger`, contract in
+//! PROTOCOL.md §2.12.
+//!
 //! Every message is a JSON object with a `"type"` discriminator (serde
 //! `#[serde(tag = "type", rename_all = "snake_case")]` on the Rust side).
 
@@ -308,6 +313,83 @@ function flattenUi(value: unknown): UiChild[] {
 }
 
 // ---------------------------------------------------------------------------
+// Prototype & hotspot hook-arg types (DESIGN.md §5.3, D-019, PROTOCOL.md §2.12)
+// ---------------------------------------------------------------------------
+
+/** `args.prototype` — identity of the prototype this instance instantiates.
+ *  `null` when the scripted entity is a plain (non-prototype) instance. */
+export interface PrototypeInfo {
+  /** Prototype id (core `PrototypeId`, serialized as a string on the wire). */
+  id: string;
+  /** Human-readable prototype name (editable in the prototype browser). */
+  name: string;
+}
+
+/**
+ * One hotspot's resolved positions, as received by scripts in
+ * `args.hotspots[key]`. Both points are in **prototype-local coordinates**
+ * (the backend resolves the instance and passes the points through):
+ *  - `reference` — the prototype-level reference point (movable only in the
+ *    prototype editor);
+ *  - `current` — where the hotspot sits now: the instance's memorized point
+ *    (`mode: Instance`, default = `reference` before the first drag) or the
+ *    shared point (`mode: Prototype` — always equal to `reference`).
+ */
+export interface HotspotPosition {
+  reference: [number, number];
+  current: [number, number];
+}
+
+/** `args.properties` — resolved property values: the instance's
+ *  `property_values` (Instance scope) layered over the prototype's declared
+ *  defaults (both scopes). Plain map: property key → JSON value. */
+export type PropertiesMap = Record<string, unknown>;
+
+/** `args.hotspots` — resolved positions per hotspot key (§2.12). */
+export type HotspotsMap = Record<string, HotspotPosition>;
+
+/**
+ * `args.changed` re-dispatch trigger for `onUpdate` (DESIGN.md §5.3): when the
+ * backend re-dispatches a run_script because an instance property or hotspot
+ * changed, it sets `changed` so `onUpdate` can react selectively:
+ *  - `{ property: key }` — instance property set, or prototype-scope default
+ *    propagated to this instance;
+ *  - `{ hotspot: key }`  — hotspot moved (instance current point, or the
+ *    prototype reference point — both are updates for the instance).
+ * (`onUiChanged` keeps its `{ key, value }` shape — §2.9; `changed` is absent
+ * on pure data/geometry refreshes and `document_changed` re-dispatches.)
+ */
+export type ChangedTrigger = { property: string } | { hotspot: string };
+
+/** Structural guard for a wire-level `changed` trigger. */
+export function isChangedTrigger(v: unknown): v is ChangedTrigger {
+  if (typeof v !== "object" || v === null) return false;
+  const o = v as Record<string, unknown>;
+  const keys = Object.keys(o);
+  if (keys.length !== 1) return false;
+  if ("property" in o) return typeof o.property === "string";
+  if ("hotspot" in o) return typeof o.hotspot === "string";
+  return false;
+}
+
+/** Structural guard for a wire-level hotspot position. */
+export function isHotspotPosition(v: unknown): v is HotspotPosition {
+  const pair = (a: unknown): a is [number, number] =>
+    Array.isArray(a) && a.length === 2 && typeof a[0] === "number" && typeof a[1] === "number" &&
+    Number.isFinite(a[0]) && Number.isFinite(a[1]);
+  if (typeof v !== "object" || v === null) return false;
+  const o = v as Record<string, unknown>;
+  return "reference" in o && "current" in o && pair(o.reference) && pair(o.current);
+}
+
+/** Structural guard for a wire-level prototype identity. */
+export function isPrototypeInfo(v: unknown): v is PrototypeInfo {
+  if (typeof v !== "object" || v === null) return false;
+  const o = v as Record<string, unknown>;
+  return typeof o.id === "string" && typeof o.name === "string";
+}
+
+// ---------------------------------------------------------------------------
 // Wire messages. `Rhs`/`Lhs` naming below is from the host's point of view:
 // `BackendMessage` = backend → host, `HostMessage` = host → backend.
 // ---------------------------------------------------------------------------
@@ -333,6 +415,21 @@ export interface RunScriptMsg {
   init: unknown;
   /** Entity metadata (`args.self`). */
   self: unknown;
+  /**
+   * Prototype identity (`args.prototype`, PROTOCOL.md §2.12). Optional for
+   * backward compatibility: absent/null = plain non-prototype instance.
+   */
+  prototype?: PrototypeInfo | null;
+  /** Resolved property values (`args.properties`, §2.12) — optional/null. */
+  properties?: PropertiesMap | null;
+  /** Resolved hotspot positions (`args.hotspots`, §2.12) — optional/null. */
+  hotspots?: HotspotsMap | null;
+  /**
+   * Change trigger that caused this re-dispatch (§2.12): set by the backend
+   * when the update is a property set or a hotspot move; absent on plain
+   * data/geometry refreshes. The host forwards it as `args.changed`.
+   */
+  changed?: ChangedTrigger | null;
 }
 
 /** Backend → host: a control in the component UI panel changed. */
@@ -512,6 +609,31 @@ export function parseMessage(line: string): BackendMessage {
       }
       if (msg.source !== undefined && typeof msg.source !== "string") {
         throw new ProtocolError("run_script: source must be a string when present");
+      }
+      // Prototype/hotspot extensions (§2.12): optional, but validated when
+      // present so a malformed backend payload fails loudly at the boundary.
+      if (msg.prototype !== undefined && msg.prototype !== null && !isPrototypeInfo(msg.prototype)) {
+        throw new ProtocolError("run_script: prototype must be { id: string, name: string } when present");
+      }
+      if (msg.properties !== undefined && msg.properties !== null) {
+        if (typeof msg.properties !== "object" || Array.isArray(msg.properties)) {
+          throw new ProtocolError("run_script: properties must be an object (key → value) when present");
+        }
+      }
+      if (msg.hotspots !== undefined && msg.hotspots !== null) {
+        if (typeof msg.hotspots !== "object" || Array.isArray(msg.hotspots)) {
+          throw new ProtocolError("run_script: hotspots must be an object (key → position) when present");
+        }
+        for (const [key, pos] of Object.entries(msg.hotspots as Record<string, unknown>)) {
+          if (!isHotspotPosition(pos)) {
+            throw new ProtocolError(
+              `run_script: hotspots["${key}"] must be { reference: [x, y], current: [x, y] }`,
+            );
+          }
+        }
+      }
+      if (msg.changed !== undefined && msg.changed !== null && !isChangedTrigger(msg.changed)) {
+        throw new ProtocolError('run_script: changed must be { property: key } or { hotspot: key } when present');
       }
       return raw as RunScriptMsg;
     }

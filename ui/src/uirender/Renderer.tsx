@@ -12,7 +12,7 @@ import { Fragment, type ReactNode } from "react";
 
 import { getRegistryEntry } from "./registry";
 import { validateNode } from "./schema";
-import type { UiEvent, UiNode, UiTree } from "./types";
+import type { UiChild, UiEvent, UiNode, UiTree } from "./types";
 
 export interface UiTreeRendererProps {
   nodes: UiTree;
@@ -69,13 +69,19 @@ function UiNodeView({
   );
 }
 
-function renderChildren(children: UiNode[] | undefined, onUiEvent?: (ev: UiEvent) => void): ReactNode {
+function renderChildren(children: UiChild[] | undefined, onUiEvent?: (ev: UiEvent) => void): ReactNode {
   if (!children || children.length === 0) return undefined;
-  return children.map((child, i) => (
-    <Fragment key={child.props?.key ? String(child.props.key) : `#${i}`}>
-      <UiNodeView node={child} onUiEvent={onUiEvent} />
-    </Fragment>
-  ));
+  return children.map((child, i) => {
+    // Text/number children (host `UiChild::Text/Number`) render verbatim.
+    if (typeof child !== "object" || child === null) {
+      return <Fragment key={`#${i}`}>{String(child)}</Fragment>;
+    }
+    return (
+      <Fragment key={child.props?.key ? String(child.props.key) : `#${i}`}>
+        <UiNodeView node={child} onUiEvent={onUiEvent} />
+      </Fragment>
+    );
+  });
 }
 
 /** Visible rejection card — boundary failures must never fail silently. */

@@ -51,6 +51,22 @@ function draw(args): DrawCmd[] {
 }
 
 // ---------------------------------------------------------------------------
+// STUB: prototype properties (DESIGN.md §5.3, D-019). When this chart is
+// placed as an INSTANCE of a prototype, args.properties holds the resolved
+// property values (instance values over prototype defaults) and a property
+// set re-dispatches onUpdate with args.changed = { property: key }. Wire a
+// declared property into the chart options by uncommenting — e.g. a
+// `chartKind` enum property overriding the panel select:
+//
+// function draw(args): DrawCmd[] {
+//   if (typeof args.properties?.chartKind === "string") {
+//     options = { ...options, kind: args.properties.chartKind };
+//   }
+//   … // existing body
+// }
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
 // Component UI panel (DESIGN.md §5.1, D-011/D-014): JSX serializes to
 // UiNode {type, props, children} — element names are open and resolved by the
 // webview ComponentRegistry. Events come back through onUiChanged.

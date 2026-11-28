@@ -3,18 +3,23 @@
 
 pub mod connections;
 pub mod document;
-pub mod export;
 pub mod draw_list;
 pub mod entity;
+pub mod export;
 pub mod geometry;
 pub mod persistence;
+pub mod prototype;
 
 pub use connections::{ConnectionDef, DbDriver};
-pub use document::{Camera, Document};
+pub use document::{Camera, Document, DOCUMENT_VERSION};
 pub use draw_list::{DrawCmd, DrawList};
 pub use entity::{Entity, EntityKind, Rgba, ScriptData, Style, TextData};
 pub use geometry::{Point, Rect, Size};
 pub use persistence::{load_document, save_document};
+pub use prototype::{
+    HotspotDef, HotspotMode, Prototype, PrototypeId, PrototypeProperty, PrototypeRef, PropKind,
+    PropertyScope,
+};
 
 pub type EntityId = u64;
 

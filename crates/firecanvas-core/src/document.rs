@@ -1,6 +1,14 @@
 use serde::{Deserialize, Serialize};
 
+use crate::prototype::{Prototype, PrototypeId};
 use crate::{Entity, EntityId, Point, Rect, Size};
+
+/// Current `.fcx` document version. **v2** (M14): documents may carry object
+/// prototypes (`prototypes` / `next_prototype_id`) and `Scripted` entities
+/// may be prototype instances (`Entity.prototype`). v1 documents load
+/// unchanged — the new fields are `#[serde(default)]` (see `load_document`
+/// for the in-memory version migration).
+pub const DOCUMENT_VERSION: u32 = 2;
 
 /// The in-memory document. Serialised into `.fcx` files (see `persistence`).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -10,6 +18,13 @@ pub struct Document {
     /// Paint order == z-order.
     pub entities: Vec<Entity>,
     pub camera: Camera,
+    /// Object prototypes (DESIGN §5.3 / D-019). Serde-defaulted so v1
+    /// documents (which lack the field) load unchanged.
+    #[serde(default)]
+    pub prototypes: Vec<Prototype>,
+    /// Allocator for [`PrototypeId`]s (same pattern as `next_id`).
+    #[serde(default)]
+    pub next_prototype_id: PrototypeId,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -54,7 +69,7 @@ impl Camera {
 impl Document {
     pub fn new() -> Self {
         Self {
-            version: 1,
+            version: DOCUMENT_VERSION,
             ..Default::default()
         }
     }
@@ -99,5 +114,51 @@ impl Document {
             let e = self.entities.remove(pos);
             self.entities.push(e);
         }
+    }
+
+    // -------------------------------------------------------------- prototypes
+    // (DESIGN §5.3 — same access pattern as the entity helpers above.)
+
+    /// Look up a prototype by id.
+    pub fn prototype(&self, id: PrototypeId) -> Option<&Prototype> {
+        self.prototypes.iter().find(|p| p.id == id)
+    }
+
+    /// Mutable lookup of a prototype by id.
+    pub fn prototype_mut(&mut self, id: PrototypeId) -> Option<&mut Prototype> {
+        self.prototypes.iter_mut().find(|p| p.id == id)
+    }
+
+    /// Insert a prototype, assigning it a fresh [`PrototypeId`] (overwriting
+    /// any `id` it carried). Returns the assigned id.
+    pub fn add_prototype(&mut self, mut prototype: Prototype) -> PrototypeId {
+        let id = self.allocate_prototype_id();
+        prototype.id = id;
+        self.prototypes.push(prototype);
+        id
+    }
+
+    /// Allocate the next free [`PrototypeId`] (does not touch `prototypes`).
+    pub fn allocate_prototype_id(&mut self) -> PrototypeId {
+        let id = self.next_prototype_id;
+        self.next_prototype_id += 1;
+        id
+    }
+
+    /// Remove a prototype (and return it). Instances referencing it are the
+    /// caller's concern (the backend ops layer deletes them — see
+    /// `src-tauri` ops for the binding choice).
+    pub fn remove_prototype(&mut self, id: PrototypeId) -> Option<Prototype> {
+        let pos = self.prototypes.iter().position(|p| p.id == id)?;
+        Some(self.prototypes.remove(pos))
+    }
+
+    /// Ids of all entities instantiating prototype `id` (document order).
+    pub fn instances_of(&self, id: PrototypeId) -> Vec<EntityId> {
+        self.entities
+            .iter()
+            .filter(|e| e.prototype.as_ref().is_some_and(|r| r.prototype == id))
+            .map(|e| e.id)
+            .collect()
     }
 }

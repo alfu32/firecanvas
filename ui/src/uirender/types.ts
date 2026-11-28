@@ -12,9 +12,16 @@ export interface UiNode {
   type: string;
   /** Serializable props; values must pass the registry entry's JSON Schema. */
   props?: Record<string, unknown>;
-  /** Child nodes (for container components like `panel`). */
-  children?: UiNode[];
+  /** Children (for container components like `panel`). */
+  children?: UiChild[];
 }
+
+/**
+ * One child as serialized by the host (`protocol.rs` `UiChild`, untagged):
+ * a nested node, a text string or a number. (The host drops null/bool
+ * children and collapses fragments before send.)
+ */
+export type UiChild = UiNode | string | number;
 
 /** Control event flowing back UI → backend → script hook (M6 round trip). */
 export interface UiEvent {

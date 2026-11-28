@@ -47,6 +47,20 @@ function formatNumber(v: unknown): string {
 }
 
 // ---------------------------------------------------------------------------
+// STUB: prototype properties (DESIGN.md §5.3, D-019). When this card is
+// placed as an INSTANCE of a prototype, args.properties holds the resolved
+// property values (instance values over prototype defaults) and a property
+// set re-dispatches onUpdate with args.changed = { property: key }. Wire a
+// declared `threshold` number property over the local default by uncommenting:
+//
+// function drawKpi(args): DrawCmd[] {
+//   const prop = Number(args.properties?.threshold);
+//   if (Number.isFinite(prop) && prop >= 0) threshold = prop / 100;
+//   … // existing body
+// }
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
 // Component UI panel: highlight threshold.
 // ---------------------------------------------------------------------------
 

@@ -91,6 +91,85 @@ pub struct ComponentCreateArgs {
     pub h: Option<f32>,
 }
 
+/// `prototype.create_from_selection` — turn the current selection into a new
+/// prototype's base drawing, replaced by one instance (DESIGN §5.3).
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PrototypeCreateArgs {
+    /// Prototype name (defaults to "Prototype" when omitted).
+    pub name: Option<String>,
+}
+
+/// `prototype.instantiate` — place a new instance of a prototype.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PrototypeInstantiateArgs {
+    /// Prototype id.
+    pub id: u64,
+    /// World-space anchor of the new instance.
+    pub x: f32,
+    pub y: f32,
+}
+
+/// `prototype.property.set` — scope-aware property write (DESIGN §5.3): the
+/// scope comes from the property's declaration. Address the instance OR the
+/// prototype: with `instanceId` both scopes are allowed (resolved through
+/// the instance); with only `prototypeId` the property must be
+/// `Prototype`-scoped.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PropertySetArgs {
+    /// Instance entity id (alternative to `prototypeId`).
+    pub instance_id: Option<u64>,
+    /// Prototype id (alternative to `instanceId`; Prototype-scope only).
+    pub prototype_id: Option<u64>,
+    /// Declared property key.
+    pub key: String,
+    /// New value (validated against the declared `PropKind`).
+    pub value: serde_json::Value,
+}
+
+/// `prototype.hotspot.set` — hotspot position write (DESIGN §5.3): with
+/// `instanceId` this moves the instance's current point (Instance-mode
+/// hotspots only — the canvas-drag path); with `prototypeId` it moves the
+/// prototype's reference point (prototype-editor path).
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HotspotSetArgs {
+    /// Instance entity id (alternative to `prototypeId`).
+    pub instance_id: Option<u64>,
+    /// Prototype id (alternative to `instanceId`).
+    pub prototype_id: Option<u64>,
+    /// Declared hotspot key.
+    pub key: String,
+    /// New position: instance-local (instance path) or prototype-local
+    /// (prototype path).
+    pub x: f32,
+    pub y: f32,
+}
+
+/// Schema for `prototype.update`'s args, built by hand: the patch embeds
+/// core types (`Entity`, `PrototypeProperty`, `HotspotDef`) which carry no
+/// `schemars` derives (core must stay free of the schemars dependency,
+/// D-016). Shallow-typed where the wire shape is primitive; permissive
+/// `object` for the embedded core types (the handler's serde
+/// deserialization is the real validation). The tiny validator handles
+/// nested object/required/items — everything deeper passes.
+fn prototype_update_schema() -> Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "id": { "type": "integer" },
+            "name": { "type": "string" },
+            "source": { "type": "string" },
+            "drawing": { "type": "array", "items": { "type": "object" } },
+            "properties": { "type": "array", "items": { "type": "object" } },
+            "hotspots": { "type": "array", "items": { "type": "object" } }
+        },
+        "required": ["id"]
+    })
+}
+
 /// `entity.update` reuses [`EntityPatch`]; schema generated from it.
 /// `zoom.*` take no args (`{}` accepts anything — permissive by design).
 
@@ -261,6 +340,64 @@ pub fn registry() -> &'static [Command] {
                 icon: "command".into(),
                 category: "Components".into(),
                 args: serde_json::json!({}),
+            },
+            // ---- object prototypes (M14, DESIGN §5.3 / D-019) --------------
+            // Icons reuse the existing sheet entries — the ui lane should add
+            // dedicated `prototype`, `instance` and `hotspot` icons (noted in
+            // the M14 session summary; the sprite ids are prefixed `icon-`).
+            Command {
+                id: "prototype.create_from_selection".into(),
+                title: "Prototype from selection".into(),
+                icon: "layers".into(),
+                category: "Prototypes".into(),
+                args: serde_json::to_value(schema_for!(PrototypeCreateArgs))
+                    .expect("PrototypeCreateArgs schema"),
+            },
+            Command {
+                id: "prototype.list".into(),
+                title: "List prototypes".into(),
+                icon: "layers".into(),
+                category: "Prototypes".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
+                id: "prototype.update".into(),
+                title: "Update prototype".into(),
+                icon: "script".into(),
+                category: "Prototypes".into(),
+                args: prototype_update_schema(),
+            },
+            Command {
+                id: "prototype.delete".into(),
+                title: "Delete prototype".into(),
+                icon: "trash".into(),
+                category: "Prototypes".into(),
+                args: serde_json::to_value(schema_for!(EntityIdArgs))
+                    .expect("EntityIdArgs schema"),
+            },
+            Command {
+                id: "prototype.instantiate".into(),
+                title: "Place prototype instance".into(),
+                icon: "new".into(),
+                category: "Prototypes".into(),
+                args: serde_json::to_value(schema_for!(PrototypeInstantiateArgs))
+                    .expect("PrototypeInstantiateArgs schema"),
+            },
+            Command {
+                id: "prototype.property.set".into(),
+                title: "Set prototype property".into(),
+                icon: "command".into(),
+                category: "Prototypes".into(),
+                args: serde_json::to_value(schema_for!(PropertySetArgs))
+                    .expect("PropertySetArgs schema"),
+            },
+            Command {
+                id: "prototype.hotspot.set".into(),
+                title: "Move hotspot".into(),
+                icon: "cursor".into(),
+                category: "Prototypes".into(),
+                args: serde_json::to_value(schema_for!(HotspotSetArgs))
+                    .expect("HotspotSetArgs schema"),
             },
         ]
     })

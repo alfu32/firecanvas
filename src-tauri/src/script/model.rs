@@ -120,6 +120,7 @@ pub fn execute(
         "update" => op_update(params, origin, env, notify),
         "create" => op_create(params, origin, env, notify),
         "delete" => op_delete(params, origin, env, notify),
+        "set_hotspot" => op_set_hotspot(params, origin, env, notify),
         other => Err(format!("unknown model op: '{other}'")),
     }
 }
@@ -278,6 +279,42 @@ fn notify_mutation(reason: &str, origin: &ChangeOrigin, env: &dyn HostEnv, notif
     notify(origin);
 }
 
+/// `model.set_hotspot` (DESIGN §5.3 / PROTOCOL §2.12): script-initiated move
+/// of an instance-mode hotspot's current point on a **target** entity —
+/// wire `params = { id, key, current: [x, y] }` (tuple = the core
+/// `hotspot_current` serde shape), result `null`. Delegates to the ops layer
+/// ([`crate::prototypes::hotspot_set`], instance path), so the same
+/// validation applies: `id` must be a prototype instance whose prototype
+/// declares `key` with `HotspotMode::Instance`.
+///
+/// The changed-trigger re-dispatch (`args.changed = { hotspot: key }`) for a
+/// *cross-entity* move is issued by the supervisor after the host_call
+/// replies (see `execute_host_call`) — a script moving **its own** hotspot
+/// already knows and gets no re-dispatch (same-tick self-echo is suppressed
+/// host-side anyway).
+fn op_set_hotspot(
+    params: &Value,
+    origin: &ChangeOrigin,
+    env: &dyn HostEnv,
+    notify: NotifyHost<'_>,
+) -> Result<Value, String> {
+    let args: ModelSetHotspotArgs = parse(params)?;
+    let mut result: Result<(), String> = Ok(());
+    env.with_app_state(&mut |state| {
+        result = crate::prototypes::hotspot_set(
+            state,
+            Some(args.id),
+            None,
+            &args.key,
+            args.current,
+        )
+        .map(|_| ());
+    });
+    result?;
+    notify_mutation("model.set_hotspot", origin, env, notify);
+    Ok(Value::Null)
+}
+
 // ------------------------------------------------------------------ args
 
 fn parse<T: serde::de::DeserializeOwned>(params: &Value) -> Result<T, String> {
@@ -309,6 +346,20 @@ struct ModelCreateArgs {
     style: Option<Value>,
     /// Per-kind payload.
     data: Option<Value>,
+}
+
+/// Wire args of `model.set_hotspot` (PROTOCOL §2.7.2 / §2.12). `pub` — the
+/// supervisor re-parses them after a successful call to build the
+/// changed-trigger re-dispatch.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ModelSetHotspotArgs {
+    /// Target entity (prototype instance).
+    pub id: u64,
+    /// Hotspot key declared by the entity's prototype (`mode: Instance`).
+    pub key: String,
+    /// New current point — `[f32; 2]` tuple, the core
+    /// `hotspot_current: HashMap<String, [f32; 2]>` serde shape.
+    pub current: [f32; 2],
 }
 
 #[cfg(test)]
@@ -603,5 +654,124 @@ mod tests {
         seed_rect(&env, 5, 0.0, 0.0, 10.0, 10.0);
         execute("delete", &json!({ "id": 5 }), &ext, &env, &mut n.as_fn()).unwrap();
         assert_eq!(n.calls(), vec![("external".to_string(), 0)]);
+    }
+
+    // ------------------------------------------------------- set_hotspot (M14)
+
+    /// Prototype + one instance with an Instance-mode hotspot `pointer`
+    /// (reference [5, 0]) and a Prototype-mode hotspot `shared`.
+    fn seed_prototype_instance(env: &TestEnv) -> (u64, u64) {
+        use firecanvas_core::{Entity, HotspotDef, HotspotMode, Prototype, PrototypeRef};
+        let mut doc = env.state.doc.lock().unwrap();
+        let proto = Prototype {
+            id: 0,
+            name: "gauge".into(),
+            source: "class Gauge {}".into(),
+            drawing: vec![],
+            properties: vec![],
+            hotspots: vec![
+                HotspotDef {
+                    key: "pointer".into(),
+                    label: "Pointer".into(),
+                    reference: [5.0, 0.0],
+                    mode: HotspotMode::Instance,
+                },
+                HotspotDef {
+                    key: "shared".into(),
+                    label: "Shared".into(),
+                    reference: [1.0, 1.0],
+                    mode: HotspotMode::Prototype,
+                },
+            ],
+        };
+        let proto_id = doc.add_prototype(proto);
+        let inst = doc.add(Entity {
+            kind: EntityKind::Scripted,
+            anchor: Point::new(0., 0.),
+            size: Size::new(100., 50.),
+            prototype: Some(PrototypeRef { prototype: proto_id, ..Default::default() }),
+            ..Default::default()
+        });
+        (proto_id, inst)
+    }
+
+    #[test]
+    fn set_hotspot_writes_instance_current_and_notifies() {
+        let env = TestEnv::new();
+        let (_, inst) = seed_prototype_instance(&env);
+        let n = Notifier::new();
+
+        let v = execute(
+            "set_hotspot",
+            &json!({ "id": inst, "key": "pointer", "current": [7.0, 3.0] }),
+            &origin(),
+            &env,
+            &mut n.as_fn(),
+        )
+        .unwrap();
+        assert_eq!(v, Value::Null);
+        let doc = env.state.doc.lock().unwrap();
+        assert_eq!(
+            doc.get(inst).unwrap().prototype.as_ref().unwrap().hotspot_current.get("pointer"),
+            Some(&[7.0f32, 3.0])
+        );
+        assert_eq!(n.calls(), vec![("entity-42".to_string(), 17)]);
+    }
+
+    #[test]
+    fn set_hotspot_rejects_prototype_mode_unknown_key_and_missing_entity() {
+        let env = TestEnv::new();
+        let (_, inst) = seed_prototype_instance(&env);
+        let n = Notifier::new();
+
+        // Prototype-mode hotspot: no per-instance current exists.
+        let err = execute(
+            "set_hotspot",
+            &json!({ "id": inst, "key": "shared", "current": [2.0, 2.0] }),
+            &origin(),
+            &env,
+            &mut n.as_fn(),
+        )
+        .unwrap_err();
+        assert!(err.contains("Prototype-mode"), "{err}");
+        // Unknown hotspot key.
+        assert!(execute(
+            "set_hotspot",
+            &json!({ "id": inst, "key": "nope", "current": [2.0, 2.0] }),
+            &origin(),
+            &env,
+            &mut n.as_fn()
+        )
+        .is_err());
+        // Missing entity.
+        assert!(execute(
+            "set_hotspot",
+            &json!({ "id": 999, "key": "pointer", "current": [2.0, 2.0] }),
+            &origin(),
+            &env,
+            &mut n.as_fn()
+        )
+        .is_err());
+        // Nothing was written, nothing was notified.
+        let doc = env.state.doc.lock().unwrap();
+        assert!(doc.get(inst).unwrap().prototype.as_ref().unwrap().hotspot_current.is_empty());
+        assert!(n.calls().is_empty());
+    }
+
+    #[test]
+    fn set_hotspot_rejects_non_instance_entities() {
+        let env = TestEnv::new();
+        seed_rect(&env, 9, 0.0, 0.0, 10.0, 10.0);
+        let n = Notifier::new();
+        let err = execute(
+            "set_hotspot",
+            &json!({ "id": 9, "key": "pointer", "current": [2.0, 2.0] }),
+            &origin(),
+            &env,
+            &mut n.as_fn(),
+        )
+        .unwrap_err();
+        assert!(err.contains("not a prototype instance"), "{err}");
+        assert!(n.calls().is_empty());
     }
 }

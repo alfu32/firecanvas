@@ -14,12 +14,15 @@ use tauri::{AppHandle, Emitter, State};
 
 use serde_json::{json, Value};
 
-use firecanvas_core::{Camera, EntityId, EntityKind, ScriptData};
+use firecanvas_core::{Camera, EntityId, ScriptData};
 
 use crate::ops;
+use crate::prototypes::{self, HotspotSetOutcome, PropertySetOutcome, PrototypeUpdatePatch};
 use crate::registry::{
-    self, registry, ComponentCreateArgs, EntityCreateArgs, EntityIdArgs, PathArgs, SelectionSetArgs,
+    self, registry, ComponentCreateArgs, EntityCreateArgs, EntityIdArgs, HotspotSetArgs, PathArgs,
+    PropertySetArgs, PrototypeCreateArgs, PrototypeInstantiateArgs, SelectionSetArgs,
 };
+use crate::script::protocol::ChangedTrigger;
 use crate::script::supervisor::ScriptSupervisor;
 use crate::script::templates;
 use crate::state::{AppState, DocumentSnapshot, EntityPatch, ViewportSize};
@@ -49,13 +52,12 @@ fn emit_changed_and_notify(app: &AppHandle, supervisor: &ScriptSupervisor, reaso
 /// After a scripted entity is created/updated, (re-)dispatch its script to
 /// the sidecar (`onCreate` on first send, `onUpdate` on repeats). Also
 /// re-dispatches on every `entity.update` so geometry/data changes reach the
-/// script (DESIGN §5: "onUpdate on data change").
+/// script (DESIGN §5: "onUpdate on data change"). Prototype instances are
+/// dispatched through their prototype's source (M14); entities with no
+/// source anywhere (e.g. a prototype whose script is not authored yet) are
+/// skipped silently.
 fn notify_scripted(supervisor: &ScriptSupervisor, state: &AppState, id: EntityId) {
-    let is_scripted = {
-        let doc = state.doc.lock().expect("document mutex poisoned");
-        doc.get(id).map(|e| e.kind == EntityKind::Scripted).unwrap_or(false)
-    };
-    if !is_scripted {
+    if !prototypes::dispatchable(state, id) {
         return;
     }
     supervisor.with(|s| {
@@ -268,6 +270,137 @@ pub fn script_timer_fire(
     s.timer_fire(&script_id, &timer_id)
 }
 
+// ------------------------------------------------- prototypes (M14.2)
+//
+// Typed Tauri commands over the same [`prototypes`] ops the registry arms
+// call — identical semantics, both surfaces (see the module doc). The
+// registry ids are `prototype.*`; buttons/palette/MCP dispatch those, the
+// typed commands exist for direct `invoke` ergonomics in the ui lane.
+
+/// All prototypes in the open document (also part of `document.get`'s
+/// snapshot, inside the `Document`).
+#[tauri::command]
+pub fn prototype_list(state: State<AppState>) -> Vec<firecanvas_core::Prototype> {
+    prototypes::list(&state)
+}
+
+/// Selection → prototype (DESIGN §5.3): the selected entities move into the
+/// new prototype's base drawing; one instance replaces them.
+#[tauri::command]
+pub fn prototype_create_from_selection(
+    state: State<AppState>,
+    app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
+    name: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let name = name.as_deref().unwrap_or("Prototype");
+    let result = prototypes::create_from_selection(&state, name)?;
+    notify_scripted(&supervisor, &state, result.instance_id);
+    emit_changed_and_notify(&app, &supervisor, "prototype.create_from_selection");
+    Ok(json!({
+        "prototypeId": result.prototype_id,
+        "instanceId": result.instance_id,
+    }))
+}
+
+/// Update a prototype (name/source/drawing/properties/hotspots); all its
+/// instances re-run their scripts (DESIGN §5.3 "updates propagate").
+#[tauri::command]
+pub fn prototype_update(
+    state: State<AppState>,
+    app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
+    id: u64,
+    patch: PrototypeUpdatePatch,
+) -> Result<(), String> {
+    let affected = prototypes::prototype_update(&state, id, &patch)?;
+    for instance in affected {
+        notify_scripted(&supervisor, &state, instance);
+    }
+    emit_changed_and_notify(&app, &supervisor, "prototype.update");
+    Ok(())
+}
+
+/// Delete a prototype and (binding choice) all of its instances.
+#[tauri::command]
+pub fn prototype_delete(
+    state: State<AppState>,
+    app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
+    id: u64,
+) -> Result<serde_json::Value, String> {
+    let deleted = prototypes::prototype_delete(&state, id)?;
+    for instance in &deleted {
+        notify_scripted_removed(&supervisor, *instance);
+    }
+    emit_changed_and_notify(&app, &supervisor, "prototype.delete");
+    Ok(json!({ "deletedInstances": deleted }))
+}
+
+/// Place a new instance of a prototype at world (x, y).
+#[tauri::command]
+pub fn prototype_instantiate(
+    state: State<AppState>,
+    app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
+    id: u64,
+    x: f32,
+    y: f32,
+) -> Result<EntityId, String> {
+    let created = prototypes::instantiate(&state, id, x, y)?;
+    notify_scripted(&supervisor, &state, created);
+    emit_changed_and_notify(&app, &supervisor, "prototype.instantiate");
+    Ok(created)
+}
+
+/// Scope-aware property set (scope comes from the property's declaration).
+#[tauri::command]
+pub fn prototype_property_set(
+    state: State<AppState>,
+    app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
+    instance_id: Option<EntityId>,
+    prototype_id: Option<u64>,
+    key: String,
+    value: Value,
+) -> Result<serde_json::Value, String> {
+    let outcome =
+        prototypes::property_set(&state, instance_id, prototype_id, &key, &value)?;
+    dispatch_property_outcome(&supervisor, &outcome, &key);
+    emit_changed_and_notify(&app, &supervisor, "prototype.property.set");
+    match outcome {
+        PropertySetOutcome::Instance(i) => Ok(json!({ "instanceId": i })),
+        PropertySetOutcome::Prototype(ids) => Ok(json!({
+            "prototypeId": prototype_id,
+            "instances": ids,
+        })),
+    }
+}
+
+/// Hotspot position set (instance current point / prototype reference).
+#[tauri::command]
+pub fn prototype_hotspot_set(
+    state: State<AppState>,
+    app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
+    instance_id: Option<EntityId>,
+    prototype_id: Option<u64>,
+    key: String,
+    x: f32,
+    y: f32,
+) -> Result<serde_json::Value, String> {
+    let outcome = prototypes::hotspot_set(&state, instance_id, prototype_id, &key, [x, y])?;
+    dispatch_hotspot_outcome(&supervisor, &outcome, &key);
+    emit_changed_and_notify(&app, &supervisor, "prototype.hotspot.set");
+    match outcome {
+        HotspotSetOutcome::Instance(i) => Ok(json!({ "instanceId": i })),
+        HotspotSetOutcome::Prototype(ids) => Ok(json!({
+            "prototypeId": prototype_id,
+            "instances": ids,
+        })),
+    }
+}
+
 // ------------------------------------------------------------- the registry
 
 /// List all registered commands (id, title, icon, args schema, category).
@@ -435,7 +568,162 @@ pub fn commands_run(
         "component.templates" => {
             Ok(serde_json::to_value(templates::list_templates()).expect("templates serialize"))
         }
+        // ---- object prototypes (M14.2, DESIGN §5.3) ------------------------
+        //
+        // Pipeline contract (documented choice, D-018/D-021 origin tagging):
+        // every op mutates the document through `prototypes::*` (ops layer),
+        // then (1) re-dispatches `run_script` to the affected instances
+        // (`onUpdate`; `changed` trigger on property/hotspot ops so
+        // `args.changed` is selective), and (2) emits `document-changed` +
+        // the RPC `document_changed { worker: "external", tick: 0 }` — user
+        // ops are external/tick 0. The host's re-entrancy guard suppresses
+        // self-echoes; the explicit re-dispatch additionally covers source
+        // changes (fresh class key → new worker class) and not-yet-live
+        // instances, which `document_changed` alone does not re-create.
+        "prototype.create_from_selection" => {
+            let a: PrototypeCreateArgs = from_args(args, &id)?;
+            let name = a.name.as_deref().unwrap_or("Prototype");
+            let result = prototypes::create_from_selection(&state, name)?;
+            // onCreate for the replacing instance (no-op while the
+            // prototype's source is still empty — notify_scripted skips
+            // non-dispatchable entities).
+            notify_scripted(&supervisor, &state, result.instance_id);
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(json!({
+                "prototypeId": result.prototype_id,
+                "instanceId": result.instance_id,
+            }))
+        }
+        "prototype.list" => Ok(serde_json::to_value(prototypes::list(&state))
+            .expect("prototypes serialize")),
+        "prototype.update" => {
+            #[derive(serde::Deserialize)]
+            struct UpdateArgs {
+                id: u64,
+                #[serde(default)]
+                patch: PrototypeUpdatePatch,
+                // Flat form accepted too: name/source/drawing/… alongside id.
+                #[serde(flatten)]
+                flat: PrototypeUpdatePatch,
+            }
+            let a: UpdateArgs = from_args(args, &id)?;
+            // Nested `patch` wins over the flat form when both are given;
+            // otherwise whichever carries fields.
+            let merged = PrototypeUpdatePatch {
+                name: a.patch.name.or(a.flat.name),
+                source: a.patch.source.or(a.flat.source),
+                drawing: a.patch.drawing.or(a.flat.drawing),
+                properties: a.patch.properties.or(a.flat.properties),
+                hotspots: a.patch.hotspots.or(a.flat.hotspots),
+            };
+            let affected = prototypes::prototype_update(&state, a.id, &merged)?;
+            // Propagate: every instance re-runs its script (source changes
+            // get a fresh class key; property/hotspot edits resolve fresh).
+            for instance in affected {
+                notify_scripted(&supervisor, &state, instance);
+            }
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(Value::Null)
+        }
+        "prototype.delete" => {
+            let a: EntityIdArgs = from_args(args, &id)?;
+            // Binding choice (documented in prototypes.rs): the instances are
+            // DELETED, not detached — a detached Scripted entity would have
+            // no script anywhere.
+            let deleted = prototypes::prototype_delete(&state, a.id)?;
+            for instance in &deleted {
+                notify_scripted_removed(&supervisor, *instance);
+            }
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(json!({ "deletedInstances": deleted }))
+        }
+        "prototype.instantiate" => {
+            let a: PrototypeInstantiateArgs = from_args(args, &id)?;
+            let created = prototypes::instantiate(&state, a.id, a.x, a.y)?;
+            notify_scripted(&supervisor, &state, created);
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(json!({ "id": created }))
+        }
+        "prototype.property.set" => {
+            let a: PropertySetArgs = from_args(args, &id)?;
+            let outcome =
+                prototypes::property_set(&state, a.instance_id, a.prototype_id, &a.key, &a.value)?;
+            dispatch_property_outcome(&supervisor, &outcome, &a.key);
+            emit_changed_and_notify(&app, &supervisor, &id);
+            match outcome {
+                PropertySetOutcome::Instance(i) => Ok(json!({ "instanceId": i })),
+                PropertySetOutcome::Prototype(ids) => Ok(json!({
+                    "prototypeId": a.prototype_id,
+                    "instances": ids,
+                })),
+            }
+        }
+        "prototype.hotspot.set" => {
+            let a: HotspotSetArgs = from_args(args, &id)?;
+            let outcome = prototypes::hotspot_set(
+                &state,
+                a.instance_id,
+                a.prototype_id,
+                &a.key,
+                [a.x, a.y],
+            )?;
+            dispatch_hotspot_outcome(&supervisor, &outcome, &a.key);
+            emit_changed_and_notify(&app, &supervisor, &id);
+            match outcome {
+                HotspotSetOutcome::Instance(i) => Ok(json!({ "instanceId": i })),
+                HotspotSetOutcome::Prototype(ids) => Ok(json!({
+                    "prototypeId": a.prototype_id,
+                    "instances": ids,
+                })),
+            }
+        }
         other => Err(format!("command '{other}' is registered but has no handler")),
+    }
+}
+
+/// Re-dispatch the scripts affected by a scoped property set
+/// (`args.changed = { property: key }` — PROTOCOL §2.12).
+fn dispatch_property_outcome(
+    supervisor: &ScriptSupervisor,
+    outcome: &PropertySetOutcome,
+    key: &str,
+) {
+    let trigger = ChangedTrigger::Property { property: key.to_string() };
+    let ids: Vec<_> = match outcome {
+        PropertySetOutcome::Instance(i) => vec![*i],
+        PropertySetOutcome::Prototype(ids) => ids.clone(),
+    };
+    for id in ids {
+        supervisor.with(|s| {
+            if let Some(s) = s {
+                if let Err(e) = s.run_entity_changed(id, Some(trigger.clone())) {
+                    eprintln!("[firecanvas:script-host] property.set dispatch for {id}: {e}");
+                }
+            }
+        });
+    }
+}
+
+/// Re-dispatch the scripts affected by a hotspot move
+/// (`args.changed = { hotspot: key }` — PROTOCOL §2.12).
+fn dispatch_hotspot_outcome(
+    supervisor: &ScriptSupervisor,
+    outcome: &HotspotSetOutcome,
+    key: &str,
+) {
+    let trigger = ChangedTrigger::Hotspot { hotspot: key.to_string() };
+    let ids: Vec<_> = match outcome {
+        HotspotSetOutcome::Instance(i) => vec![*i],
+        HotspotSetOutcome::Prototype(ids) => ids.clone(),
+    };
+    for id in ids {
+        supervisor.with(|s| {
+            if let Some(s) = s {
+                if let Err(e) = s.run_entity_changed(id, Some(trigger.clone())) {
+                    eprintln!("[firecanvas:script-host] hotspot.set dispatch for {id}: {e}");
+                }
+            }
+        });
     }
 }
 
@@ -472,5 +760,60 @@ mod tests {
             .unwrap();
         assert!(validate(&json!({ "x": 0, "y": 0, "w": 10, "h": 10 }), &cmd.args, "args").is_ok());
         assert!(validate(&json!({ "x": 0, "y": 0 }), &cmd.args, "args").is_err());
+    }
+
+    #[test]
+    fn prototype_command_schemas_validate() {
+        let find = |id: &str| {
+            registry()
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap_or_else(|| panic!("'{id}' registered"))
+                .clone()
+        };
+
+        // create_from_selection: name optional.
+        let cmd = find("prototype.create_from_selection");
+        assert!(validate(&json!({}), &cmd.args, "args").is_ok());
+        assert!(validate(&json!({ "name": "gauge" }), &cmd.args, "args").is_ok());
+        assert!(validate(&json!({ "name": 5 }), &cmd.args, "args").is_err());
+
+        // update: id required; flat patch fields; embedded core types are
+        // permissive objects (handler serde is the real validation).
+        let cmd = find("prototype.update");
+        assert!(validate(&json!({ "name": "x" }), &cmd.args, "args").is_err());
+        assert!(validate(&json!({ "id": 3, "source": "class X {}" }), &cmd.args, "args").is_ok());
+        assert!(validate(&json!({ "id": 3, "drawing": [{ "id": 1 }] }), &cmd.args, "args").is_ok());
+        assert!(validate(&json!({ "id": 3, "properties": [] }), &cmd.args, "args").is_ok());
+
+        // delete: same shape as entity.delete (EntityIdArgs).
+        let cmd = find("prototype.delete");
+        assert!(validate(&json!({ "id": 3 }), &cmd.args, "args").is_ok());
+        assert!(validate(&json!({}), &cmd.args, "args").is_err());
+
+        // instantiate: id + position required.
+        let cmd = find("prototype.instantiate");
+        assert!(validate(&json!({ "id": 3, "x": 1.0, "y": 2.0 }), &cmd.args, "args").is_ok());
+        assert!(validate(&json!({ "id": 3, "x": 1.0 }), &cmd.args, "args").is_err());
+
+        // property.set: key + value required; addressing via instance OR
+        // prototype (camelCase wire names).
+        let cmd = find("prototype.property.set");
+        assert!(validate(&json!({ "instanceId": 1 }), &cmd.args, "args").is_err());
+        assert!(
+            validate(&json!({ "instanceId": 1, "key": "k", "value": 5 }), &cmd.args, "args").is_ok()
+        );
+        assert!(
+            validate(&json!({ "prototypeId": 2, "key": "k", "value": null }), &cmd.args, "args")
+                .is_ok()
+        );
+
+        // hotspot.set: key + x + y required.
+        let cmd = find("prototype.hotspot.set");
+        assert!(validate(&json!({ "instanceId": 1, "key": "h" }), &cmd.args, "args").is_err());
+        assert!(
+            validate(&json!({ "prototypeId": 2, "key": "h", "x": 1.0, "y": 2.0 }), &cmd.args, "args")
+                .is_ok()
+        );
     }
 }

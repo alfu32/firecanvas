@@ -321,7 +321,12 @@ instance (`mode: Instance`, draggable on canvas when the instance is
 selected, persisted in `hotspot_current`) or shared by all instances
 (`mode: Prototype`). Scripts receive hotspot positions in `args.hotspots`
 (reference + current, instance-resolved) and a hotspot move triggers
-`onUpdate` (`args.changed = { hotspot: key }`).
+`onUpdate` (`args.changed = { hotspot: key }`). Scripts can also move
+instance hotspots programmatically (`model.set_hotspot`, D-022): cross-entity
+moves re-dispatch the moved-to instance with the `changed` trigger; moving
+one's own hotspot does not re-dispatch (the script already knows). Known
+wart (TASKS 14.10): prototype-op mutations currently also trip the generic
+`document_changed` broadcast, so affected instances run `onUpdate` twice.
 
 **Script surface additions** (in `args`):
 `args.prototype` (name/id), `args.properties` (resolved values:

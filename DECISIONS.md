@@ -7,6 +7,7 @@ SUPERSEDED, pointing to their successor). Newest first.
 
 | ID | Date | Decision | Status |
 |----|------|----------|--------|
+| D-022 | 2025-11-26 | M14 integration bindings (prototype lanes, wave 3): (a) `prototype.delete` **deletes its instances** (detach would orphan Scripted entities; flip-later if user disagrees); (b) **Prototype-scope property set clears every instance's override** of that key (otherwise instance values would win resolution and silently swallow propagation); (c) `create_from_selection` **re-anchors** drawing entities to prototype-local coords (bounding-box origin) and renumbers them 0..n (drawing entities are prototype-internal); (d) `model.set_hotspot` (script-initiated) re-dispatches the moved-to instance with `changed={hotspot:key}` only on **cross-entity** moves — self-moves get no re-dispatch (script already knows; same-tick self-echo suppressed anyway). Known wart: affected instances currently also receive the generic `document_changed` plain re-dispatch → `onUpdate` runs twice per prototype-op mutation (TASKS 14.10) | Accepted |
 | D-021 | 2025-11-26 | Script-host lifecycle clarifications (host-bridge Q1–Q3): `selection.set` is NOT a document mutation → no `document_changed`; `document.new/open` do NOT emit synthetic external changes (host restart + full re-dispatch is the contract); the compiled script host ships as a **Tauri `externalBin` resource** (TASKS 6.11), not path-relative resolution | Accepted |
 | D-019 | 2025-11-26 | **Object prototypes** are first-class document citizens (script + base drawing + declared properties + hotspot definitions; DESIGN §5.3). Base drawing = entity list (editable in the editor canvas), not a DrawList snapshot. Properties are dual-scope (Instance | Prototype — prototype edits propagate to all instances). Hotspots dual-mode (reference point prototype-local; current point memorized per instance or shared). Hotspot moves fire `onUpdate` | Accepted |
 | D-018 | 2025-11-26 | Scripts get **model access** (`model.get/query/selection/update/create/delete`, async over the HostCall bridge; exact contract DESIGN §5.2). Reads granted by default; mutations through the backend ops layer; re-entrancy guard (same-tick self-suppression + cascade depth 3). Not in the command registry — script-bridge capability | Accepted |
@@ -69,3 +70,30 @@ and in DESIGN.md §5/§5.1/§8.1. Key shared consequence: **the script API
 surface (`canvas`, `graph`, `http`, `db`, `fs`, JSX/UiTree) must be specified
 once in `firecanvas.d.ts` (M7) and kept in sync with the sidecar runtime —
 d.ts drift is a bug.**
+
+### D-022 — M14 prototype integration bindings (2025-11-26)
+- **Context:** three parallel lanes (core/backend, UI, script host) landed
+  object prototypes & hotspots; several §5.3 points were left to integration.
+- **Decision:** (a) `prototype.delete` deletes its instances — a detached
+  `Scripted` entity would have no script anywhere; (b) a Prototype-scope
+  property set writes the default **and clears every instance's override** of
+  that key, so propagation is real (instance values would otherwise win the
+  resolution rule and silently swallow it); (c) `create_from_selection`
+  re-anchors the selected entities into the prototype's drawing (prototype-
+  local coords via the bounding-box origin) and renumbers them 0..n — drawing
+  entities are prototype-internal; (d) `model.set_hotspot` re-dispatches the
+  moved-to instance with `changed = { hotspot: key }` only on cross-entity
+  moves; a script moving its own hotspot gets no re-dispatch (same-tick
+  self-echo is suppressed host-side regardless).
+- **Alternatives rejected:** detach-on-delete (orphans); keep-overrides
+  propagation (silent no-op for instances that touched the key); frozen
+  DrawList base drawing (makes the editor's drawing-canvas panel impossible);
+  re-dispatch on self-moves (infinite-loop risk for scripts that set their
+  own hotspot in `onUpdate`).
+- **Consequences:** `.fcx` version bumps to 2 (v1 loads unchanged, re-saves
+  as v2); prototype ops re-dispatch affected instances explicitly **and**
+  emit `document_changed` — the host's generic broadcast then duplicates the
+  affected instances' `onUpdate` (runs twice per mutation; TASKS 14.10
+  tracks the dedupe). Prototype editor preview is a local render; a
+  `prototype.preview` backend op (live script execution in preview) is an
+  open enhancement, not yet specced.

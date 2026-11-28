@@ -28,7 +28,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { cameraSet, runCommand } from "@/ipc";
-import type { Entity, Snapshot } from "@/types";
+import type { Entity, PrototypeSummary, Snapshot } from "@/types";
 import type { Tool } from "@/components/Toolbar";
 import {
   ROTATE_SNAP_STEP,
@@ -47,10 +47,14 @@ import {
 import {
   CANVAS_BG,
   drawCreationPreview,
+  drawDrawCmds,
   drawEntity,
   drawGrid,
+  drawHotspotHandle,
   drawMarquee,
+  drawScriptErrorBadge,
   drawSelectionOverlay,
+  type HotspotHandle,
 } from "./draw";
 import { marqueeIntersects, pickEntity, type WorldPoint } from "./hittest";
 
@@ -59,7 +63,11 @@ interface CanvasViewProps {
   tool: Tool;
   /** Snap-to-grid toggle (25-unit grid, toolbar toggle, default on). */
   snap: boolean;
+  /** Prototype registry (§5.3) — hotspot defs for instance dragging (14.7). */
+  prototypes: PrototypeSummary[];
   onCommandRun: () => void;
+  /** Report the viewport size up (App uses it to compute placement points). */
+  onViewportChange?: (size: { width: number; height: number }) => void;
 }
 
 /** In-progress creation: press point + current drag point (+ ink path). */
@@ -79,6 +87,8 @@ interface EditPreview {
   move?: { dx: number; dy: number };
   resize?: { id: number; anchor: WorldPoint; w: number; h: number };
   rotate?: { id: number; rotation: number };
+  /** Hotspot current-point drag preview (M14.7): prototype-local point. */
+  hotspot?: { id: number; key: string; point: WorldPoint };
 }
 
 type Drag =
@@ -87,7 +97,12 @@ type Drag =
   | { kind: "resize"; id: number; handle: Exclude<AnyHandle, "rotate">; start: WorldPoint }
   | { kind: "rotate"; id: number; start: WorldPoint; startRotation: number }
   | { kind: "marquee"; start: WorldPoint; current: WorldPoint; additive: boolean }
-  | { kind: "create"; draft: CreationDraft };
+  | { kind: "create"; draft: CreationDraft }
+  /** Instance-mode hotspot current-point drag (M14.7) → `hotspot.set`. */
+  | { kind: "hotspot"; entityId: number; key: string; origin: WorldPoint; start: WorldPoint };
+
+/** Grab radius for hotspot handles (screen px). */
+const HOTSPOT_HIT_PX = 11;
 
 /** Drag shorter than this (screen px) commits a default-size entity. */
 const CLICK_THRESHOLD_PX = 4;
@@ -114,7 +129,7 @@ const DEFAULT_SIZES: Record<Exclude<Tool, "select">, { w: number; h: number }> =
   text: { w: 160, h: 40 },
 };
 
-export function CanvasView({ snapshot, tool, snap, onCommandRun }: CanvasViewProps) {
+export function CanvasView({ snapshot, tool, snap, prototypes, onCommandRun, onViewportChange }: CanvasViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [viewport, setViewport] = useState({ width: 800, height: 600 });
@@ -143,11 +158,13 @@ export function CanvasView({ snapshot, tool, snap, onCommandRun }: CanvasViewPro
     const el = containerRef.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
-      setViewport({ width: el.clientWidth, height: el.clientHeight });
+      const size = { width: el.clientWidth, height: el.clientHeight };
+      setViewport(size);
+      onViewportChange?.(size);
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [onViewportChange]);
 
   // ---- space = alternative panning modifier (DESIGN.md §4)
   useEffect(() => {
@@ -202,6 +219,47 @@ export function CanvasView({ snapshot, tool, snap, onCommandRun }: CanvasViewPro
     [preview, snapshot],
   );
 
+  // ---- hotspots (M14.7): resolved handles for a scripted entity
+  const resolvedHotspots = useCallback(
+    (e: Entity): HotspotHandle[] => {
+      const ref = e.prototype;
+      if (!ref) return [];
+      const proto = prototypes.find((p) => p.id === ref.prototype);
+      if (!proto) return [];
+      return (proto.hotspots ?? []).map((def) => {
+        const isInstance = def.mode !== "Prototype";
+        const current = isInstance ? ref.hotspot_current?.[def.key] : undefined;
+        const local: [number, number] = current ?? def.reference ?? [0, 0];
+        // live drag preview overrides the stored point
+        const dragged =
+          preview?.hotspot && preview.hotspot.id === e.id && preview.hotspot.key === def.key
+            ? [preview.hotspot.point.x, preview.hotspot.point.y]
+            : null;
+        const point = dragged ? { x: dragged[0], y: dragged[1] } : { x: local[0], y: local[1] };
+        return { key: def.key, label: def.label || def.key, mode: def.mode, point };
+      });
+    },
+    [prototypes, preview],
+  );
+
+  /** Hotspot handle under the pointer, for the single selected instance. */
+  const hitHotspot = useCallback(
+    (entities: Entity[], selection: number[], sx: number, sy: number, cam: Cam): HotspotHandle | null => {
+      if (selection.length !== 1 || tool !== "select") return null;
+      const e = entities.find((en) => en.id === selection[0]);
+      if (!e || e.kind !== "Scripted") return null;
+      for (const hs of resolvedHotspots(e)) {
+        const s = {
+          x: (e.anchor.x + hs.point.x + cam.pan_x) * cam.zoom,
+          y: (e.anchor.y + hs.point.y + cam.pan_y) * cam.zoom,
+        };
+        if (Math.hypot(s.x - sx, s.y - sy) <= HOTSPOT_HIT_PX) return hs;
+      }
+      return null;
+    },
+    [tool, resolvedHotspots],
+  );
+
   // ---- painting
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -230,6 +288,20 @@ export function CanvasView({ snapshot, tool, snap, onCommandRun }: CanvasViewPro
 
     for (const e of painted) drawEntity(ctx, e, camera);
 
+    // ---- scripted entities (M6.12): paint the latest DrawList frame,
+    // translated by the instance anchor + camera. Frame lookup from the
+    // snapshot's script_frames (state.rs ScriptFrameState.draw).
+    const frames = snapshot?.script_frames ?? [];
+    const frameByEntity = new Map<number, (typeof frames)[number]>();
+    for (const f of frames) {
+      if (f.entity_id != null) frameByEntity.set(f.entity_id, f);
+    }
+    for (const e of painted) {
+      if (e.kind !== "Scripted") continue;
+      const frame = frameByEntity.get(e.id);
+      if (frame?.draw && frame.draw.length > 0) drawDrawCmds(ctx, frame.draw, e.anchor, camera);
+    }
+
     const zIndexOf = new Map(entities.map((e, i) => [e.id, i + 1]));
     for (const id of selection) {
       const e = painted.find((en) => en.id === id);
@@ -242,9 +314,29 @@ export function CanvasView({ snapshot, tool, snap, onCommandRun }: CanvasViewPro
         rotateDeg: preview?.rotate?.id === id ? preview.rotate.rotation : null,
       });
     }
+
+    // ---- hotspot handles (M14.7): single selected scripted instance only.
+    // Instance-mode current points are live handles; prototype-mode points
+    // render the locked/shared visual (draw.ts).
+    if (selection.length === 1) {
+      const e = painted.find((en) => en.id === selection[0] && en.kind === "Scripted");
+      if (e) {
+        for (const hs of resolvedHotspots(e)) {
+          drawHotspotHandle(ctx, hs, e.anchor, camera, { active: hs.mode !== "Prototype" });
+        }
+      }
+    }
+
+    // ---- script error badges (M6.9): red marker on failing scripted entities
+    for (const e of painted) {
+      if (e.kind === "Scripted" && frameByEntity.get(e.id)?.error) {
+        drawScriptErrorBadge(ctx, e, camera);
+      }
+    }
+
     if (marquee) drawMarquee(ctx, marquee, camera, dashPhase);
     if (creation) drawCreationPreview(ctx, creation, tool, camera, dashPhase);
-  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview]);
+  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots]);
 
   // ---- debounced camera sync to backend
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -338,6 +430,25 @@ export function CanvasView({ snapshot, tool, snap, onCommandRun }: CanvasViewPro
         }
       }
 
+      // 1.5) hotspot current-point handles of the selected scripted instance
+      // (M14.7): instance mode = draggable (→ `hotspot.set`); prototype mode
+      // renders locked/shared and is NOT draggable (DESIGN §5.3).
+      const hotspot = hitHotspot(entities, selection, sx, sy, cam);
+      if (hotspot && hotspot.mode !== "Prototype") {
+        const e = entities.find((en) => en.id === selection[0]);
+        if (e) {
+          dragRef.current = {
+            kind: "hotspot",
+            entityId: e.id,
+            key: hotspot.key,
+            origin: hotspot.point,
+            start: world,
+          };
+          setCursor("grabbing");
+          return;
+        }
+      }
+
       // 2) entity picking → move or (shift-)select
       const hit = pickEntity(entities, world, PICK_TOLERANCE_PX / cam.zoom);
       if (hit) {
@@ -365,7 +476,7 @@ export function CanvasView({ snapshot, tool, snap, onCommandRun }: CanvasViewPro
       dragRef.current = { kind: "marquee", start: world, current: world, additive: ev.shiftKey };
       setMarquee({ x: world.x, y: world.y, w: 0, h: 0 });
     },
-    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview],
+    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview, hitHotspot],
   );
 
   // ------------------------------------------------------------- move
@@ -378,6 +489,14 @@ export function CanvasView({ snapshot, tool, snap, onCommandRun }: CanvasViewPro
       // ---- hover cursor (no active drag)
       if (!drag) {
         const world = screenToWorld(ev.clientX, ev.clientY, cam);
+        const entities = snapshot?.document.entities ?? [];
+        const selection = snapshot?.selection ?? [];
+        const hs = hitHotspot(entities, selection, sx, sy, cam);
+        if (hs) {
+          // shared/prototype-mode points are locked; only live ones grab
+          setCursor(hs.mode === "Prototype" ? "not-allowed" : "grab");
+          return;
+        }
         setCursor(hoverCursor(snapshot, world, cam, sx, sy, tool, spaceRef.current));
         return;
       }
@@ -440,6 +559,21 @@ export function CanvasView({ snapshot, tool, snap, onCommandRun }: CanvasViewPro
           setPreview({ rotate: { id: drag.id, rotation } });
           return;
         }
+        case "hotspot": {
+          // live prototype-local preview of the dragged current point
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          setPreview({
+            hotspot: {
+              id: drag.entityId,
+              key: drag.key,
+              point: {
+                x: drag.origin.x + (world.x - drag.start.x),
+                y: drag.origin.y + (world.y - drag.start.y),
+              },
+            },
+          });
+          return;
+        }
         case "marquee": {
           const world = screenToWorld(ev.clientX, ev.clientY, cam);
           dragRef.current = { ...drag, current: world };
@@ -453,7 +587,7 @@ export function CanvasView({ snapshot, tool, snap, onCommandRun }: CanvasViewPro
         }
       }
     },
-    [screenToWorld, screenPos, syncCamera, snapshot, tool, snap, spaceHeld],
+    [screenToWorld, screenPos, syncCamera, snapshot, tool, snap, spaceHeld, hitHotspot],
   );
 
   // ------------------------------------------------------------- release
@@ -513,6 +647,22 @@ export function CanvasView({ snapshot, tool, snap, onCommandRun }: CanvasViewPro
           void runCommand("entity.update", { id: pv.id, rotation_deg: pv.rotation })
             .then(onCommandRun)
             .catch((err) => console.error("entity.update (rotate) failed:", err));
+          return;
+        }
+        case "hotspot": {
+          // Commit the dragged current point (M14.7): `hotspot.set` fires the
+          // instance's `onUpdate` backend-side (args.changed.hotspot = key).
+          const pv = preview?.hotspot;
+          setPreview(null);
+          if (!pv || pv.id !== drag.entityId || pv.key !== drag.key) return;
+          void runCommand("prototype.hotspot.set", {
+            instanceId: drag.entityId,
+            key: drag.key,
+            x: pv.point.x,
+            y: pv.point.y,
+          })
+            .then(onCommandRun)
+            .catch((err) => console.error("hotspot.set failed (proto-core lane?):", err));
           return;
         }
         case "marquee": {

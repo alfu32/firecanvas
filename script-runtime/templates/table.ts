@@ -66,6 +66,21 @@ function drawTable(args): DrawCmd[] {
 }
 
 // ---------------------------------------------------------------------------
+// STUB: prototype properties (DESIGN.md §5.3, D-019). When this table is
+// placed as an INSTANCE of a prototype, args.properties holds the resolved
+// property values (instance values over prototype defaults) and a property
+// set re-dispatches onUpdate with args.changed = { property: key }. Wire a
+// declared `columns` property into the column list by uncommenting:
+//
+// function drawTable(args): DrawCmd[] {
+//   if (Array.isArray(args.properties?.columns)) {
+//     columns = args.properties.columns.map(String);
+//   }
+//   … // existing body
+// }
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
 // Component UI panel: column picker.
 // ---------------------------------------------------------------------------
 

@@ -57,6 +57,10 @@ interface ToolbarProps {
   /** Snap-to-grid toggle (5.8): 25-unit grid for create/move/resize. */
   snap: boolean;
   onSnapToggle: () => void;
+  /** Open the component template gallery (6.8). */
+  onOpenTemplateGallery: () => void;
+  /** "Prototype from selection" (14.8): dispatches prototype.create_from_selection. */
+  onPrototypeFromSelection: () => void;
 }
 
 const THEME_ICONS: Record<AppTheme, IconName> = {
@@ -65,7 +69,7 @@ const THEME_ICONS: Record<AppTheme, IconName> = {
   system: "monitor",
 };
 
-export function Toolbar({ snapshot, tool, onToolChange, onCommandRun, theme, onThemeChange, snap, onSnapToggle }: ToolbarProps) {
+export function Toolbar({ snapshot, tool, onToolChange, onCommandRun, theme, onThemeChange, snap, onSnapToggle, onOpenTemplateGallery, onPrototypeFromSelection }: ToolbarProps) {
   const dispatch = async (id: string, args?: unknown) => {
     try {
       await runCommand(id, args);
@@ -74,6 +78,8 @@ export function Toolbar({ snapshot, tool, onToolChange, onCommandRun, theme, onT
       console.error(`command ${id} failed:`, err);
     }
   };
+
+  const selectionCount = snapshot?.selection.length ?? 0;
 
   return (
     <div className="flex h-12 items-center gap-1 overflow-x-auto border-b bg-background px-2">
@@ -143,6 +149,39 @@ export function Toolbar({ snapshot, tool, onToolChange, onCommandRun, theme, onT
           title="Snap to grid — 25-unit grid for create/move/resize (keybindings & tools unaffected)"
           active={snap}
           onClick={onSnapToggle}
+        />
+      </ToolbarGroup>
+
+      {/* ---- prototypes (M14): from-selection + component templates ---- */}
+      <ToolbarGroup>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            {/* 14.8: requires a selection — the selection becomes the new
+                prototype's base drawing, replaced by one instance (D-019).
+                Disabled (not hidden) without one, with a tooltip why. */}
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Prototype from selection"
+              disabled={selectionCount === 0}
+              onClick={onPrototypeFromSelection}
+              className="gap-1.5 px-2"
+            >
+              <Icon name="prototype" size={16} />
+              <span className="text-xs">Prototype</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            {selectionCount === 0
+              ? "Select one or more entities first — they become the new prototype's base drawing (prototype.create_from_selection)"
+              : `Create a prototype from ${selectionCount} selected entit${selectionCount === 1 ? "y" : "ies"} (prototype.create_from_selection)`}
+          </TooltipContent>
+        </Tooltip>
+        <CommandButton
+          icon="script"
+          label="Components"
+          title="Component template gallery — place a scripted component from a stubbed template (component.templates / component.create)"
+          onClick={onOpenTemplateGallery}
         />
       </ToolbarGroup>
 

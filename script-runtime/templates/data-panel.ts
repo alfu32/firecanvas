@@ -125,6 +125,56 @@ function drawPanel(args): DrawCmd[] {
 // mutates it) — pair model.query with that to live-track sibling geometry.
 
 // ---------------------------------------------------------------------------
+// SAMPLE: object prototypes — properties & hotspots (DESIGN.md §5.3, D-019).
+// Uncomment to activate. When this panel is placed as an INSTANCE of a
+// prototype, hooks additionally receive:
+//
+//  - args.prototype  → { id, name } (null for plain instances);
+//  - args.properties → resolved property values (instance values over the
+//    prototype's declared defaults);
+//  - args.hotspots   → { [key]: { reference: [x, y], current: [x, y] } } in
+//    prototype-local coordinates (reference = prototype editor point,
+//    current = instance-dragged point for mode: Instance, or the shared
+//    reference for mode: Prototype);
+//  - args.changed    → { property: key } / { hotspot: key } on the onUpdate
+//    re-dispatch caused by a property set or hotspot move (absent on plain
+//    data refreshes).
+// ---------------------------------------------------------------------------
+
+// Property-driven configuration: let users tune the panel per instance
+// without editing code. Declare e.g. `maxRows` (number) on the prototype;
+// the instance properties panel edits it, and each change re-dispatches
+// onUpdate with args.changed = { property: "maxRows" }.
+//
+// function maxRows(args): number {
+//   const n = Number(args.properties?.maxRows);
+//   return Number.isFinite(n) && n > 0 ? n : 8; // fallback when not a prototype
+// }
+// …then replace the slice in drawPanel with:
+//   latest.slice(0, Math.min(maxRows(args), Math.floor((h - 60) / 22)))
+//
+// Hotspot-driven focus: declare a hotspot `focus` (mode: Instance) and let
+// the user drag where the panel "zooms" its data — e.g. re-run the query
+// filtered around the dragged point:
+//
+// export async function onUpdate(args) {
+//   const focus = args.hotspots?.focus?.current;
+//   if (focus && args.changed?.hotspot === "focus") {
+//     // the user just dragged the hotspot — re-query around the new point
+//     CONFIG.sql =
+//       `SELECT region, SUM(amount) AS total FROM orders ` +
+//       `WHERE ST_Covers(region_area, ST_MakePoint(${focus[0]}, ${focus[1]})) ` +
+//       `GROUP BY region`;
+//     await poll().then(() => refresh());
+//   }
+//   return drawPanel(args);
+// }
+//
+// A script can also MOVE an instance hotspot programmatically (async, backend
+// ops layer; a *cross-entity* move gives the moved-to instance onUpdate with
+// args.changed = { hotspot: key }): await model.set_hotspot(otherId, "focus", [x, y]);
+
+// ---------------------------------------------------------------------------
 // Component UI panel: cadence control.
 // ---------------------------------------------------------------------------
 
