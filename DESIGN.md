@@ -131,6 +131,11 @@ elsewhere saves, Escape discards). Double-clicking an object that only its
 script draws opens the prototype editor, since there is no geometry to edit in
 place.
 
+**Object handles.** One selected root object gets resize and rotate handles:
+resizing sets its `width`/`height` properties when it declares them, otherwise
+scales its placement. Script frames are painted through the placement's canvas
+transform.
+
 **Window selection.** A drag on empty canvas draws a selection window. Left to
 right (solid border) selects only objects completely inside it; right to left
 (dashed border) also selects those partially inside. Lines and ink are judged

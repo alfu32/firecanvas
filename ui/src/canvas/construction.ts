@@ -73,7 +73,9 @@ export function basePose(base: string, first: Point, second: Point | null, size:
  * values replace each other, so a fast pointer never queues up a backlog.
  * `push` resolves when the value (or a newer one) has been applied.
  */
-export function latestOnly<T>(apply: (value: T) => Promise<unknown>): (value: T) => Promise<void> {
+export function latestOnly<T>(
+  apply: (value: T) => Promise<unknown>,
+): ((value: T) => Promise<void>) & { settled: () => Promise<void> } {
   let pending: { value: T } | null = null;
   let running: Promise<void> | null = null;
   const drain = async () => {
@@ -88,9 +90,12 @@ export function latestOnly<T>(apply: (value: T) => Promise<unknown>): (value: T)
     }
     running = null;
   };
-  return (value: T) => {
+  const push = (value: T) => {
     pending = { value };
     running ??= Promise.resolve().then(drain);
     return running;
   };
+  /** Resolves once everything pushed so far has been applied. */
+  push.settled = () => running ?? Promise.resolve();
+  return push;
 }

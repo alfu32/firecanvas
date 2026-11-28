@@ -58,8 +58,12 @@ import {
 import {
   applyPoint,
   invertPlacement,
+  drawCmdsBBox,
+  entitiesBBox,
+  IDENTITY_PLACEMENT,
   occurrenceHotspots,
   propertyOf,
+  unionBBox,
   resolveInstances,
   transformDrawCmds,
   type ResolvedOccurrence,
@@ -68,11 +72,13 @@ import {
   CANVAS_BG,
   drawCreationPreview,
   drawDrawCmds,
+  drawBoxHandles,
   drawEntity,
   drawGrid,
   drawHotspotHandle,
   drawInsertPreview,
   drawInstanceOverlay,
+  drawPlacedCmds,
   drawLink,
   drawMarquee,
   drawPort,
@@ -88,6 +94,7 @@ import {
   type WorldPoint,
 } from "./hittest";
 import { baseClicks, basePose, latestOnly, type Pose } from "./construction";
+import { instanceBox, resized, rotated, type InstanceBox } from "./instanceBox";
 import { hitPort, linkCurve, linkEnds, nearCurve, portsOf, type Port } from "./ports";
 
 interface CanvasViewProps {
@@ -185,6 +192,8 @@ type Drag =
   | { kind: "instanceMove"; start: WorldPoint; ids: number[]; starts: Map<number, [number, number]> }
   /** Hotspot drag: the object redraws while the handle moves. */
   | { kind: "instanceHotspot"; instanceId: number; key: string }
+  /** Resizing or rotating an object by its box handles. */
+  | { kind: "box"; id: number; handle: AnyHandle; box: InstanceBox; sized: boolean; start: WorldPoint }
   /** Dragging a new link from a port. */
   | { kind: "link"; from: Port }
   /** Press during click construction (a drag completes the base). */
@@ -530,6 +539,22 @@ export function CanvasView({
     [snapshot?.document.links, ports],
   );
 
+  /** The handle box of the one selected root object, if it can have one. */
+  const handleBox = useMemo(() => {
+    if (tool !== "select" || (selectedInstances ?? []).length !== 1 || (snapshot?.selection.length ?? 0) > 0) return null;
+    const occ = occurrenceById.get(selectedInstances![0]);
+    if (!occ || occ.depth !== 0 || occ.instanceId < 0 || editCtxActive) return null;
+    const proto = prototypes.find((p) => p.id === occ.prototypeId);
+    if (!proto) return null;
+    const node = instanceNodeById.get(occ.instanceId);
+    const sized = ["width", "height"].every((key) => proto.properties.some((p) => p.key === key && p.scope === "Instance"));
+    const local = sized
+      ? { x: 0, y: 0, w: Number(propertyOf(proto, node, "width")), h: Number(propertyOf(proto, node, "height")) }
+      : unionBBox(entitiesBBox(proto.drawing ?? []), drawCmdsBBox(instanceFrames.get(occ.instanceId) ?? []));
+    const box = instanceBox(local, occ.world);
+    return box ? { id: occ.instanceId, box, sized } : null;
+  }, [tool, selectedInstances, snapshot?.selection, occurrenceById, editCtxActive, prototypes, instanceNodeById, instanceFrames]);
+
   /** Instance hotspot handle under the pointer (screen-space, 16.5). */
   const hitInstanceHotspot = useCallback(
     (sx: number, sy: number, cam: Cam): { occ: ResolvedOccurrence; handle: ReturnType<typeof occurrenceHotspots>[number] } | null => {
@@ -651,7 +676,7 @@ export function CanvasView({
       const frame = frameByInstance.get(occ.instanceId);
       if (frame?.draw && frame.draw.length > 0) {
         if (fade) ctx.globalAlpha = EDIT_CONTEXT_FADE;
-        drawDrawCmds(ctx, transformDrawCmds(frame.draw, occ.hotspotTransforms, occ.world), { x: 0, y: 0 }, camera);
+        drawPlacedCmds(ctx, transformDrawCmds(frame.draw, occ.hotspotTransforms, IDENTITY_PLACEMENT), occ.world, camera);
         if (fade) ctx.globalAlpha = 1;
       }
       // §5.4: a cyclic placement surfaces as an error badge — never a hang
@@ -723,6 +748,8 @@ export function CanvasView({
       ctx.stroke();
     }
 
+    if (handleBox) drawBoxHandles(ctx, handleBox.box.entity, camera);
+
     // single selected instance → its prototype's instance-mode operator
     // handles, in world space, def shape/color (§5.4); the dragged one glows.
     if ((selectedInstances ?? []).length === 1) {
@@ -784,7 +811,7 @@ export function CanvasView({
     if (tool === "insert" && insertPrototype && insertCursor) {
       drawInsertPreview(ctx, insertPrototype.drawing ?? [], insertCursor, camera, dashPhase);
     }
-  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag, textEdit]);
+  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag, textEdit, handleBox]);
 
   // ---- debounced camera sync to backend
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -829,6 +856,7 @@ export function CanvasView({
 
   /** Live update while a handle is dragged: only the newest point is sent. */
   const sendHotspot = useMemo(() => latestOnly(configureInstance), []);
+  const sendBox = useMemo(() => latestOnly(configureInstance), []);
 
   // ------------------------------------------------------------- construction
 
@@ -1037,6 +1065,15 @@ export function CanvasView({
         return;
       }
 
+      // 1.7) resize / rotate handles of the selected object
+      const grip = handleBox && hitHandle(handleScreenPositions(handleBox.box.entity, cam), sx, sy);
+      if (handleBox && grip) {
+        void runCommand("history.begin"); // the whole drag is one undo step
+        dragRef.current = { kind: "box", handle: grip, start: world, ...handleBox };
+        setCursor(grip === "rotate" ? "grabbing" : cursorForHandle(grip));
+        return;
+      }
+
       // 2) entity picking → move or (shift-)select
       const hit = pickEntity(entities, world, PICK_TOLERANCE_PX / cam.zoom);
       if (hit) {
@@ -1089,7 +1126,7 @@ export function CanvasView({
       dragRef.current = { kind: "marquee", start: world, current: world, additive: ev.shiftKey };
       setMarquee({ x: world.x, y: world.y, w: 0, h: 0, crossing: false });
     },
-    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onSelect, occurrenceById, ports, constructPrototype],
+    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onSelect, occurrenceById, ports, constructPrototype, handleBox],
   );
 
   // ------------------------------------------------------------- move
@@ -1132,6 +1169,11 @@ export function CanvasView({
         const ihs = hitInstanceHotspot(sx, sy, cam);
         if (ihs) {
           setCursor("grab");
+          return;
+        }
+        const grip = handleBox && hitHandle(handleScreenPositions(handleBox.box.entity, cam), sx, sy);
+        if (grip) {
+          setCursor(cursorForHandle(grip));
           return;
         }
         if (pickInstanceOccurrence(world, PICK_TOLERANCE_PX / cam.zoom)) {
@@ -1209,6 +1251,16 @@ export function CanvasView({
           void sendHotspot({ instanceId: drag.instanceId, hotspots: { [drag.key]: local } }).then(onCommandRun);
           return;
         }
+        case "box": {
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          const { box, handle } = drag;
+          const change =
+            handle === "rotate"
+              ? rotated(box, rotateEntity(box.entity, world, drag.start, box.entity.rotation_deg, ev.shiftKey ? ROTATE_SNAP_STEP : undefined))
+              : resized(box, resizeEntity(box.entity, handle, snap ? snapPoint(world) : world), drag.sized);
+          void sendBox({ instanceId: drag.id, ...change }).then(onCommandRun);
+          return;
+        }
         case "construct": {
           const c = constructRef.current;
           const world = screenToWorld(ev.clientX, ev.clientY, cam);
@@ -1275,7 +1327,7 @@ export function CanvasView({
         }
       }
     },
-    [screenToWorld, screenPos, syncCamera, snapshot, tool, snap, spaceHeld, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, occurrenceById, ports, constructPrototype, sendHotspot, onCommandRun],
+    [screenToWorld, screenPos, syncCamera, snapshot, tool, snap, spaceHeld, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, occurrenceById, ports, constructPrototype, sendHotspot, onCommandRun, handleBox, sendBox],
   );
 
   // ------------------------------------------------------------- release
@@ -1346,6 +1398,11 @@ export function CanvasView({
               onCommandRun();
               if (dragRef.current == null) setPreview(null);
             });
+          return;
+        }
+        case "box": {
+          // close the undo step once the last update is applied
+          void sendBox.settled().then(() => runCommand("history.end")).then(onCommandRun);
           return;
         }
         case "construct": {
@@ -1467,7 +1524,7 @@ export function CanvasView({
         }
       }
     },
-    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, onSelect, ports, constructPrototype, sendHotspot],
+    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, onSelect, ports, constructPrototype, sendHotspot, sendBox],
   );
 
   const onPointerCancel = useCallback(() => {

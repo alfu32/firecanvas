@@ -490,7 +490,10 @@ export function resolveInstances(opts: ResolutionOptions): Resolution {
       entities,
       bbox: unionBBox(
         entitiesBBox(entities),
-        drawCmdsBBox(transformDrawCmds(opts.scriptFrames?.get(node.id) ?? [], transforms, world)),
+        placedBBox(
+          drawCmdsBBox(transformDrawCmds(opts.scriptFrames?.get(node.id) ?? [], transforms, IDENTITY_PLACEMENT)),
+          world,
+        ),
       ),
       hotspotTransforms: transforms,
       inside,
@@ -570,7 +573,23 @@ export function entitiesBBox(entities: Entity[]): { x: number; y: number; w: num
 
 // ------------------------------------------------------------ draw cmds (scripts)
 
-type BBox = { x: number; y: number; w: number; h: number };
+export type BBox = { x: number; y: number; w: number; h: number };
+
+/** World bounds of a local box after placement (rotation included). */
+export function placedBBox(box: BBox | null, placement: Placement): BBox | null {
+  if (!box) return null;
+  const corners = [
+    [box.x, box.y],
+    [box.x + box.w, box.y],
+    [box.x + box.w, box.y + box.h],
+    [box.x, box.y + box.h],
+  ].map((c) => applyPoint(placement, c as [number, number]));
+  const xs = corners.map((c) => c[0]);
+  const ys = corners.map((c) => c[1]);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
 
 /** Smallest box covering both (either may be absent). */
 export function unionBBox(a: BBox | null, b: BBox | null): BBox | null {

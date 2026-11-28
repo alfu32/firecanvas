@@ -292,6 +292,26 @@ function cmdColor(c: [number, number, number, number] | null): string | null {
 }
 
 /**
+ * Paint a script frame (object-local coordinates) at a placement. The canvas
+ * carries the placement, so rotation and scale apply to everything, text
+ * included.
+ */
+export function drawPlacedCmds(
+  ctx: CanvasRenderingContext2D,
+  cmds: DrawCmd[],
+  placement: { origin: [number, number]; axisU: [number, number]; axisV: [number, number] },
+  cam: Cam,
+) {
+  const { origin, axisU, axisV } = placement;
+  ctx.save();
+  ctx.translate(cam.pan_x * cam.zoom, cam.pan_y * cam.zoom);
+  ctx.scale(cam.zoom, cam.zoom);
+  ctx.transform(axisU[0], axisU[1], axisV[0], axisV[1], origin[0], origin[1]);
+  drawDrawCmds(ctx, cmds, { x: 0, y: 0 }, { pan_x: 0, pan_y: 0, zoom: 1 });
+  ctx.restore();
+}
+
+/**
  * Paint a scripted entity's latest `DrawList` frame (M6.12): the commands are
  * in prototype-local coords, translated by the instance anchor + camera
  * (world = local + anchor; screen = (world + pan) * zoom).
@@ -926,6 +946,22 @@ export function drawPort(
     ctx.fillRect(input ? x - width - 2 : x - 2, s.y - 7, width + 4, 14);
     ctx.fillStyle = "#4c1d95";
     ctx.fillText(opts.label, x, s.y);
+  }
+  ctx.restore();
+}
+
+/** The resize squares and the rotate knob of a selected object. */
+export function drawBoxHandles(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam) {
+  ctx.save();
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = ACCENT_DARK;
+  ctx.lineWidth = 1.5;
+  for (const h of handleScreenPositions(e, cam)) {
+    ctx.beginPath();
+    if (h.id === "rotate") ctx.arc(h.x, h.y, 5, 0, Math.PI * 2);
+    else ctx.rect(h.x - 3.5, h.y - 3.5, 7, 7);
+    ctx.fill();
+    ctx.stroke();
   }
   ctx.restore();
 }
