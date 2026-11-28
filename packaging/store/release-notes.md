@@ -9,23 +9,21 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.3.0)
+## In this release (v0.4.0)
 
-- Undo and redo (Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y); a drag, a click
-  construction or deleting a selection is one step.
-- Resize and rotate handles on objects; rotated objects draw rotated, text
-  included.
-- Text is edited on the canvas by double-clicking it.
-- Double-clicking a script-drawn object opens its editor.
-- Fixes: shapes and objects can be selected together; scripts run once per
-  edit; objects and scripted components can no longer share an id; two running
-  copies of the app no longer disturb each other's script host.
+- Export to PNG, JPEG, GIF, vector PDF and a self-contained web page.
+- Command panel (Ctrl+Shift+P) with fuzzy search, and a keyboard shortcut
+  editor.
+- Headless use: `firecanvas commands`, `firecanvas run <command>` and
+  `firecanvas --mcp`, an MCP server for agents (which cannot grant
+  permissions or manage database connections).
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs` and `db` APIs only; a script can reach the runtime's own
-file and process APIs. Open only documents whose scripts you trust.
+file and process APIs. Open only documents whose scripts you trust. This applies
+to `firecanvas run` and `--mcp` too.
 
-**Not available yet:** screen capture, and exports from the new interface.
+**Not available yet:** screen capture.
 
 ## Install
 
