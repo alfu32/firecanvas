@@ -395,11 +395,7 @@ pub fn registry() -> &'static [Command] {
                 category: "Document".into(),
                 args: serde_json::to_value(schema_for!(PathArgs)).expect("PathArgs schema"),
             },
-            // Undo/redo: registered placeholders — the real journal/undo stack
-            // is a later milestone (DESIGN §5.2 notes model mutations are
-            // "journalled" with it in mind). Dispatching them today returns a
-            // clear typed error instead of an unknown-command failure, so the
-            // UI keybindings can be wired now.
+            // Undo / redo (D-032) and the grouping of a gesture into one step.
             Command {
                 id: "document.undo".into(),
                 title: "Undo".into(),
@@ -411,6 +407,20 @@ pub fn registry() -> &'static [Command] {
                 id: "document.redo".into(),
                 title: "Redo".into(),
                 icon: "redo".into(),
+                category: "Document".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
+                id: "history.begin".into(),
+                title: "Begin undo group".into(),
+                icon: "history-begin".into(),
+                category: "Document".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
+                id: "history.end".into(),
+                title: "End undo group".into(),
+                icon: "history-end".into(),
                 category: "Document".into(),
                 args: serde_json::json!({}),
             },

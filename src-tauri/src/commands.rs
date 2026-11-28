@@ -28,6 +28,7 @@ use crate::registry::{
     LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs,
 };
 use crate::capabilities;
+use crate::history;
 use crate::script::protocol::ChangedTrigger;
 use crate::script::supervisor::{DispatchTarget, ScriptSupervisor};
 use crate::script::templates;
@@ -159,7 +160,13 @@ pub fn document_get(state: State<AppState>) -> DocumentSnapshot {
     let document = state.doc.lock().expect("document mutex poisoned").clone();
     let slot_values = prototypes::interface::snapshot_slots(&state, &document);
     let permissions = state.permissions.lock().expect("permissions mutex poisoned").list();
+    let (can_undo, can_redo) = {
+        let history = state.history.lock().expect("history mutex poisoned");
+        (history.can_undo(), history.can_redo())
+    };
     DocumentSnapshot {
+        can_undo,
+        can_redo,
         permissions,
         slot_values,
         document,
@@ -588,6 +595,29 @@ pub fn commands_run(
             .map_err(|e| format!("command '{id}' args invalid: {e}"))?;
     }
 
+    // every command that changes the document becomes an undo step (D-032)
+    let before = records_history(&id).then(|| state.doc.lock().expect("document mutex poisoned").clone());
+    let result = dispatch_command(&state, app, supervisor, id, args)?;
+    if let Some(before) = before {
+        let doc = state.doc.lock().expect("document mutex poisoned");
+        state.history.lock().expect("history mutex poisoned").record(before, &doc);
+    }
+    Ok(result)
+}
+
+/// Commands that open, save or step through documents are not steps; neither
+/// is copying a built-in into the document (harmless unused definition).
+fn records_history(id: &str) -> bool {
+    !(id.starts_with("document.") || id.starts_with("history.") || id == "prototype.library.import")
+}
+
+fn dispatch_command(
+    state: &State<AppState>,
+    app: AppHandle,
+    supervisor: State<ScriptSupervisor>,
+    id: String,
+    args: Option<Value>,
+) -> Result<Value, String> {
     match id.as_str() {
         "document.new" => {
             ops::new_document(&state);
@@ -622,14 +652,32 @@ pub fn commands_run(
             emit_changed(&app, "document.save");
             Ok(json!({ "path": saved }))
         }
-        // Registered placeholders (TASKS 14.9) — the real undo stack is a
-        // later milestone; fail with a clear typed error, never silently.
-        "document.undo" => Err(format!(
-            "command '{id}': NotImplemented — the undo stack arrives in a later milestone"
-        )),
-        "document.redo" => Err(format!(
-            "command '{id}': NotImplemented — the undo stack arrives in a later milestone"
-        )),
+        "document.undo" | "document.redo" => {
+            if let Some(removed) = history::step(state, id == "document.redo") {
+                for target in removed {
+                    notify_target_removed(&supervisor, target);
+                }
+                // everything left re-runs against the restored document
+                supervisor.with(|s| {
+                    if let Some(s) = s {
+                        s.dispatch_all();
+                    }
+                });
+                emit_changed(&app, &id);
+            }
+            Ok(Value::Null)
+        }
+        "history.begin" => {
+            state.history.lock().expect("history mutex poisoned").begin();
+            Ok(Value::Null)
+        }
+        "history.end" => {
+            let doc = state.doc.lock().expect("document mutex poisoned");
+            state.history.lock().expect("history mutex poisoned").end(&doc);
+            drop(doc);
+            emit_changed(&app, &id);
+            Ok(Value::Null)
+        }
         "entity.create.rect" | "entity.create.ellipse" | "entity.create.line"
         | "entity.create.ink" | "entity.create.text" => {
             let a: EntityCreateArgs = from_args(args, &id)?;

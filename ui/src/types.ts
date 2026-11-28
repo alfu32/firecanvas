@@ -173,6 +173,9 @@ export interface Snapshot {
   slot_values?: Record<string, { inputs: Record<string, unknown>; outputs: Record<string, unknown> }>;
   /** Granted and requested script permissions. */
   permissions?: { granted: Grant[]; pending: PermissionRequest[] };
+  /** Whether there is a step to undo / redo. */
+  can_undo?: boolean;
+  can_redo?: boolean;
 }
 
 // ---------------------------------------------------------------- M6 frames

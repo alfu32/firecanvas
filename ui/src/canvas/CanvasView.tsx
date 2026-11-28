@@ -27,7 +27,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { cameraSet, runCommand } from "@/ipc";
+import { cameraSet, runCommand, undoGroup } from "@/ipc";
 import {
   instanceAddChild,
   instanceTransform,
@@ -200,6 +200,8 @@ interface Construct {
   step: number | null;
   pose: Pose;
   send: (config: Omit<InstanceConfig, "instanceId">) => Promise<void>;
+  /** Settles when the latest update has been applied. */
+  applied: Promise<void>;
 }
 
 /** Grab radius for hotspot handles (screen px). */
@@ -841,11 +843,15 @@ export function CanvasView({
     }
     constructRef.current = null;
     setConstructHint(null);
-    void c.id.then((id) => {
-      if (id == null) return;
-      onInstanceSelectionChange?.([id]);
-      onCommandRun();
-    });
+    // the last update is on its way: close the undo step after it
+    void c.applied
+      .then(() => runCommand("history.end"))
+      .then(() => c.id)
+      .then((id) => {
+        if (id == null) return;
+        onInstanceSelectionChange?.([id]);
+        onCommandRun();
+      });
   };
 
   /** The pointer moved (or clicked) at `world`: update the unfinished object. */
@@ -858,10 +864,10 @@ export function CanvasView({
       const moved = Math.hypot(world.x - c.first.x, world.y - c.first.y) * cameraRef.current.zoom >= CLICK_THRESHOLD_PX;
       c.pose = basePose(c.prototype.construction!.base, c.first, moved ? world : null, size);
       const { origin, axisU, axisV, properties } = c.pose;
-      return c.send({ origin, axisU, axisV, properties });
+      return (c.applied = c.send({ origin, axisU, axisV, properties }));
     }
     const local = applyPoint(invertPlacement(c.pose), [world.x, world.y]);
-    return c.send({ hotspots: { [c.prototype.construction!.steps[c.step]]: local } });
+    return (c.applied = c.send({ hotspots: { [c.prototype.construction!.steps[c.step]]: local } }));
   };
 
   const constructionClick = (world: WorldPoint) => {
@@ -869,13 +875,14 @@ export function CanvasView({
     if (!prototype?.construction) return;
     let c = constructRef.current;
     if (!c) {
-      const id = instantiatePrototype(prototype.id, world.x, world.y);
+      // placing, shaping (or cancelling) the object is one undo step
+      const id = runCommand("history.begin").then(() => instantiatePrototype(prototype.id, world.x, world.y));
       const send = latestOnly(async (config: Omit<InstanceConfig, "instanceId">) => {
         const instanceId = await id;
         if (instanceId != null) await configureInstance({ instanceId, ...config });
       });
       const pose = basePose("point", world, null, { width: 0, height: 0 });
-      c = { prototype, id, send, first: world, step: null, pose };
+      c = { prototype, id, send, first: world, step: null, pose, applied: Promise.resolve() };
       constructRef.current = c;
       void id.then(onCommandRun).catch((err) => console.error("construct: placement failed:", err));
       if (baseClicks(prototype.construction.base) === 1) {
@@ -896,8 +903,10 @@ export function CanvasView({
     if (!c || (tool === "construct" && c.prototype.id === constructPrototype?.id)) return;
     constructRef.current = null;
     setConstructHint(null);
-    void c.id
+    void c.applied
+      .then(() => c.id)
       .then((id) => (id == null ? undefined : instanceDelete(id)))
+      .then(() => runCommand("history.end"))
       .then(onCommandRun)
       .catch((err) => console.error("construct: cancel failed:", err));
   }, [tool, constructPrototype?.id, onCommandRun]);
@@ -1003,6 +1012,7 @@ export function CanvasView({
       // release commits `prototype.hotspot.set {instanceId, key, current}`.
       const instHs = hitInstanceHotspot(sx, sy, cam);
       if (instHs) {
+        void runCommand("history.begin"); // the whole drag is one undo step
         dragRef.current = {
           kind: "instanceHotspot",
           instanceId: instHs.handle.instanceId,
@@ -1309,12 +1319,14 @@ export function CanvasView({
           const pv = preview?.instanceMove;
           setPreview(null);
           if (!pv || (Math.abs(pv.dx) < 1e-6 && Math.abs(pv.dy) < 1e-6)) return;
-          void Promise.allSettled(
-            pv.ids.map((id) => {
-              const s = pv.starts.get(id);
-              if (!s) return Promise.resolve();
-              return instanceTransform({ instanceId: id, origin: [s[0] + pv.dx, s[1] + pv.dy] });
-            }),
+          void undoGroup(() =>
+            Promise.allSettled(
+              pv.ids.map((id) => {
+                const s = pv.starts.get(id);
+                if (!s) return Promise.resolve();
+                return instanceTransform({ instanceId: id, origin: [s[0] + pv.dx, s[1] + pv.dy] });
+              }),
+            ),
           )
             .then(onCommandRun)
             .catch((err) => console.error("instance.transform failed (m16-backend lane?):", err));
@@ -1325,12 +1337,15 @@ export function CanvasView({
           const pv = preview?.instanceHotspot;
           if (!pv || pv.instanceId !== drag.instanceId || pv.key !== drag.key) {
             setPreview(null);
+            void runCommand("history.end");
             return;
           }
-          void sendHotspot({ instanceId: pv.instanceId, hotspots: { [pv.key]: pv.local } }).then(() => {
-            onCommandRun();
-            if (dragRef.current == null) setPreview(null);
-          });
+          void sendHotspot({ instanceId: pv.instanceId, hotspots: { [pv.key]: pv.local } })
+            .then(() => runCommand("history.end"))
+            .then(() => {
+              onCommandRun();
+              if (dragRef.current == null) setPreview(null);
+            });
           return;
         }
         case "construct": {
@@ -1531,13 +1546,15 @@ export function CanvasView({
   // resolver pattern: the move path builds args from the fresh snapshot.
   async function runEntityUpdates(ids: number[], resolve: (e: Entity) => Record<string, unknown> | null) {
     const entities = latestEntities.current;
-    await Promise.allSettled(
-      ids.map((id) => {
-        const e = entities.find((en) => en.id === id);
-        if (!e) return Promise.resolve();
-        const args = resolve(e);
-        return args ? runCommand("entity.update", args) : Promise.resolve();
-      }),
+    await undoGroup(() =>
+      Promise.allSettled(
+        ids.map((id) => {
+          const e = entities.find((en) => en.id === id);
+          if (!e) return Promise.resolve();
+          const args = resolve(e);
+          return args ? runCommand("entity.update", args) : Promise.resolve();
+        }),
+      ),
     );
     onCommandRun();
   }

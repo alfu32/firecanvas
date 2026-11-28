@@ -156,6 +156,17 @@ by their stroke, shapes by their rotated box, object instances by their bounds.
 - Property wire shape (`kind: {kind}`, lowercase scope/hotspot mode) is
   normalised only in `ui/src/prototypes/api.ts`.
 
+### 4.3 Undo / redo (D-032)
+
+The backend snapshots the document before every command that changes it (100
+steps; opening or creating a document clears them). `history.begin` /
+`history.end` make a gesture — drag, click construction, deleting or moving a
+selection — one step; a gesture with no net change leaves none. Camera, edit
+context and id counters are not undone, ids are never reissued, and a script's
+declarations survive while its source is unchanged. Changes made by scripts
+(`model.*`) are not steps of their own. After a step every remaining script
+re-runs; removed ones stop.
+
 ### 4.1 Icon sheet
 
 - One bundled **SVG sprite sheet** (`ui/assets/icons.svg`, `<symbol id=…>`

@@ -37,7 +37,7 @@ import { PrototypeEditorDialog } from "@/components/PrototypeEditorDialog";
 import { TemplateGalleryDialog } from "@/components/TemplateGalleryDialog";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { fetchSnapshot, onDocumentChanged, onPermissionsChanged, onScriptFrames, onSlotValues, runCommand } from "@/ipc";
+import { fetchSnapshot, onDocumentChanged, onPermissionsChanged, onScriptFrames, onSlotValues, runCommand, undoGroup } from "@/ipc";
 import {
   enterEditContext as enterEditContextApi,
   exitEditContext,
@@ -381,11 +381,13 @@ export function App() {
 
   const deleteTargets = useCallback(
     (targets: SelectionTarget[]) => {
-      void Promise.allSettled(
-        targets.map((t) =>
-          t.type === "entity"
-            ? runCommand("entity.delete", { id: t.id })
-            : runCommand("instance.delete", { instanceId: t.id }),
+      void undoGroup(() =>
+        Promise.allSettled(
+          targets.map((t) =>
+            t.type === "entity"
+              ? runCommand("entity.delete", { id: t.id })
+              : runCommand("instance.delete", { instanceId: t.id }),
+          ),
         ),
       ).then(() => {
         setSelectedInstances([]);
@@ -398,13 +400,17 @@ export function App() {
   /** Create / copy a prototype, place it (so it is visible) and open its editor. */
   const openEditor = useCallback(
     (commandId: string, args: unknown) => {
-      void (async () => {
+      void undoGroup(async () => {
         const { prototypeId } = (await runCommand(commandId, args)) as { prototypeId: number };
         const placed = snapshot?.document.instances?.some((n) => n.prototype === prototypeId);
         if (!placed) await instantiatePrototype(prototypeId, placement.x - 70, placement.y - 45);
-        refreshAll();
-        setEditorProtoId(prototypeId);
-      })().catch((err) => console.error(`${commandId} failed:`, err));
+        return prototypeId;
+      })
+        .then((prototypeId) => {
+          refreshAll();
+          setEditorProtoId(prototypeId);
+        })
+        .catch((err) => console.error(`${commandId} failed:`, err));
     },
     [refreshAll, snapshot?.document.instances, placement],
   );
@@ -447,6 +453,13 @@ export function App() {
     [prototypes],
   );
 
+  // drop selected objects that are gone (undo, explode, delete)
+  useEffect(() => {
+    if (!snapshot) return;
+    const alive = new Set([...(snapshot.document.instances ?? []), ...prototypes.flatMap((p) => p.children ?? [])].map((n) => n.id));
+    setSelectedInstances((ids) => (ids.every((id) => alive.has(id)) ? ids : ids.filter((id) => alive.has(id))));
+  }, [snapshot?.document.instances]);
+
   const singleInstance = useMemo(() => {
     if (selectedInstances.length !== 1) return null;
     const roots = [...(snapshot?.document.instances ?? []), ...prototypes.flatMap((p) => p.children ?? [])];
@@ -462,6 +475,8 @@ export function App() {
   const actionsFor = (targets: SelectionTarget[], instance: SelectedInstance | null) =>
     buildActionGroups({
       path: snapshot?.path ?? null,
+      canUndo: snapshot?.can_undo ?? false,
+      canRedo: snapshot?.can_redo ?? false,
       tool,
       setTool,
       targets,

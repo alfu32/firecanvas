@@ -111,14 +111,12 @@ export const KEYBINDINGS: KeybindingEntry[] = [
     argsForInstance: (id) => ({ instanceId: id }),
     description: "Delete selected instances (Backspace)",
   },
-  // undo/redo placeholders — registry entries arrive with the undo stack;
-  // failed dispatch is reported, not thrown.
   {
     id: "document.undo",
     key: "z",
     ctrl: true,
     target: { kind: "command", commandId: "document.undo" },
-    description: "Undo (placeholder — undo stack pending)",
+    description: "Undo",
   },
   {
     id: "document.redo",
@@ -126,7 +124,14 @@ export const KEYBINDINGS: KeybindingEntry[] = [
     ctrl: true,
     shift: true,
     target: { kind: "command", commandId: "document.redo" },
-    description: "Redo (placeholder — undo stack pending)",
+    description: "Redo",
+  },
+  {
+    id: "document.redo.y",
+    key: "y",
+    ctrl: true,
+    target: { kind: "command", commandId: "document.redo" },
+    description: "Redo",
   },
 
   {

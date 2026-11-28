@@ -9,6 +9,7 @@
 
 mod capabilities;
 mod commands;
+mod history;
 mod ops;
 mod prototypes;
 mod registry;

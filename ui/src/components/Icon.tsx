@@ -38,6 +38,8 @@ export type IconName =
   | "plus"
   | "eye"
   | "to-front"
+  | "history-begin"
+  | "history-end"
   | "shape-table"
   | "shape-line-chart"
   | "shape-pie-chart"

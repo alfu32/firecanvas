@@ -38,6 +38,19 @@ export function runCommand(id: string, args?: unknown): Promise<unknown> {
   return invoke("commands_run", { id, args: args ?? null });
 }
 
+/**
+ * Run a gesture made of several commands as one undo step. Always closes the
+ * group, whether `work` succeeds or not.
+ */
+export async function undoGroup<T>(work: () => Promise<T>): Promise<T> {
+  await runCommand("history.begin");
+  try {
+    return await work();
+  } finally {
+    await runCommand("history.end");
+  }
+}
+
 /** All registered commands (for the command panel). */
 export function fetchCommands(): Promise<CommandInfo[]> {
   return invoke("commands_list");

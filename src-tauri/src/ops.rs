@@ -39,6 +39,7 @@ pub fn new_document(state: &AppState) {
     state.script_frames.lock().expect("frames mutex poisoned").clear();
     *state.slots.lock().expect("slots mutex poisoned") = Default::default();
     state.permissions.lock().expect("permissions mutex poisoned").open(None);
+    state.history.lock().expect("history mutex poisoned").clear();
 }
 
 /// Load a `.fcx` file into the open document (core persistence).
@@ -52,6 +53,7 @@ pub fn open_document(state: &AppState, path: &Path) -> Result<(), String> {
     state.script_frames.lock().expect("frames mutex poisoned").clear();
     *state.slots.lock().expect("slots mutex poisoned") = Default::default();
     state.permissions.lock().expect("permissions mutex poisoned").open(Some(path));
+    state.history.lock().expect("history mutex poisoned").clear();
     Ok(())
 }
 

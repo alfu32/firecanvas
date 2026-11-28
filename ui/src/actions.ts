@@ -48,6 +48,8 @@ export interface SelectedInstance {
 
 export interface ActionContext {
   path: string | null;
+  canUndo: boolean;
+  canRedo: boolean;
   tool: Tool;
   setTool: (tool: Tool) => void;
   /** The current §5.4 selection (entities + instances). */
@@ -123,6 +125,8 @@ export function buildActionGroups(ctx: ActionContext) {
           });
         },
       },
+      { id: "document.undo", label: "Undo", icon: "undo", title: "Undo (Ctrl+Z)", disabled: !ctx.canUndo, run: () => ctx.dispatch("document.undo") },
+      { id: "document.redo", label: "Redo", icon: "redo", title: "Redo (Ctrl+Shift+Z or Ctrl+Y)", disabled: !ctx.canRedo, run: () => ctx.dispatch("document.redo") },
     ],
   };
 

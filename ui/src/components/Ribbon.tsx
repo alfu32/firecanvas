@@ -115,7 +115,13 @@ function IconButton({ action }: { action: UiAction }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button type="button" aria-label={action.label} onClick={action.run} className="rounded-md p-1.5 hover:bg-accent">
+        <button
+          type="button"
+          aria-label={action.label}
+          aria-disabled={action.disabled}
+          onClick={() => !action.disabled && action.run()}
+          className={cn("rounded-md p-1.5", action.disabled ? "opacity-40" : "hover:bg-accent")}
+        >
           <Icon name={action.icon} size={15} />
         </button>
       </TooltipTrigger>
