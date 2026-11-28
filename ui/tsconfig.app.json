@@ -22,8 +22,8 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true,
 
-    /* shadcn/ui alias (D-015) */
-    "baseUrl": ".",
+    /* shadcn/ui alias (D-015); paths without baseUrl resolve relative to
+       this tsconfig — `baseUrl` is removed in newer TypeScript (TS5102) */
     "paths": {
       "@/*": ["./src/*"]
     }

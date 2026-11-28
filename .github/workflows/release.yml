@@ -69,6 +69,8 @@ jobs:
           sudo apt-get install -y \
             libgtk-3-dev libgdk-pixbuf-2.0-dev libwebkit2gtk-4.1-dev \
             libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Install UI dependencies (tsc/vite are ui devDependencies)
+        run: cd ui && bun install --frozen-lockfile
       - name: Build script-host sidecar (bundle resource)
         run: cd script-runtime && bash build.sh
       - name: Build app (AppImage, deb, rpm)
@@ -104,6 +106,8 @@ jobs:
           sudo apt-get install -y \
             libgtk-3-dev libgdk-pixbuf-2.0-dev libwebkit2gtk-4.1-dev \
             libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Install UI dependencies (tsc/vite are ui devDependencies)
+        run: cd ui && bun install --frozen-lockfile
       - name: Build script-host sidecar (bundle resource)
         run: cd script-runtime && bash build.sh
       - name: Build app (AppImage, deb, rpm)
@@ -135,6 +139,8 @@ jobs:
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: swatinem/rust-cache@v2
+      - name: Install UI dependencies (tsc/vite are ui devDependencies)
+        run: cd ui && bun install --frozen-lockfile
       - name: Build script-host sidecar (bundle resource)
         run: cd script-runtime && bash build.sh
       - name: Build universal app (.dmg)
@@ -154,6 +160,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
+      - name: Install UI dependencies (tsc/vite are ui devDependencies)
+        run: cd ui && bun install --frozen-lockfile
       - name: Build script-host sidecar (bundle resource)
         shell: bash
         run: cd script-runtime && bash build.sh

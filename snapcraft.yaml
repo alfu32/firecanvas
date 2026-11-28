@@ -45,6 +45,8 @@ apps:
 parts:
   firecanvas:
     plugin: nil
+    # The whole repo is the build input (script-runtime/, src-tauri/, ui/).
+    source: .
     build-packages:
       - curl
       - unzip
