@@ -185,14 +185,93 @@ export interface KeyEventLike {
   altKey: boolean;
 }
 
+// ------------------------------------------------------------ user bindings
+
+/** A key combination as the user sets it. */
+export interface Combo {
+  key: string;
+  ctrl?: boolean;
+  shift?: boolean;
+  alt?: boolean;
+}
+
+/** Entry id → the user's combo, or null for "no key". */
+export type Overrides = Record<string, Combo | null>;
+
+const STORAGE_KEY = "firecanvas-keybindings";
+let overrides: Overrides = load();
+
+function load(): Overrides {
+  try {
+    return JSON.parse(globalThis.localStorage?.getItem(STORAGE_KEY) ?? "{}") as Overrides;
+  } catch {
+    return {};
+  }
+}
+
+/** Change (or, with `undefined`, reset) one entry's combo. */
+export function setBinding(id: string, combo: Combo | null | undefined): void {
+  if (combo === undefined) delete overrides[id];
+  else overrides = { ...overrides, [id]: combo };
+  try {
+    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(overrides));
+  } catch {
+    // the binding still applies for this session
+  }
+}
+
+/** The combo an entry answers to now. */
+export function comboOf(entry: KeybindingEntry): Combo | null {
+  return entry.id in overrides ? overrides[entry.id] : entry;
+}
+
+export function isCustom(id: string): boolean {
+  return id in overrides;
+}
+
+/** The combo a key press stands for; null for a modifier on its own. */
+export function comboFromEvent(ev: KeyEventLike): Combo | null {
+  const key = ev.key.toLowerCase();
+  if (["control", "shift", "alt", "meta"].includes(key)) return null;
+  return {
+    key,
+    ...(ev.ctrlKey || ev.metaKey ? { ctrl: true } : {}),
+    ...(ev.shiftKey ? { shift: true } : {}),
+    ...(ev.altKey ? { alt: true } : {}),
+  };
+}
+
+const sameCombo = (a: Combo, b: Combo) =>
+  a.key === b.key && !!a.ctrl === !!b.ctrl && !!a.shift === !!b.shift && !!a.alt === !!b.alt;
+
+/**
+ * Other entries already answering to `combo`. Entries that run the same action
+ * (delete entities / delete objects) are meant to share a key.
+ */
+export function conflictsOf(id: string, combo: Combo): KeybindingEntry[] {
+  const family = (entryId: string) => entryId.replace(/\.(backspace|y)$/, "").replace(/^(entity|instance)\.delete$/, "delete");
+  return KEYBINDINGS.filter((e) => {
+    const own = comboOf(e);
+    return family(e.id) !== family(id) && own !== null && sameCombo(own, combo);
+  });
+}
+
+export function formatCombo(combo: Combo | null): string {
+  if (!combo) return "—";
+  const name = combo.key === "escape" ? "Esc" : combo.key === " " ? "Space" : combo.key.charAt(0).toUpperCase() + combo.key.slice(1);
+  return [combo.ctrl && "Ctrl", combo.alt && "Alt", combo.shift && "Shift", name].filter(Boolean).join("+");
+}
+
 /** Does the event match the entry's combo? (Ctrl ≈ Cmd for macOS users.) */
 export function matchesBinding(ev: KeyEventLike, entry: KeybindingEntry): boolean {
+  const combo = comboOf(entry);
+  if (!combo) return false;
   const key = ev.key.toLowerCase();
-  if (key !== entry.key) return false;
+  if (key !== combo.key) return false;
   const ctrl = ev.ctrlKey || ev.metaKey;
-  if (!!entry.ctrl !== ctrl) return false;
-  if (!!entry.shift !== ev.shiftKey) return false;
-  if (!!entry.alt !== ev.altKey) return false;
+  if (!!combo.ctrl !== ctrl) return false;
+  if (!!combo.shift !== ev.shiftKey) return false;
+  if (!!combo.alt !== ev.altKey) return false;
   return true;
 }
 
@@ -308,14 +387,4 @@ export function handleKeybinding(ev: KeyboardEvent, ctx: KeybindingContext): voi
       return;
     }
   }
-}
-
-/** Human-readable combo label (palette hints / keybinding editor, M13). */
-export function comboLabel(entry: KeybindingEntry): string {
-  const parts: string[] = [];
-  if (entry.ctrl) parts.push("Ctrl");
-  if (entry.alt) parts.push("Alt");
-  if (entry.shift) parts.push("Shift");
-  parts.push(entry.key === "escape" ? "Esc" : entry.key.charAt(0).toUpperCase() + entry.key.slice(1));
-  return parts.join("+");
 }

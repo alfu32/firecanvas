@@ -654,6 +654,7 @@ export function App() {
         <CommandPanelDialog
           openState={paletteOpen}
           onOpenChange={setPaletteOpen}
+          actions={Object.values(groups).flat()}
           onCommandRun={reload}
         />
         <DataDialog

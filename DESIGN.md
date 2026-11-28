@@ -639,6 +639,11 @@ through the OS keyring at query time. API returns columnar JSON
 `db.connections.*`, `db.query`, `http.fetch` (script-bridge internal), `fs.*`
 (jailed), `windows.list` (screenshot sources), `capture.*`, `export.*`.
 
+**Command panel and shortcuts (M13).** Ctrl+Shift+P searches the application's
+actions (and argument-free registry commands) fuzzily; its second tab rebinds
+any entry of the single keybinding table (`ui/src/keybindings.ts`), kept per
+user in the webview's storage, refusing a combination already in use.
+
 ### 8.2 Export (M12)
 
 `document.export {path, image?}`; the extension picks the format. PNG, JPEG and
