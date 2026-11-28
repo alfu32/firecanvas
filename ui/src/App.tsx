@@ -130,6 +130,8 @@ export function App() {
     () => (protoState.prototypes.length > 0 ? protoState.prototypes : prototypesFromSnapshot(snapshot?.document)),
     [protoState.prototypes, snapshot?.document.prototypes],
   );
+  const prototypesRef = useRef(prototypes);
+  prototypesRef.current = prototypes;
   const protoApi = useMemo(() => ({ ...protoState, prototypes }), [protoState, prototypes]);
 
   // app theme (dark/light/system); the CANVAS is always white (CanvasView)
@@ -237,6 +239,13 @@ export function App() {
   // Esc / Close Object always clears it.
   const enterEditContext = useCallback(
     (prototypeId: number) => {
+      // an object drawn only by its script has nothing to edit in place: open
+      // its editor instead of an empty definition
+      const target = prototypesRef.current.find((p) => p.id === prototypeId);
+      if (target && !target.drawing?.length && !target.children?.length) {
+        setEditorProtoId(prototypeId);
+        return;
+      }
       setEditContextId(prototypeId);
       void runCommand("selection.set", { targets: [] });
       void enterEditContextApi(prototypeId)

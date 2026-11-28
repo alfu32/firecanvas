@@ -265,6 +265,8 @@ export function CanvasView({
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number; crossing: boolean } | null>(null);
   const [cursor, setCursor] = useState("default");
   const [spaceHeld, setSpaceHeld] = useState(false);
+  /** The text entity being typed into on the canvas. */
+  const [textEdit, setTextEdit] = useState<{ id: number; value: string } | null>(null);
   /** Click construction in progress. */
   const constructRef = useRef<Construct | null>(null);
   /** Hint shown while constructing: what the next click places. */
@@ -613,6 +615,7 @@ export function CanvasView({
     for (const e of painted) {
       // a scripted entity's own frame replaces the placeholder box
       if (e.kind === "Scripted" && snapshot?.script_frames?.some((f) => f.entity_id === e.id && f.draw?.length)) continue;
+      if (e.id === textEdit?.id) continue; // the text box on top shows it
       drawEntity(ctx, e, camera);
     }
 
@@ -781,7 +784,7 @@ export function CanvasView({
     if (tool === "insert" && insertPrototype && insertCursor) {
       drawInsertPreview(ctx, insertPrototype.drawing ?? [], insertCursor, camera, dashPhase);
     }
-  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag]);
+  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag, textEdit]);
 
   // ---- debounced camera sync to backend
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1487,14 +1490,33 @@ export function CanvasView({
   // the backend command is still landing).
   const onDoubleClick = useCallback(
     (ev: React.MouseEvent) => {
-      if (tool !== "select" || !onEnterEditContext) return;
+      if (tool !== "select") return;
       const cam = cameraRef.current;
       const world = screenToWorld(ev.clientX, ev.clientY, cam);
-      const occ = pickInstanceOccurrence(world, PICK_TOLERANCE_PX / cam.zoom);
-      if (occ) onEnterEditContext(occ.prototypeId);
+      const tolerance = PICK_TOLERANCE_PX / cam.zoom;
+      const hit = pickEntity(activeEntities, world, tolerance);
+      if (hit?.kind === "Text") {
+        setTextEdit({ id: hit.id, value: hit.text?.content ?? "" });
+        return;
+      }
+      const occ = pickInstanceOccurrence(world, tolerance);
+      if (occ) onEnterEditContext?.(occ.prototypeId);
     },
-    [tool, screenToWorld, pickInstanceOccurrence, onEnterEditContext],
+    [tool, screenToWorld, activeEntities, pickInstanceOccurrence, onEnterEditContext],
   );
+
+  /** Save the typed text (unchanged text is not a change). */
+  const commitText = () => {
+    const edit = textEdit;
+    setTextEdit(null);
+    if (!edit) return;
+    const entity = activeEntities.find((e) => e.id === edit.id);
+    if (!entity || (entity.text?.content ?? "") === edit.value) return;
+    void runCommand("entity.update", { id: edit.id, text: edit.value })
+      .then(onCommandRun)
+      .catch((err) => console.error("entity.update (text) failed:", err));
+  };
+  const editedEntity = textEdit ? activeEntities.find((e) => e.id === textEdit.id) : undefined;
 
   // right click: pick under the pointer; a hit outside the current selection
   // replaces it, a hit inside keeps the whole selection.
@@ -1571,6 +1593,40 @@ export function CanvasView({
         onDoubleClick={onDoubleClick}
         onContextMenu={handleContextMenu}
       />
+      {textEdit && editedEntity && (
+        <textarea
+          autoFocus
+          aria-label="Text content"
+          className="absolute resize-none overflow-hidden border border-dashed border-[#1f6feb] bg-white/90 p-0 outline-none"
+          style={{
+            left: (editedEntity.anchor.x + camera.pan_x) * camera.zoom,
+            top: (editedEntity.anchor.y + camera.pan_y) * camera.zoom,
+            fontSize: Math.max(6, editedEntity.style.font_size * camera.zoom),
+            fontWeight: editedEntity.style.font_weight,
+            fontFamily: `${editedEntity.style.font_family}, sans-serif`,
+            lineHeight: 1.3,
+            color: editedEntity.style.text_color ? `rgb(${editedEntity.style.text_color.slice(0, 3).join(",")})` : "#1f2937",
+            width: Math.max(
+              editedEntity.size.width * camera.zoom,
+              (Math.max(...textEdit.value.split("\n").map((l) => l.length), 4) + 2) * editedEntity.style.font_size * camera.zoom * 0.62,
+            ),
+            height: (textEdit.value.split("\n").length + 0.3) * editedEntity.style.font_size * camera.zoom * 1.3,
+          }}
+          value={textEdit.value}
+          onChange={(e) => setTextEdit({ id: textEdit.id, value: e.target.value })}
+          onFocus={(e) => e.target.select()}
+          onBlur={commitText}
+          onKeyDown={(e) => {
+            // Enter adds a line; Ctrl+Enter or Escape leaves the box
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              setTextEdit(null);
+            } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              commitText();
+            }
+          }}
+        />
+      )}
       {tool === "insert" && !insertPrototype && (
         <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded bg-muted/80 px-2 py-1 text-[11px] text-muted-foreground">
           Insert placement: double-click a prototype in the <span className="font-medium">Prototypes</span> panel first
