@@ -121,7 +121,7 @@ export function buildActionGroups(ctx: ActionContext) {
     id: "draw",
     label: "Draw",
     actions: [
-      tool(ctx, "select", "Select", "cursor", "Select: drag to move, drag empty space to marquee (shift adds)"),
+      tool(ctx, "select", "Select", "cursor", "Select: drag to move. Window: left→right selects what is inside, right→left also what it touches (shift adds)"),
       tool(ctx, "rect", "Rectangle", "rect", "Rectangle: press, drag, release"),
       tool(ctx, "ellipse", "Ellipse", "ellipse", "Ellipse: press, drag, release"),
       tool(ctx, "line", "Line", "line", "Line: press, drag, release"),

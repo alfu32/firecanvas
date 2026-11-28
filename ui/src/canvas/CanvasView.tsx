@@ -74,7 +74,13 @@ import {
   drawSelectionOverlay,
   type HotspotHandle,
 } from "./draw";
-import { marqueeIntersects, pickEntity, type WorldPoint } from "./hittest";
+import {
+  isCrossingDrag,
+  marqueeSelects,
+  marqueeSelectsBox,
+  pickEntity,
+  type WorldPoint,
+} from "./hittest";
 
 interface CanvasViewProps {
   snapshot: Snapshot | null;
@@ -220,7 +226,7 @@ export function CanvasView({
   const [dashPhase, setDashPhase] = useState(0);
   const [creation, setCreation] = useState<CreationDraft | null>(null);
   const [preview, setPreview] = useState<EditPreview | null>(null);
-  const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number; crossing: boolean } | null>(null);
   const [cursor, setCursor] = useState("default");
   const [spaceHeld, setSpaceHeld] = useState(false);
   /** M16 insert placement: live pointer position (snapped), preview anchor. */
@@ -685,7 +691,7 @@ export function CanvasView({
       }
     }
 
-    if (marquee) drawMarquee(ctx, marquee, camera, dashPhase);
+    if (marquee) drawMarquee(ctx, marquee, camera, dashPhase, marquee.crossing);
     if (creation) drawCreationPreview(ctx, creation, tool, camera, dashPhase);
 
     // ---- insert placement (M16 16.4): live wireframe of the chosen
@@ -896,7 +902,7 @@ export function CanvasView({
 
       // 3) empty space → marquee (window) selection; shift adds to selection
       dragRef.current = { kind: "marquee", start: world, current: world, additive: ev.shiftKey };
-      setMarquee({ x: world.x, y: world.y, w: 0, h: 0 });
+      setMarquee({ x: world.x, y: world.y, w: 0, h: 0, crossing: false });
     },
     [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onInstanceSelectionChange, occurrenceById],
   );
@@ -1047,6 +1053,7 @@ export function CanvasView({
             y: Math.min(drag.start.y, world.y),
             w: Math.abs(world.x - drag.start.x),
             h: Math.abs(world.y - drag.start.y),
+            crossing: isCrossingDrag(drag.start, world),
           });
           return;
         }
@@ -1185,23 +1192,21 @@ export function CanvasView({
             w: Math.abs(world.x - drag.start.x),
             h: Math.abs(world.y - drag.start.y),
           };
-          const hitIds = entities.filter((e) => marqueeIntersects(e, rect)).map((e) => e.id);
+          const crossing = isCrossingDrag(drag.start, world);
+          const hitIds = entities.filter((e) => marqueeSelects(e, rect, crossing)).map((e) => e.id);
           const ids = drag.additive ? Array.from(new Set([...(snapshot?.selection ?? []), ...hitIds])) : hitIds;
           void runCommand("selection.set", { targets: ids.map((id) => selectionTarget("entity", id)) })
             .then(onCommandRun)
             .catch(() => {});
-          // M16 (16.5): the window select includes instances whose resolved
-          // bbox intersects (the instance half of the §5.4 target set).
+          // M16 (16.5): the window select applies the same rule to instances
+          // through their resolved bbox (the instance half of the target set).
           const hitInstanceIds = resolution.occurrences
             .filter(
               (o) =>
                 o.bbox &&
                 o.instanceId >= 0 &&
                 (!editCtxActive || o.inside) &&
-                o.bbox.x < rect.x + rect.w &&
-                rect.x < o.bbox.x + o.bbox.w &&
-                o.bbox.y < rect.y + rect.h &&
-                rect.y < o.bbox.y + o.bbox.h,
+                marqueeSelectsBox(o.bbox, rect, crossing),
             )
             .map((o) => o.instanceId);
           const nextInstances = drag.additive

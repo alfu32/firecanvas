@@ -682,16 +682,20 @@ export function drawMarquee(
   rect: { x: number; y: number; w: number; h: number },
   cam: Cam,
   dashPhase: number,
+  /** Right-to-left (crossing) windows are dashed, left-to-right ones solid. */
+  crossing: boolean,
 ) {
   const x = (rect.x + cam.pan_x) * cam.zoom;
   const y = (rect.y + cam.pan_y) * cam.zoom;
   ctx.save();
-  ctx.fillStyle = "rgba(31,111,235,0.08)";
+  ctx.fillStyle = crossing ? "rgba(22,163,74,0.08)" : "rgba(31,111,235,0.08)";
   ctx.fillRect(x, y, rect.w * cam.zoom, rect.h * cam.zoom);
-  ctx.strokeStyle = ACCENT_DARK;
+  ctx.strokeStyle = crossing ? "#16a34a" : ACCENT_DARK;
   ctx.lineWidth = 1;
-  ctx.setLineDash([4, 3]);
-  ctx.lineDashOffset = -dashPhase;
+  if (crossing) {
+    ctx.setLineDash([6, 4]);
+    ctx.lineDashOffset = -dashPhase;
+  }
   ctx.strokeRect(x, y, rect.w * cam.zoom, rect.h * cam.zoom);
   ctx.restore();
 }

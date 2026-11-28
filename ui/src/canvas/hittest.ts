@@ -215,19 +215,80 @@ export function pickEntity(entities: Entity[], p: WorldPoint, pickTolWorld = 0):
   return null;
 }
 
+// ------------------------------------------------------------ window selection
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 /**
- * Marquee test (M5.9 multi-select): entity participates when its bounds
- * intersect the marquee rect (`geometry.rs` `Rect::intersects`).
+ * Window selection, CAD style: dragged **left to right** the window selects
+ * only what is completely inside it; dragged **right to left** ("crossing") it
+ * also selects what is partially inside.
  */
-export function marqueeIntersects(e: Entity, m: { x: number; y: number; w: number; h: number }): boolean {
-  const x0 = e.anchor.x;
-  const y0 = e.anchor.y;
-  const x1 = e.anchor.x + e.size.width;
-  const y1 = e.anchor.y + e.size.height;
-  return (
-    x0 < m.x + m.w &&
-    m.x < x1 &&
-    y0 < m.y + m.h &&
-    m.y < y1
-  );
+export function isCrossingDrag(start: WorldPoint, current: WorldPoint): boolean {
+  return current.x < start.x;
+}
+
+const inside = ([x, y]: [number, number], m: Box) => x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h;
+
+/** Whether a segment touches the box (Liang–Barsky clipping). */
+function segmentTouches([ax, ay]: [number, number], [bx, by]: [number, number], m: Box): boolean {
+  let enter = 0;
+  let leave = 1;
+  const dx = bx - ax;
+  const dy = by - ay;
+  for (const [p, q] of [
+    [-dx, ax - m.x],
+    [dx, m.x + m.w - ax],
+    [-dy, ay - m.y],
+    [dy, m.y + m.h - ay],
+  ] as const) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const t = q / p;
+    if (p < 0) enter = Math.max(enter, t);
+    else leave = Math.min(leave, t);
+    if (enter > leave) return false;
+  }
+  return true;
+}
+
+/** Window test for an axis-aligned box (object instances). */
+export function marqueeSelectsBox(box: Box, m: Box, crossing: boolean): boolean {
+  if (crossing) {
+    return box.x <= m.x + m.w && m.x <= box.x + box.w && box.y <= m.y + m.h && m.y <= box.y + box.h;
+  }
+  return inside([box.x, box.y], m) && inside([box.x + box.w, box.y + box.h], m);
+}
+
+/** Window test for an entity: its stroke for polylines, its (rotated) box otherwise. */
+export function marqueeSelects(e: Entity, m: Box, crossing: boolean): boolean {
+  const polyline = entityPoints(e);
+  const open = polyline.length >= 2;
+  const center = entityCenter(e);
+  const { x, y } = e.anchor;
+  const { width, height } = e.size;
+  const corners: [number, number][] = [
+    [x, y],
+    [x + width, y],
+    [x + width, y + height],
+    [x, y + height],
+  ];
+  const outline = (open ? polyline : corners).map(([px, py]): [number, number] => {
+    const p = rotateAround({ x: px, y: py }, center, e.rotation_deg);
+    return [p.x, p.y];
+  });
+  if (!crossing) return outline.every((p) => inside(p, m));
+  const segments = open ? outline.length - 1 : outline.length;
+  for (let i = 0; i < segments; i++) {
+    if (segmentTouches(outline[i], outline[(i + 1) % outline.length], m)) return true;
+  }
+  // a window lying wholly within a closed shape is partially "inside" it too
+  return !open && entityHitTestCore(e, worldToLocal(e, { x: m.x + m.w / 2, y: m.y + m.h / 2 }), 0);
 }

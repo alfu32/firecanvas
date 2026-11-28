@@ -126,6 +126,11 @@ enum DbDriver { Postgres, Mysql, Mariadb, Sqlite, Mssql, Oracle, H2 }
 - **Inspector**: properties, per-entity script error badges, connection
   manager (create/test connections, driver pick, keyring-backed secrets).
 
+**Window selection.** A drag on empty canvas draws a selection window. Left to
+right (solid border) selects only objects completely inside it; right to left
+(dashed border) also selects those partially inside. Lines and ink are judged
+by their stroke, shapes by their rotated box, object instances by their bounds.
+
 ### 4.1.1 Workspace layout, context menu and built-ins (M17, D-026)
 
 - **Layout** (ArtCraft style): title row (file actions, document path, theme,
