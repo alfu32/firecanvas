@@ -9,28 +9,26 @@ first, then the code. Architecture & milestone definitions live in
 
 ## Status snapshot
 
-- **Tasks:** GitHub issues (D-027). M18 "live scripted objects" 18.1–18.9 done:
-  declared object interface, properties, hotspots, slots and links, click
-  construction, window selection, icons, editor completion, permission-gated
-  data access with sources and widgets (DESIGN §5.5–5.7, D-028, D-029).
-- **Releases:** v0.1.0 is the latest published release. Commits after
-  `92f5c12` are local (not pushed).
-- **Remote:** `origin = github.com/alfu32/firecanvas`; release flow: bump
-  `src-tauri/tauri.conf.json` version → tag `vX.Y.Z` → push master + tag →
-  CI builds + publishes (see `packaging/store/README.md`). AppImage is
-  x86_64-only (linuxdeploy's arm64 plugin fails on CI runners — noted in
-  release.yml); aarch64 ships deb/rpm/tar.gz.
+- **Tasks:** GitHub issues (D-027). Done: M18, M12 (exports), M13 (command
+  panel, shortcuts, CLI, MCP), undo/redo, object handles, text editing.
+- **Releases:** semver (D-030). v0.2.0, v0.3.0 and v0.4.0 tagged on
+  2026-11-28; the release workflow builds Linux, macOS and signed Windows
+  (MSI, NSIS, MSIX) packages. The signing key is in the repository secrets,
+  with a backup outside the repository on the maintainer's machine; the public
+  certificate is `packaging/windows/firecanvas-publisher.cer`.
 - **Last updated:** 2026-11-28.
 
 ## Verification commands
 
-- Core: `cargo test -p firecanvas-core` (45)
-- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (110)
+- Core: `cargo test -p firecanvas-core` (48)
+- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (116)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
-- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (22 tests)
+- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (34 tests)
 - Script host: `cd script-runtime && bun test` (116)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
-  with `CARGO_TARGET_DIR=target/agent`.
+  with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
+  CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (a full debug build
+  directory reached 33 GB and filled the disk).
 - Visual checks: `target/visual/agent.sh` (git-ignored) builds into
   `target/agent` and runs on a virtual X display, so a running copy of the app
   is left alone. `cargo build` also rebuilds `script-runtime/dist` when stale.
@@ -51,22 +49,23 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
-Nothing mid-flight. Open work is in the issue tracker.
+Nothing mid-flight. Open issues: M5 verification (#9–#11), editor follow-ups
+(#28, #30–#32), keyring (#35), demo charts (#47), screen capture (#48–#50),
+Snap upload (#72), license and other decisions (#74), path editing and
+connectors (#89).
 
-Not checked on screen: save/open dialogs, resize/rotate handles, light theme,
-File data source and Line/Pie/Gauge widgets with live data, shared-hotspot
-dragging, network database engines through scripts.
+Not checked on screen: `.fcx` save/open dialogs, light theme, the HTML export
+in a browser, File data source and Line/Pie/Gauge widgets with live data,
+network database engines through scripts. MCP not tried with a third-party
+client.
 
 ## Known issues / risks
 
 - **Scripts are not sandboxed.** Permission gates (D-029) cover the injected
   `fetch`/`fs`/`db`; a script can still reach Bun's own APIs. v0.1.0 has no
   gates at all.
-- Entity ids and instance ids share the script-id namespace (issue #101).
 - Grants are keyed by document path: a different file saved at the same path
   inherits them.
-- `e2e_packaged_cache_spawn_ready` and the query e2e test failed once right
-  after `script-runtime/dist` was rebuilt; six further runs passed.
 - **M14 double re-dispatch (TASKS 14.10)**: prototype-op mutations make
   affected instances run `onUpdate` twice (explicit changed-tagged re-dispatch
   + generic `document_changed` broadcast). Harmless for pure-draw scripts,
@@ -93,6 +92,11 @@ dragging, network database engines through scripts.
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- **2026-11-28 (session 10 — releases):** v0.2.0, v0.3.0, v0.4.0. Windows
+  signing and MSIX (D-030), undo/redo (D-032), per-build script-host cache
+  (D-033), exports (D-034), headless CLI and MCP (D-035), backend-owned
+  selection, object handles, text editing, command panel.
 
 - **2026-11-28 (session 9 — M18):** tasks moved to GitHub issues; M18
   18.1–18.9 implemented and closed, plus 8.1, 8.2, 9.8, 9.9, 10.2, 7.1, 7.3,
