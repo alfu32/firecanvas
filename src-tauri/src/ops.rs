@@ -443,6 +443,12 @@ pub fn set_selection(state: &AppState, targets: Vec<SelectionTarget>) {
     *state.selection.lock().expect("selection mutex poisoned") = known;
 }
 
+/// Drop selected targets that no longer exist.
+pub fn prune_selection(state: &AppState) {
+    let selected = state.selection.lock().expect("selection mutex poisoned").clone();
+    set_selection(state, selected);
+}
+
 // ------------------------------------------------------- arrange / duplicate
 
 /// World offset of a duplicate from its source.

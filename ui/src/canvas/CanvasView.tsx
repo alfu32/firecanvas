@@ -110,8 +110,8 @@ interface CanvasViewProps {
    * SelectionTarget selection — the entity half stays in `snapshot.selection`).
    */
   selectedInstances?: number[];
-  /** Instance selection changed (click / marquee / shift-toggle). */
-  onInstanceSelectionChange?: (ids: number[]) => void;
+  /** Replace the selection (click / marquee / shift-toggle). */
+  onSelect: (targets: SelectionTarget[]) => void;
   /** M16 (16.5): active edit context (prototype id) — fades + confines picking. */
   editContextId?: number | null;
   /** M16 (16.5): double-click an instance → enter in-place editing. */
@@ -243,13 +243,18 @@ export function CanvasView({
   insertPrototype,
   constructPrototype,
   selectedInstances,
-  onInstanceSelectionChange,
+  onSelect,
   editContextId,
   onEnterEditContext,
   onCommandRun,
   onViewportChange,
   onContextMenu,
 }: CanvasViewProps) {
+  /** Both halves of a selection as one target list. */
+  const targetsOf = (entities: number[], instances: number[]): SelectionTarget[] => [
+    ...entities.map((id) => selectionTarget("entity", id)),
+    ...instances.map((id) => selectionTarget("instance", id)),
+  ];
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [viewport, setViewport] = useState({ width: 800, height: 600 });
@@ -849,7 +854,7 @@ export function CanvasView({
       .then(() => c.id)
       .then((id) => {
         if (id == null) return;
-        onInstanceSelectionChange?.([id]);
+        onSelect(targetsOf([], [id]));
         onCommandRun();
       });
   };
@@ -1037,16 +1042,12 @@ export function CanvasView({
           const ids = selection.includes(hit.id)
             ? selection.filter((id) => id !== hit.id)
             : [...selection, hit.id];
-          void runCommand("selection.set", { targets: ids.map((id) => selectionTarget("entity", id)) })
-            .then(onCommandRun)
-            .catch(() => {});
+          onSelect(targetsOf(ids, selectedInstances ?? []));
           return;
         }
         if (!selection.includes(hit.id)) {
           // plain click on an unselected entity: select it and start moving it
-          void runCommand("selection.set", { targets: [selectionTarget("entity", hit.id)] }).catch(() => {});
-          // §5.4 selection is one target set: entity click clears instances
-          if (!ev.shiftKey && (selectedInstances?.length ?? 0) > 0) onInstanceSelectionChange?.([]);
+          onSelect(targetsOf([hit.id], []));
         }
         const ids = selection.includes(hit.id) ? selection : [hit.id];
         dragRef.current = { kind: "move", start: world, ids };
@@ -1069,12 +1070,8 @@ export function CanvasView({
         } else {
           next = prev;
         }
-        onInstanceSelectionChange?.(next);
-        // selection is one §5.4 target set: clicking an instance clears the
-        // backend's entity selection (kept when shift-adding).
-        if (!ev.shiftKey && selection.length > 0) {
-          void runCommand("selection.set", { targets: [] }).catch(() => {});
-        }
+        // clicking an object drops the entities, unless shift-adding
+        if (ev.shiftKey || !prev.includes(occ.instanceId)) onSelect(targetsOf(ev.shiftKey ? selection : [], next));
         const starts = new Map<number, [number, number]>();
         for (const id of next) {
           const o = occurrenceById.get(id);
@@ -1089,7 +1086,7 @@ export function CanvasView({
       dragRef.current = { kind: "marquee", start: world, current: world, additive: ev.shiftKey };
       setMarquee({ x: world.x, y: world.y, w: 0, h: 0, crossing: false });
     },
-    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onInstanceSelectionChange, occurrenceById, ports, constructPrototype],
+    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onSelect, occurrenceById, ports, constructPrototype],
   );
 
   // ------------------------------------------------------------- move
@@ -1419,12 +1416,7 @@ export function CanvasView({
           const entities = activeEntities;
           if (dragPx < SELECT_CLICK_THRESHOLD_PX) {
             // plain click on empty space → clear (shift-click keeps selection)
-            if (!drag.additive) {
-              void runCommand("selection.set", { targets: [] })
-                .then(onCommandRun)
-                .catch(() => {});
-              onInstanceSelectionChange?.([]);
-            }
+            if (!drag.additive) onSelect([]);
             return;
           }
           const rect = {
@@ -1436,9 +1428,6 @@ export function CanvasView({
           const crossing = isCrossingDrag(drag.start, world);
           const hitIds = entities.filter((e) => marqueeSelects(e, rect, crossing)).map((e) => e.id);
           const ids = drag.additive ? Array.from(new Set([...(snapshot?.selection ?? []), ...hitIds])) : hitIds;
-          void runCommand("selection.set", { targets: ids.map((id) => selectionTarget("entity", id)) })
-            .then(onCommandRun)
-            .catch(() => {});
           // M16 (16.5): the window select applies the same rule to instances
           // through their resolved bbox (the instance half of the target set).
           const hitInstanceIds = resolution.occurrences
@@ -1453,7 +1442,7 @@ export function CanvasView({
           const nextInstances = drag.additive
             ? Array.from(new Set([...(selectedInstances ?? []), ...hitInstanceIds]))
             : hitInstanceIds;
-          onInstanceSelectionChange?.(nextInstances);
+          onSelect(targetsOf(ids, nextInstances));
           return;
         }
         case "insert": {
@@ -1475,7 +1464,7 @@ export function CanvasView({
         }
       }
     },
-    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, onInstanceSelectionChange, ports, constructPrototype, sendHotspot],
+    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, onSelect, ports, constructPrototype, sendHotspot],
   );
 
   const onPointerCancel = useCallback(() => {
@@ -1527,16 +1516,10 @@ export function CanvasView({
     if (hit || occ) {
       const inSelection = hit ? entityIds.includes(hit.id) : instanceIds.includes(occ!.instanceId);
       if (inSelection) {
-        targets = [
-          ...entityIds.map((id) => selectionTarget("entity", id)),
-          ...instanceIds.map((id) => selectionTarget("instance", id)),
-        ];
+        targets = targetsOf(entityIds, instanceIds);
       } else {
         targets = [hit ? selectionTarget("entity", hit.id) : selectionTarget("instance", occ!.instanceId)];
-        onInstanceSelectionChange?.(occ ? [occ.instanceId] : []);
-        void runCommand("selection.set", { targets: hit ? targets : [] })
-          .then(onCommandRun)
-          .catch(() => {});
+        onSelect(targets);
       }
     }
     onContextMenu?.({ x: ev.clientX, y: ev.clientY, world, targets });

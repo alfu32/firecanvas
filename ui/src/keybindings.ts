@@ -272,6 +272,9 @@ export function handleKeybinding(ev: KeyboardEvent, ctx: KeybindingContext): voi
     case "command": {
       const { commandId } = entry.target;
       const dispatches: Promise<unknown>[] = [];
+      // one key press is one undo step, however many commands it takes
+      const grouped = entry.perSelected || entry.perInstance;
+      if (grouped) dispatches.push(ctx.runCommand("history.begin"));
       if (entry.perSelected) {
         for (const entity of ctx.selection) {
           const args = typeof entry.args === "function" ? entry.args(entity) : entry.args;
@@ -299,7 +302,9 @@ export function handleKeybinding(ev: KeyboardEvent, ctx: KeybindingContext): voi
           dispatches.push(ctx.runCommand("instance.delete", { instanceId: id }));
         }
       }
-      void Promise.allSettled(dispatches).then(() => ctx.onChanged());
+      void Promise.allSettled(dispatches)
+        .then(() => (grouped ? ctx.runCommand("history.end") : undefined))
+        .then(() => ctx.onChanged());
       return;
     }
   }

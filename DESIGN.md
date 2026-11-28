@@ -167,6 +167,9 @@ declarations survive while its source is unchanged. Changes made by scripts
 (`model.*`) are not steps of their own. After a step every remaining script
 re-runs; removed ones stop.
 
+The selection (entities and objects) is owned by the backend; the UI updates its
+snapshot at once and sends `selection.set`.
+
 ### 4.1 Icon sheet
 
 - One bundled **SVG sprite sheet** (`ui/assets/icons.svg`, `<symbol id=…>`

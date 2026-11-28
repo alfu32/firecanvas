@@ -113,11 +113,12 @@ export function App() {
     }
   }, [backendEditCtx]);
 
-  // ---- M16 (16.5): the instance half of the §5.4 SelectionTarget selection.
-  // The snapshot's `selection: number[]` keeps addressing ENTITIES (backend
-  // wire); instance selection is UI state until the backend round-trips
-  // target lists — the canvas + inspector treat the two together.
-  const [selectedInstances, setSelectedInstances] = useState<number[]>([]);
+  // The selection lives in the backend (entities and objects together); the
+  // snapshot carries it, updated here at once so the canvas does not lag.
+  const selectedInstances = useMemo(
+    () => (snapshot?.selectionTargets ?? []).filter((t) => t.type === "instance").map((t) => t.id),
+    [snapshot?.selectionTargets],
+  );
 
   // prototype registry — one shared hook (browser tab, canvas hotspots,
   // toolbar button). Re-sync key: document shape (NOT snapshot identity —
@@ -225,7 +226,6 @@ export function App() {
       .finally(() => {
         setEditExitBusy(false);
         setEditContextId(null);
-        setSelectedInstances([]);
         reload();
       });
   }, [reload]);
@@ -238,7 +238,7 @@ export function App() {
   const enterEditContext = useCallback(
     (prototypeId: number) => {
       setEditContextId(prototypeId);
-      setSelectedInstances([]);
+      void runCommand("selection.set", { targets: [] });
       void enterEditContextApi(prototypeId)
         .then(reload)
         .catch((err) => console.error("prototype.edit.enter failed (m16-backend lane pending):", err));
@@ -298,9 +298,9 @@ export function App() {
     void runCommand("prototype.create_from_selection", {})
       .then((out) => {
         // select the object that replaced the selection
-        setSelectedInstances([(out as { instanceId: number }).instanceId]);
+        const id = (out as { instanceId: number }).instanceId;
         protoState.refresh();
-        reload();
+        return runCommand("selection.set", { targets: [selectionTarget("instance", id)] }).then(reload);
       })
       .catch((err) => console.error("prototype.create_from_selection failed (proto-core lane?):", err));
   }, [protoState, reload]);
@@ -332,13 +332,8 @@ export function App() {
     (commandId: string, args?: unknown) => {
       void runCommand(commandId, args)
         .then(() => {
-          // a different document: UI-held selection / edit context are stale
-          if (commandId === "document.new" || commandId === "document.open") {
-            setSelectedInstances([]);
-            setEditContextId(null);
-          }
-          // the exploded placement no longer exists
-          if (commandId === "prototype.explode") setSelectedInstances([]);
+          // a different document: the UI's edit context is stale
+          if (commandId === "document.new" || commandId === "document.open") setEditContextId(null);
           refreshAll();
         })
         .catch((err) => console.error(`command ${commandId} failed:`, err));
@@ -346,32 +341,32 @@ export function App() {
     [refreshAll],
   );
 
-  /** Replace the selection (both halves of the §5.4 target set). */
+  /** Replace the selection. */
   const select = useCallback(
     (targets: SelectionTarget[]) => {
-      setSelectedInstances(targets.filter((t) => t.type === "instance").map((t) => t.id));
-      dispatch("selection.set", { targets });
+      setSnapshot((s) =>
+        s
+          ? {
+              ...s,
+              selectionTargets: targets,
+              selection: targets.filter((t) => t.type === "entity").map((t) => t.id),
+            }
+          : s,
+      );
+      void runCommand("selection.set", { targets })
+        .then(reload)
+        .catch((err) => console.error("selection.set failed:", err));
     },
-    [dispatch],
+    [reload],
   );
 
-  const selectionTargets = useMemo(
-    () => [
-      ...(snapshot?.selection ?? []).map((id) => selectionTarget("entity", id)),
-      ...selectedInstances.map((id) => selectionTarget("instance", id)),
-    ],
-    [snapshot?.selection, selectedInstances],
-  );
+  const selectionTargets = useMemo(() => snapshot?.selectionTargets ?? [], [snapshot?.selectionTargets]);
 
   const duplicate = useCallback(
     (targets: SelectionTarget[]) => {
       if (targets.length === 0) return;
       void runCommand("selection.duplicate", { targets })
-        .then((out) => {
-          const created = (out as { targets: SelectionTarget[] }).targets;
-          setSelectedInstances(created.filter((t) => t.type === "instance").map((t) => t.id));
-          refreshAll();
-        })
+        .then(refreshAll) // the copies become the selection
         .catch((err) => console.error("selection.duplicate failed:", err));
     },
     [refreshAll],
@@ -389,10 +384,7 @@ export function App() {
               : runCommand("instance.delete", { instanceId: t.id }),
           ),
         ),
-      ).then(() => {
-        setSelectedInstances([]);
-        refreshAll();
-      });
+      ).then(refreshAll);
     },
     [refreshAll],
   );
@@ -431,10 +423,9 @@ export function App() {
         await runCommand("selection.set", { targets: [] });
         if (at) {
           const id = await instantiatePrototype(prototypeId, at.x, at.y);
-          setSelectedInstances(id == null ? [] : [id]);
+          if (id != null) await runCommand("selection.set", { targets: [selectionTarget("instance", id)] });
           setTool("select");
         } else {
-          setSelectedInstances([]);
           setConstructProtoId(prototypeId);
           setTool("construct");
         }
@@ -452,13 +443,6 @@ export function App() {
     },
     [prototypes],
   );
-
-  // drop selected objects that are gone (undo, explode, delete)
-  useEffect(() => {
-    if (!snapshot) return;
-    const alive = new Set([...(snapshot.document.instances ?? []), ...prototypes.flatMap((p) => p.children ?? [])].map((n) => n.id));
-    setSelectedInstances((ids) => (ids.every((id) => alive.has(id)) ? ids : ids.filter((id) => alive.has(id))));
-  }, [snapshot?.document.instances]);
 
   const singleInstance = useMemo(() => {
     if (selectedInstances.length !== 1) return null;
@@ -621,7 +605,7 @@ export function App() {
                 insertPrototype={insertPrototype}
                 constructPrototype={constructPrototype}
                 selectedInstances={selectedInstances}
-                onInstanceSelectionChange={setSelectedInstances}
+                onSelect={select}
                 editContextId={editContextId}
                 onEnterEditContext={enterEditContext}
                 onCommandRun={reload}
@@ -642,7 +626,7 @@ export function App() {
                 instances={snapshot?.document.instances}
                 editContextId={editContextId}
                 onEnterEditContext={enterEditContext}
-                onInstanceSelectionChange={setSelectedInstances}
+                onInstanceSelectionChange={(ids) => select(ids.map((id) => selectionTarget("instance", id)))}
                 onNewPrototype={newPrototype}
                 library={library}
                 onInsertBuiltin={insertBuiltin}

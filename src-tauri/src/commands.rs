@@ -612,6 +612,8 @@ pub fn commands_run(
     DISPATCHED.with(|d| d.borrow_mut().clear());
     let before = records_history(&id).then(|| state.doc.lock().expect("document mutex poisoned").clone());
     let result = dispatch_command(&state, app, supervisor, id, args)?;
+    // whatever the command removed is no longer selected
+    ops::prune_selection(&state);
     if let Some(before) = before {
         let doc = state.doc.lock().expect("document mutex poisoned");
         state.history.lock().expect("history mutex poisoned").record(before, &doc);
