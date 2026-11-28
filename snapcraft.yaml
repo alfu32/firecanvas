@@ -71,6 +71,13 @@ parts:
         export PATH="$HOME/.bun/bin:$PATH"
       fi
       bun --version
+      # Rust (the snapcraft build env ships no cargo; the app is a source build).
+      if ! command -v cargo >/dev/null 2>&1; then
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+          | sh -s -- -y --profile minimal --default-toolchain stable
+        export PATH="$HOME/.cargo/bin:$PATH"
+      fi
+      cargo --version
       # Script-host sidecar (must exist before tauri bundles the resource).
       (cd script-runtime && bash build.sh)
       # App (build.rs embeds ui/dist; tauri bundler not needed for the snap).
