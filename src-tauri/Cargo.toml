@@ -14,11 +14,15 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [features]
-# Embed the built UI (../ui/dist) into the binary so it runs standalone —
-# no Vite dev server needed. Build ui/ first (`cd ui && bun run build`),
-# then `cargo build --features custom-protocol` (what `tauri build` does).
-# Without the feature the binary is a DEV binary: it loads devUrl
-# (http://localhost:5173) and needs `bunx @tauri-apps/cli dev`.
+# DEFAULT = standalone: the binary embeds the built UI (../ui/dist) and runs
+# by itself — `cargo build` / `cargo run` at the workspace root is enough.
+# build.rs auto-builds ui/ with bun when dist is missing or stale.
+default = ["custom-protocol"]
+# Dev mode (hot reload): server-based — `cd ui && bun run dev` (Vite on
+# :5173), then `cargo run -p firecanvas --no-default-features` (or
+# `bunx @tauri-apps/cli dev` from the workspace root). A binary built
+# WITHOUT this feature is a dev binary: it loads devUrl and shows
+# "Connection refused" unless Vite runs.
 custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]

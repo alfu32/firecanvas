@@ -28,16 +28,17 @@ first, then the code. Architecture & milestone definitions live in
 - UI: `cd ui && bun run build`
 - Script host: `cd script-runtime && bun test` (74 tests)
 - Legacy (only if touched): `cd legacy && cargo check`
-- **Run the app — one command, standalone binary** (UI embedded, no dev server):
+- **Run the app — one command** (plain build embeds the UI automatically;
+  build.rs runs `bun run build` in ui/ when dist is missing/stale and
+  re-embeds on UI source changes):
   ```bash
-  cd ui && bun run build && cd .. && cargo build -p firecanvas --features custom-protocol
+  cargo build -p firecanvas   # or plain `cargo build` at the root
   ./target/debug/firecanvas
   ```
-  (`custom-protocol` embeds `../ui/dist`; `tauri build` uses it too.)
 - Development mode (hot reload): `bunx @tauri-apps/cli dev` **from the
-  workspace root** (from `ui/` the CLI can't find `../src-tauri`; plain
-  `bunx tauri` resolves a stale npm package). A plain `cargo build` binary
-  WITHOUT the feature is a dev binary: it loads `http://localhost:5173` and
+  workspace root**, or `cd ui && bun run dev` + `cargo run -p firecanvas
+  --no-default-features`. A binary built WITHOUT `custom-protocol` (the
+  default feature) is a dev binary: it loads `http://localhost:5173` and
   shows "Connection refused" unless Vite runs.
 
 ## In progress / half-done
