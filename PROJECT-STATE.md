@@ -16,14 +16,14 @@ first, then the code. Architecture & milestone definitions live in
   (MSI, NSIS, MSIX) packages. The signing key is in the repository secrets,
   with a backup outside the repository on the maintainer's machine; the public
   certificate is `packaging/windows/firecanvas-publisher.cer`.
-- **Last updated:** 2026-11-28.
+- **Last updated:** 2026-11-29.
 
 ## Verification commands
 
 - Core: `cargo test -p firecanvas-core` (48)
 - Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (116)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
-- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (34 tests)
+- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (35 tests)
 - Script host: `cd script-runtime && bun test` (116)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
   with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
@@ -49,7 +49,13 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
-Nothing mid-flight. Open issues: M5 verification (#9–#11), editor follow-ups
+#104 (canvas black after refocus, maintainer's machine: X11, Intel,
+WebKitGTK 2.52.6): a fix is committed but the fault was never reproduced here —
+waiting for the maintainer to confirm. If it persists, try
+`WEBKIT_DISABLE_DMABUF_RENDERER=1`; if that cures it, set it in `main.rs` on
+Linux. Unreleased since v0.4.0: #102–#104.
+
+Otherwise nothing mid-flight. Open issues: M5 verification (#9–#11), editor follow-ups
 (#28, #30–#32), keyring (#35), demo charts (#47), screen capture (#48–#50),
 Snap upload (#72), license and other decisions (#74), path editing and
 connectors (#89).
@@ -92,6 +98,10 @@ client.
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- **2026-11-29:** hotspot reference points (#102); zoom flash on selection
+  fixed (#103, reproduced and verified with a delayed `selection.set`);
+  attempted fix for the black canvas (#104).
 
 - **2026-11-28 (session 10 — releases):** v0.2.0, v0.3.0, v0.4.0. Windows
   signing and MSIX (D-030), undo/redo (D-032), per-build script-host cache

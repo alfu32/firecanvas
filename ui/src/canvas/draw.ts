@@ -468,6 +468,8 @@ export interface HotspotHandle {
   mode: string;
   /** Prototype-local point (reference or resolved current). */
   point: WorldPoint;
+  /** The hotspot's reference point, in the same coordinates as `point`. */
+  reference?: WorldPoint;
   /**
    * M16 (§5.4): handle glyph + RGBA color from the HotspotDef. Absent ⇒
    * the M14 fallbacks below (instance = circle pin, prototype = diamond).
@@ -555,6 +557,10 @@ export function drawHotspotHandle(
   const instance = hs.mode !== "Prototype";
   const fill = rgbaCss(hs.color) ?? (instance ? (opts.active ? ACCENT_DARK : "#94a3b8") : "#64748b");
   ctx.save();
+  if (hs.reference) {
+    const r = worldToScreen({ x: anchor.x + hs.reference.x, y: anchor.y + hs.reference.y }, cam);
+    drawReferencePoint(ctx, r, s, fill);
+  }
   hotspotShapePath(ctx, hs.shape, s.x, s.y, 6, instance ? "circle" : "diamond");
   ctx.fillStyle = fill;
   ctx.fill();
@@ -572,6 +578,46 @@ export function drawHotspotHandle(
     ctx.textBaseline = "top";
     ctx.fillText(hs.label, s.x + 8, s.y + 4);
   }
+  ctx.restore();
+}
+
+/**
+ * A hotspot's reference point: a ring with cross hairs, tied to the handle by
+ * a dashed line. It stays visible around a handle that sits on it.
+ */
+function drawReferencePoint(
+  ctx: CanvasRenderingContext2D,
+  r: { x: number; y: number },
+  handle: { x: number; y: number },
+  color: string,
+) {
+  const marker = () => {
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, 9, 0, Math.PI * 2);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      ctx.moveTo(r.x + dx * 6, r.y + dy * 6);
+      ctx.lineTo(r.x + dx * 13, r.y + dy * 13);
+    }
+  };
+  ctx.save();
+  if (Math.hypot(handle.x - r.x, handle.y - r.y) > 9) {
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(r.x, r.y);
+    ctx.lineTo(handle.x, handle.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  // white casing keeps it readable on any fill
+  marker();
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
   ctx.restore();
 }
 

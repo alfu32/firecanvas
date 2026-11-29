@@ -694,6 +694,8 @@ export interface InstanceHotspotHandle {
   label: string;
   /** World position of the current point (operators + placement applied). */
   world: { x: number; y: number };
+  /** The reference point, in world coordinates. */
+  reference: { x: number; y: number };
   /** Prototype-local current (what `prototype.hotspot.set` stores). */
   local: [number, number];
   mode: string;
@@ -727,11 +729,13 @@ export function occurrenceHotspots(
     const point = stored ?? reference;
     const local: [number, number] = override?.get(def.key) ?? [point[0] + offset[0], point[1] + offset[1]];
     const w = applyPoint(occurrence.world, local);
+    const r = applyPoint(occurrence.world, [reference[0] + offset[0], reference[1] + offset[1]]);
     out.push({
       instanceId: occurrence.instanceId,
       key: def.key,
       label: def.label || def.key,
       world: { x: w[0], y: w[1] },
+      reference: { x: r[0], y: r[1] },
       local,
       mode: def.mode,
       operation: hotspotOperation(def),

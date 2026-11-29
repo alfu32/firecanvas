@@ -23,6 +23,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { currentCamera, withCamera, type SentCamera } from "@/canvas/camera";
 import { CanvasView, type ContextMenuRequest } from "@/canvas/CanvasView";
 import { exportDocument } from "@/canvas/exportImage";
 import { CommandPanelDialog, listenForCommandPanel } from "@/components/CommandPanelDialog";
@@ -47,7 +48,7 @@ import {
   usePrototypes,
 } from "@/prototypes/api";
 import { handleKeybinding } from "@/keybindings";
-import type { PrototypeSummary, ScriptFrameState, SelectionTarget, Snapshot } from "@/types";
+import type { Camera, PrototypeSummary, ScriptFrameState, SelectionTarget, Snapshot } from "@/types";
 import { selectionTarget } from "@/types";
 import { applyTheme, loadTheme, saveTheme, themeToggleMeta, type AppTheme } from "@/theme";
 
@@ -156,6 +157,11 @@ export function App() {
   const inFlight = useRef(new Set<Map<string, ScriptFrameState>>());
   const fetchSeq = useRef(0);
   const shownSeq = useRef(0);
+  const sentCamera = useRef<SentCamera | null>(null);
+  const cameraSent = useCallback((camera: Camera) => {
+    sentCamera.current = { camera, fetchSeq: fetchSeq.current };
+    setSnapshot((s) => (s ? withCamera(s, camera) : s));
+  }, []);
   const reload = useCallback(() => {
     const seq = ++fetchSeq.current;
     const live = new Map<string, ScriptFrameState>();
@@ -165,7 +171,7 @@ export function App() {
         if (seq < shownSeq.current) return;
         shownSeq.current = seq;
         const frames = [...live.values()].reduce(mergeFrame, next.script_frames ?? []);
-        setSnapshot({ ...next, script_frames: frames });
+        setSnapshot({ ...currentCamera(next, seq, sentCamera.current), script_frames: frames });
       })
       .catch((err) => console.error("document_get failed:", err))
       .finally(() => inFlight.current.delete(live));
@@ -623,6 +629,7 @@ export function App() {
                 editContextId={editContextId}
                 onEnterEditContext={enterEditContext}
                 onCommandRun={reload}
+                onCameraSent={cameraSent}
                 onViewportChange={setViewport}
                 onContextMenu={setMenu}
               />

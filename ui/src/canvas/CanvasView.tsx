@@ -124,6 +124,8 @@ interface CanvasViewProps {
   /** M16 (16.5): double-click an instance → enter in-place editing. */
   onEnterEditContext?: (prototypeId: number) => void;
   onCommandRun: () => void;
+  /** A pan or zoom is being stored: the snapshot should carry it from now on. */
+  onCameraSent: (camera: Cam) => void;
   /** Report the viewport size up (App uses it to compute placement points). */
   onViewportChange?: (size: { width: number; height: number }) => void;
   /** Right click: pointer position, world point and the targets it applies to. */
@@ -256,6 +258,7 @@ export function CanvasView({
   editContextId,
   onEnterEditContext,
   onCommandRun,
+  onCameraSent,
   onViewportChange,
   onContextMenu,
 }: CanvasViewProps) {
@@ -403,6 +406,26 @@ export function CanvasView({
     };
   }, []);
 
+  // ---- coming back to the window: rebuild the drawing surface and repaint
+  const [surface, setSurface] = useState(0);
+  useEffect(() => {
+    const rebuild = () => {
+      if (document.visibilityState === "hidden") return;
+      const canvas = canvasRef.current;
+      if (canvas) canvas.width = 0; // the paint effect sizes it again
+      setSurface((n) => n + 1);
+    };
+    const canvas = canvasRef.current;
+    window.addEventListener("focus", rebuild);
+    document.addEventListener("visibilitychange", rebuild);
+    canvas?.addEventListener("contextrestored", rebuild);
+    return () => {
+      window.removeEventListener("focus", rebuild);
+      document.removeEventListener("visibilitychange", rebuild);
+      canvas?.removeEventListener("contextrestored", rebuild);
+    };
+  }, []);
+
   // ---- animated dash for selection outlines & creation previews
   useEffect(() => {
     let raf = 0;
@@ -457,6 +480,7 @@ export function CanvasView({
           label: def.label || def.key,
           mode: def.mode,
           point,
+          reference: def.reference ? { x: def.reference[0], y: def.reference[1] } : undefined,
           shape: def.shape,
           color: def.color,
         };
@@ -584,7 +608,9 @@ export function CanvasView({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
+    // kept in main memory: a GPU-backed canvas can turn black in WebKitGTK
+    // after the window loses focus, and then ignores further drawing (#104)
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return;
 
     const dpr = window.devicePixelRatio || 1;
@@ -768,6 +794,7 @@ export function CanvasView({
             label: h.shared ? `${h.label} (shared)` : h.label,
             mode: h.shared ? "Prototype" : "Instance",
             point: h.world,
+            reference: h.reference,
             shape: h.shape,
             color: h.color,
           };
@@ -811,7 +838,7 @@ export function CanvasView({
     if (tool === "insert" && insertPrototype && insertCursor) {
       drawInsertPreview(ctx, insertPrototype.drawing ?? [], insertCursor, camera, dashPhase);
     }
-  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag, textEdit, handleBox]);
+  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag, textEdit, handleBox, surface]);
 
   // ---- debounced camera sync to backend
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -821,12 +848,13 @@ export function CanvasView({
     if (cameraTimer.current) clearTimeout(cameraTimer.current);
     cameraTimer.current = setTimeout(() => {
       cameraDirty.current = false;
+      onCameraSent(cam);
       void cameraSet(cam, {
         width: containerRef.current?.clientWidth ?? 0,
         height: containerRef.current?.clientHeight ?? 0,
       }).catch(() => {});
     }, 150);
-  }, []);
+  }, [onCameraSent]);
 
   const screenToWorld = useCallback((clientX: number, clientY: number, cam: typeof camera): WorldPoint => {
     const rect = canvasRef.current?.getBoundingClientRect();

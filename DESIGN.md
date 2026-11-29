@@ -644,6 +644,12 @@ actions (and argument-free registry commands) fuzzily; its second tab rebinds
 any entry of the single keybinding table (`ui/src/keybindings.ts`), kept per
 user in the webview's storage, refusing a combination already in use.
 
+**Canvas behaviour.** A selected object's hotspots each show their *reference
+point* (ring with cross hairs, dashed line to the handle). Pan and zoom belong
+to the canvas; the snapshot mirrors them (`ui/src/canvas/camera.ts`), so an
+older snapshot never moves the view. The drawing surface is kept in main memory
+and rebuilt when the window regains focus.
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…
