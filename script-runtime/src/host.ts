@@ -84,6 +84,8 @@ interface ScriptInstance {
   refreshMs: number | null;
   /** Dispatches not yet answered (a slow tick is not piled upon). */
   running: number;
+  /** The one update waiting for the current run to finish (#109). */
+  queued?: { extra: Record<string, unknown>; depth: number };
   /** Last emitted frames (prev side of the diff); undefined = none yet. */
   prevDraw?: DrawCmd[] | null;
   prevUi?: UiNode | null;
@@ -518,6 +520,7 @@ export class ScriptHost {
             detail: where(data),
           });
         }
+        this.runQueued(handle, String((data as { instanceId?: string }).instanceId ?? ""));
         break;
       case "refresh": {
         const inst = this.instances.get(String(data.instanceId));
@@ -674,6 +677,13 @@ export class ScriptHost {
     depth = 0,
   ): void {
     if (this.stopped) return;
+    // One run at a time per object, so that a slow answer cannot arrive after
+    // a newer one. Updates arriving meanwhile become a single further run,
+    // which reads the latest values.
+    if (hook === "onUpdate" && inst.running > 0) {
+      inst.queued = { extra, depth: Math.max(depth, inst.queued?.depth ?? 0) };
+      return;
+    }
     const seq = ++seqCounter;
     // Re-entrancy bookkeeping (DESIGN.md §5.2): remember this tick's depth
     // for document_changed origin resolution, and stamp the instance so its
@@ -730,6 +740,14 @@ export class ScriptHost {
     handle.waiting = Math.max(0, handle.waiting - 1);
     if (handle.waiting > 0 || handle.terminating) return;
     for (const tick of handle.pending.values()) this.arm(handle, tick);
+  }
+
+  private runQueued(handle: WorkerHandle, id: string): void {
+    const inst = this.instances.get(id);
+    if (!inst?.queued || inst.running > 0 || this.workers.get(inst.classKey) !== handle) return;
+    const { extra, depth } = inst.queued;
+    inst.queued = undefined;
+    this.dispatch(handle, inst, "onUpdate", extra, depth);
   }
 
   private finishTick(handle: WorkerHandle, seq: number): void {

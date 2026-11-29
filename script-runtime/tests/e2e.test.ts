@@ -305,6 +305,32 @@ describe("e2e: host + workers", () => {
     await host.shutdown();
   });
 
+  test("one run at a time: updates during a slow run become one further run", async () => {
+    const { host, col } = makeHost();
+    const src = `
+      import { canvas } from "firecanvas";
+      let runs = 0, active = 0, overlap = false;
+      export async function onUpdate(args) {
+        runs += 1; active += 1; overlap ||= active > 1;
+        await new Promise((r) => setTimeout(r, args.data.wait));
+        active -= 1;
+        return [canvas.text(0, 0, [runs, args.data.n, overlap].join("/"))];
+      }
+      export function onCreate() { return [canvas.text(0, 0, "created")]; }
+    `;
+    host.handleMessage(runScript({ classKey: "slow", source: src, data: { n: 0, wait: 0 } }));
+    await col.waitFor(() => col.frames("e1").length === 1);
+    await new Promise((r) => setTimeout(r, 50)); // the panel hook after onCreate
+    host.handleMessage(runScript({ classKey: "slow", data: { n: 1, wait: 80 } }));
+    // three more while the first is still waiting; the later ones are quicker
+    for (const n of [2, 3, 4]) host.handleMessage(runScript({ classKey: "slow", data: { n, wait: 1 } }));
+    await col.waitFor(() => col.frames("e1").length === 3);
+    await new Promise((r) => setTimeout(r, 60));
+    const shown = col.frames("e1").map((f) => (f.frame![0] as { content: string }).content);
+    expect(shown).toEqual(["created", "1/1/false", "2/4/false"]);
+    await host.shutdown();
+  });
+
   test("an error names its script and line, and a later success ends it", async () => {
     const { host, col } = makeHost();
     const src = [

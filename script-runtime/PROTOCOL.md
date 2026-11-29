@@ -97,6 +97,9 @@ Semantics:
   host dispatches **`onUpdate`**. `source` may be omitted on repeats.
   When `changed` is set (§2.12), it is forwarded as `args.changed` so
   `onUpdate` can react selectively to the property/hotspot that triggered it.
+- **One run at a time per instance:** an update arriving while a run is still
+  waiting is held; several become one further run with the latest values
+  (`args.changed` is that of the newest).
 - **`source` present and changed** for a class → the host replaces the class
   worker (fresh module evaluation, D-010 prev-frames reset, `onCreate`
   re-dispatched).
