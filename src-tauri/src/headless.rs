@@ -544,6 +544,66 @@ mod tests {
         assert!(!session.run("ai.account.list", json!({})).unwrap().to_string().contains("sk-test"));
     }
 
+    #[test]
+    fn table_boxes_read_a_file_then_filter_join_and_select() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("fc-tables-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("orders.xlsx");
+        std::fs::write(&file, include_bytes!("capabilities/table/fixtures/orders.xlsx")).unwrap();
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        let place = |key: &str| {
+            let prototype = session.run("prototype.library.import", json!({ "key": key })).unwrap()["prototypeId"].clone();
+            session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone()
+        };
+        let link = |from: &Value, to: &Value, input: &str| {
+            session
+                .run("link.create", json!({ "from": { "instance": from, "slot": "rows" }, "to": { "instance": to, "slot": input } }))
+                .unwrap();
+        };
+        let set = |id: &Value, key: &str, value: Value| {
+            session.run("prototype.property.set", json!({ "instanceId": id, "key": key, "value": value })).unwrap();
+        };
+        let (orders, filtered, stock, joined, chosen, view) = (
+            place("table-file"), place("table-filter"), place("table-parse"), place("table-join"), place("table-select"), place("table"),
+        );
+        set(&orders, "file", json!(file.display().to_string()));
+        set(&filtered, "conditions", json!("price > 100"));
+        set(&stock, "content", json!("item;stock\nDesk;4\nChair;9"));
+        set(&joined, "on", json!("item"));
+        set(&joined, "type", json!("left"));
+        set(&chosen, "columns", json!("item as Product\nstock"));
+        link(&orders, &filtered, "rows");
+        link(&filtered, &joined, "left");
+        link(&stock, &joined, "right");
+        link(&joined, &chosen, "rows");
+        link(&chosen, &view, "rows");
+        let wait_for = |what: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !what() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(what(), "{}", session.script_output());
+        };
+        // the file is read only after the user allows its folder
+        wait_for(&|| !session.state.permissions.lock().unwrap().list().pending.is_empty());
+        let grant = session.state.permissions.lock().unwrap().list().pending[0].grant.clone();
+        session.run("permission.grant", json!({ "grant": grant })).unwrap();
+        let rows = |id: &Value| {
+            let slots = session.state.slots.lock().unwrap();
+            slots.outputs.get(&id.as_u64().unwrap()).and_then(|m| m.get("rows")).cloned()
+        };
+        wait_for(&|| rows(&chosen) == Some(json!([{ "Product": "Desk", "stock": 4 }])));
+        wait_for(&|| session.script_output().to_string().contains("\"Product\""));
+        // a mistake shows on the box
+        set(&filtered, "conditions", json!("cost > 1"));
+        wait_for(&|| session.script_output().to_string().contains("no column 'cost'"));
+        std::fs::remove_dir_all(folder).ok();
+    }
+
     /// A tiny IMAP server for one mailbox with one message.
     fn stand_in_mailbox() -> (u16, std::sync::mpsc::Receiver<String>) {
         use std::io::{BufRead, BufReader, Read};

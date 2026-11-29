@@ -48,7 +48,7 @@ export function resolveHostCall(id: string, ok: boolean, result: unknown, error?
  * typed surface in `src/model.ts`.
  */
 export async function hostCall(
-  capability: "http" | "db" | "fs" | "ai" | "mail" | "model",
+  capability: "http" | "db" | "fs" | "table" | "ai" | "mail" | "model",
   method: string,
   params: Record<string, unknown>,
   timeoutMs = 30_000,
@@ -75,6 +75,8 @@ export function initBridge(send: PostMessage): void {
 // ---------------------------------------------------------------------------
 
 export interface FetchInit {
+  /** `base64` returns a binary body as base64. */
+  encoding?: "base64";
   method?: string;
   headers?: Record<string, string>;
   body?: string;
@@ -191,8 +193,8 @@ export const ai = {
 // fs — jailed to configured workspace roots Rust-side.
 // ---------------------------------------------------------------------------
 
-/** `fs.readFile(path)` — text contents of a jailed path. */
-export function readFile(path: string, encoding: "utf8" = "utf8"): Promise<string> {
+/** `fs.readFile(path)` — text of a jailed path, or its bytes as base64. */
+export function readFile(path: string, encoding: "utf8" | "base64" = "utf8"): Promise<string> {
   return hostCall("fs", "readFile", { path, encoding }) as Promise<string>;
 }
 

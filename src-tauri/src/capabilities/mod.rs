@@ -10,6 +10,7 @@ mod files;
 pub mod mail;
 mod http;
 pub mod permissions;
+mod table;
 
 use std::path::PathBuf;
 
@@ -69,6 +70,7 @@ pub fn execute(env: &dyn HostEnv, capability: &str, method: &str, params: &Value
     match capability {
         "http" if method == "fetch" => http::fetch(env, params),
         "fs" => files::execute(env, method, params),
+        "table" => table::execute(env, method, params),
         "db" => database::execute(env, method, params),
         "ai" if method == "complete" => ai::complete(env, params),
         "mail" if method == "search" => mail::search(env, params),

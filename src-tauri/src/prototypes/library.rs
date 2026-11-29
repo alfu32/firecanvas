@@ -75,6 +75,8 @@ const DIAGRAM: &str = "Diagram";
 const DASHBOARD: &str = "Dashboard";
 const INPUTS: &str = "Inputs";
 const DATA: &str = "Data";
+// the ribbon has a tab for these
+const TABLES: &str = "Tables";
 // the ribbon's Streams tab takes the categories starting with "Stream"
 const SOURCES: &str = "Stream sources";
 const OPERATORS: &str = "Stream operators";
@@ -93,6 +95,94 @@ const numberOf = (item, field) => {
 const numbers = (source, field) => list(source).map((v) => numberOf(v, field)).filter(Number.isFinite);
 const label = (x, y, content, size = 12, color = "#0f172aff", weight = 400) =>
   canvas.text(x, y, String(content), { size, color, weight });"##;
+
+/// The table boxes: a card with a title, a note and the first rows; a mistake
+/// in the properties shows on the card.
+const TABLE: &str = r##"const cache = new Map();
+const reading = (args) => ({
+  format: args.properties.format,
+  sheet: String(args.properties.sheet ?? "").trim(),
+  header: !!args.properties.header,
+  delimiter: String(args.properties.delimiter ?? ""),
+});
+const clip = (text, width) => {
+  const fit = Math.max(1, Math.floor((width - 8) / 6.6));
+  const s = String(text);
+  return s.length > fit ? s.slice(0, Math.max(0, fit - 1)) + "…" : s;
+};
+const cell = (v) => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+/// Columns as wide as their contents ask for, sharing the width of the card.
+function grid(args, data, first, w, h, head) {
+  const names = args.table.columns(data);
+  const room = Math.max(1, Math.floor((w - 12) / 48));
+  const shown = names.length > room ? names.slice(0, room) : names;
+  const body = data.slice(first - 1, first - 1 + Math.max(0, Math.floor((h - 50) / 18)));
+  const asked = shown.map((n) => Math.max(5, Math.min(30, Math.max(n.length, ...body.map((r) => cell(r[n]).length)))));
+  const total = asked.reduce((a, b) => a + b, 0);
+  let x = 6;
+  const places = asked.map((a) => {
+    const width = ((w - 12) * a) / Math.max(1, total);
+    x += width;
+    return [x - width, width];
+  });
+  const text = (px, py, content, weight = 400) => canvas.text(px, py, content, { size: 11, color: "#0f172aff", weight });
+  return [
+    ...(shown.length ? [canvas.rect(1, 26, w - 2, 19, { fill: head })] : []),
+    ...shown.map((n, i) => text(places[i][0] + 2, 40, clip(n, places[i][1]), 700)),
+    ...body.flatMap((row, y) => [
+      ...(y % 2 ? [canvas.rect(1, 46 + y * 18, w - 2, 18, { fill: "#f1f5f9ff" })] : []),
+      ...shown.map((n, i) => text(places[i][0] + 2, 59 + y * 18, clip(cell(row[n]), places[i][1]))),
+    ]),
+    ...(names.length > shown.length ? [canvas.text(w - 70, h - 6, `+${names.length - shown.length} columns`, { size: 9, color: "#64748bff" })] : []),
+  ];
+}
+function card(args, w, h, style, note, error, data = [], first = 1) {
+  const title = clip(args.properties.title, w * 0.5);
+  const wrapped = error ? Array.from({ length: 4 }, (_, i) => {
+    const fit = Math.max(8, Math.floor((w - 20) / 6.4));
+    return error.slice(i * fit, (i + 1) * fit);
+  }).filter(Boolean) : [];
+  return [
+    canvas.rect(0, 0, w, h, { fill: "#ffffffff", stroke: error ? "#dc2626ff" : style.color, strokeWidth: style.width, radius: 6 }),
+    canvas.text(8, 18, title, { size: 13, color: "#0f172aff", weight: 700 }),
+    canvas.text(Math.max(8, w - 8 - clip(note, w * 0.5).length * 5.8), 17, clip(note, w * 0.5), { size: 10, color: "#64748bff" }),
+    ...(error
+      ? wrapped.map((line, i) => canvas.text(10, 44 + i * 15, line, { size: 11, color: "#b91c1cff" }))
+      : grid(args, data, first, w, h, style.fill)),
+  ];
+}
+/// A box computed from its inputs.
+function framed(args, w, h, style, work) {
+  try {
+    const { data, note, first } = work();
+    return card(args, w, h, style, note, "", data, first);
+  } catch (e) {
+    args.outputs.rows = [];
+    return card(args, w, h, style, "", String(e.message ?? e));
+  }
+}
+/// A box that loads a table: again when `key` changes or `every` has passed.
+async function source(args, key, every, load, hint, w, h, style) {
+  let last = cache.get(args.id);
+  // after a refused permission, try again soon
+  const wait = last?.error?.startsWith("permission required") ? 3000 : every;
+  if (key && (!last || last.key !== key || Date.now() - last.at >= wait)) {
+    last = { key, at: Date.now(), table: last?.key === key ? last.table : undefined, error: "" };
+    try {
+      last.table = await load();
+    } catch (e) {
+      last.error = String(e.message ?? e);
+    }
+    cache.set(args.id, last);
+  }
+  const table = key ? last?.table : undefined;
+  args.outputs.rows = table?.rows ?? [];
+  if (!key) return card(args, w, h, style, "", "", []).concat(canvas.text(10, 44, clip(hint, w - 10), { size: 11, color: "#64748bff" }));
+  const note = table
+    ? [table.sheet, `${table.rows.length} rows${table.truncated ? " (cut off)" : ""}`].filter(Boolean).join(" · ")
+    : "";
+  return card(args, w, h, style, note, last?.error ?? "", table?.rows ?? []);
+}"##;
 
 /// Data sources: `refresh(args, key, load)` reloads when the inputs of the
 /// load change or the interval passed, keeps the last good data, publishes it
@@ -529,35 +619,6 @@ const BUILTINS: &[Builtin] = &[
   ];"##,
     },
     Builtin {
-        key: "table",
-        name: "Table",
-        category: DASHBOARD,
-        size: (360, 180),
-        base: ConstructionBase::Box,
-        properties: &[Prop::Text("title", "Title", "Table")],
-        hotspot: None,
-        inputs: &[("rows", "Rows")],
-        outputs: &[],
-        refresh_ms: None,
-        helpers: SERIES,
-        body: r##"const rows = list(args.inputs.rows);
-  const named = rows.some((r) => r !== null && typeof r === "object" && !Array.isArray(r));
-  const columns = args.inputs.rows?.columns
-    ?? (named ? [...new Set(rows.flatMap((r) => Object.keys(r ?? {})))] : rows[0] && Array.isArray(rows[0]) ? rows[0].map((_, i) => `#${i + 1}`) : ["value"]);
-  const cells = (r) => Array.isArray(r) ? r : r !== null && typeof r === "object" ? columns.map((c) => r[c]) : [r];
-  const cw = w / Math.max(1, columns.length), fit = Math.max(1, Math.floor((cw - 10) / 7));
-  const show = (v) => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v)).slice(0, fit);
-  const visible = Math.max(0, Math.floor((h - 48) / 18));
-  return [
-    canvas.rect(0, 0, w, h, { fill: "#ffffffff", stroke: style.color, strokeWidth: style.width, radius: 6 }),
-    label(8, 16, args.properties.title, 13, "#0f172aff", 700),
-    canvas.rect(1, 24, w - 2, 20, { fill: style.fill }),
-    ...columns.map((c, i) => label(8 + i * cw, 38, show(c), 11, "#0f172aff", 700)),
-    ...rows.slice(0, visible).flatMap((r, y) => cells(r).slice(0, columns.length).map((v, x) => label(8 + x * cw, 58 + y * 18, show(v), 11))),
-    ...(rows.length > visible ? [label(w - 90, 16, `${visible} of ${rows.length}`, 10, "#64748bff")] : []),
-  ];"##,
-    },
-    Builtin {
         key: "line-chart",
         name: "Line chart",
         category: DASHBOARD,
@@ -656,7 +717,7 @@ const BUILTINS: &[Builtin] = &[
         category: DATA,
         size: (240, 90),
         base: ConstructionBase::Box,
-        properties: &[Prop::Text("title", "Title", "Web data"), Prop::Text("url", "URL", ""), Prop::Choice("format", "Format", &["json", "xml", "text", "lines"]), Prop::Text("path", "Select (e.g. items.0.price)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
+        properties: &[Prop::Text("title", "Title", "Web data"), Prop::Text("url", "URL", ""), Prop::Choice("format", "Format", &["json", "xml", "text", "lines", "base64"]), Prop::Text("path", "Select (e.g. items.0.price)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
         hotspot: None,
         inputs: &[],
         outputs: &[("data", "Data")],
@@ -665,7 +726,7 @@ const BUILTINS: &[Builtin] = &[
         body: r##"const url = String(args.properties.url ?? "").trim();
   const format = args.properties.format;
   return await refresh(args, url && `${format}\n${url}`, async () => {
-    const response = await args.http.fetch(url);
+    const response = await args.http.fetch(url, format === "base64" ? { encoding: "base64" } : {});
     if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
     return parse(format, await response.text());
   }, w, h, style);"##,
@@ -676,7 +737,7 @@ const BUILTINS: &[Builtin] = &[
         category: DATA,
         size: (240, 90),
         base: ConstructionBase::Box,
-        properties: &[Prop::Text("title", "Title", "File data"), Prop::Text("file", "File path", ""), Prop::Choice("format", "Format", &["json", "xml", "text", "lines"]), Prop::Text("path", "Select (e.g. items.0.price)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
+        properties: &[Prop::Text("title", "Title", "File data"), Prop::Text("file", "File path", ""), Prop::Choice("format", "Format", &["json", "xml", "text", "lines", "base64"]), Prop::Text("path", "Select (e.g. items.0.price)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
         hotspot: None,
         inputs: &[],
         outputs: &[("data", "Data")],
@@ -684,7 +745,7 @@ const BUILTINS: &[Builtin] = &[
         helpers: SOURCE,
         body: r##"const file = String(args.properties.file ?? "").trim();
   const format = args.properties.format;
-  return await refresh(args, file && `${format}\n${file}`, async () => parse(format, await args.fs.readFile(file)), w, h, style);"##,
+  return await refresh(args, file && `${format}\n${file}`, async () => parse(format, await args.fs.readFile(file, format === "base64" ? "base64" : "utf8")), w, h, style);"##,
     },
     Builtin {
         key: "sql-source",
@@ -701,6 +762,121 @@ const BUILTINS: &[Builtin] = &[
         body: r##"const connection = String(args.properties.connection ?? "").trim();
   const sql = String(args.properties.sql ?? "").trim();
   return await refresh(args, connection && sql && `${connection}\n${sql}`, async () => (await args.db.query(connection, sql)).rows, w, h, style);"##,
+    },
+    Builtin {
+        key: "table-file",
+        name: "Table file",
+        category: TABLES,
+        size: (320, 150),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Table file"), Prop::Text("file", "File path (csv, xlsx, xls, ods, html)", ""), Prop::Choice("format", "Format", &["auto", "csv", "tsv", "xlsx", "xls", "ods", "html"]), Prop::Text("sheet", "Sheet or table (name or number)", ""), Prop::Check("header", "First row names the columns", true), Prop::Text("delimiter", "CSV delimiter (empty: guessed)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
+        hotspot: None,
+        inputs: &[],
+        outputs: &[("rows", "Rows")],
+        refresh_ms: Some(1000),
+        helpers: TABLE,
+        body: r##"const file = String(args.properties.file ?? "").trim();
+  const every = Math.max(1, num("interval", 30)) * 1000;
+  const options = reading(args);
+  return await source(args, file && JSON.stringify([file, options]), every, () => args.table.read(file, options), "set the file in Properties", w, h, style);"##,
+    },
+    Builtin {
+        key: "table-parse",
+        name: "Table from content",
+        category: TABLES,
+        size: (320, 150),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Table from content"), Prop::Lines("content", "Content (CSV, TSV or HTML; used while nothing is linked)", "item,qty,price\nDesk,2,129.5\nChair,8,40\nLamp,5,22"), Prop::Choice("format", "Format", &["auto", "csv", "tsv", "xlsx", "xls", "ods", "html"]), Prop::Text("sheet", "Sheet or table (name or number)", ""), Prop::Check("header", "First row names the columns", true), Prop::Text("delimiter", "CSV delimiter (empty: guessed)", "")],
+        hotspot: None,
+        inputs: &[("data", "Text or binary")],
+        outputs: &[("rows", "Rows")],
+        refresh_ms: None,
+        helpers: TABLE,
+        body: r##"const linked = args.inputs.data;
+  const data = linked === undefined || linked === null ? String(args.properties.content ?? "") : linked;
+  const options = reading(args);
+  const empty = typeof data === "string" && !data.trim();
+  return await source(args, empty ? "" : JSON.stringify([data, options]), Infinity, () => args.table.parse(data, options), "paste content in Properties or link it", w, h, style);"##,
+    },
+    Builtin {
+        key: "table",
+        name: "Table",
+        category: TABLES,
+        size: (420, 220),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Table"), Prop::Lines("columns", "Columns (*, name, name as Title, -name)", "*"), Prop::Number("first", "First row shown", 1.0)],
+        hotspot: None,
+        inputs: &[("rows", "Rows")],
+        outputs: &[],
+        refresh_ms: None,
+        helpers: TABLE,
+        body: r##"return framed(args, w, h, style, () => {
+    const data = args.table.select(args.inputs.rows, args.properties.columns);
+    const first = Math.max(1, Math.min(data.length, Math.round(num("first", 1))));
+    const shown = Math.max(0, Math.floor((h - 50) / 18));
+    const last = Math.min(data.length, first - 1 + shown);
+    return { data, first, note: data.length > last - first + 1 ? `rows ${first}-${last} of ${data.length}` : `${data.length} rows` };
+  });"##,
+    },
+    Builtin {
+        key: "table-select",
+        name: "Select columns",
+        category: TABLES,
+        size: (300, 150),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Select columns"), Prop::Lines("columns", "Columns (*, name, name as Title, -name; one per line)", "*")],
+        hotspot: None,
+        inputs: &[("rows", "Rows")],
+        outputs: &[("rows", "Rows")],
+        refresh_ms: None,
+        helpers: TABLE,
+        body: r##"return framed(args, w, h, style, () => {
+    const data = args.table.select(args.inputs.rows, args.properties.columns);
+    args.outputs.rows = data;
+    return { data, note: `${data.length} rows · ${args.table.columns(data).length} columns` };
+  });"##,
+    },
+    Builtin {
+        key: "table-filter",
+        name: "Filter rows",
+        category: TABLES,
+        size: (300, 150),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Filter rows"), Prop::Lines("conditions", "Conditions, one per line (price > 10, name contains an, note is empty)", ""), Prop::Choice("match", "A row must satisfy", &["all", "any"])],
+        hotspot: None,
+        inputs: &[("rows", "Rows")],
+        outputs: &[("rows", "Rows")],
+        refresh_ms: None,
+        helpers: TABLE,
+        body: r##"return framed(args, w, h, style, () => {
+    const all = args.table.rows(args.inputs.rows);
+    const data = args.table.filter(all, args.properties.conditions, args.properties.match);
+    args.outputs.rows = data;
+    return { data, note: `${data.length} of ${all.length} rows` };
+  });"##,
+    },
+    Builtin {
+        key: "table-join",
+        name: "Join tables",
+        category: TABLES,
+        size: (340, 160),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Join tables"), Prop::Lines("on", "Join on (left column = right column, one per line)", ""), Prop::Choice("type", "Join", &["inner", "left", "right", "full", "semi", "anti"])],
+        hotspot: None,
+        inputs: &[("left", "Left"), ("right", "Right")],
+        outputs: &[("rows", "Rows")],
+        refresh_ms: None,
+        helpers: TABLE,
+        body: r##"return framed(args, w, h, style, () => {
+    const left = args.table.rows(args.inputs.left), right = args.table.rows(args.inputs.right);
+    const on = String(args.properties.on ?? "").trim();
+    // without a choice: the columns both sides have
+    const shared = args.table.columns(left).filter((c) => args.table.columns(right).includes(c));
+    if (left.length && right.length && !on && !shared.length) throw new Error("name the columns to join on in Properties");
+    const data = args.table.join(left, right, on || shared.slice(0, 1), args.properties.type);
+    args.outputs.rows = data;
+    return { data, note: `${left.length} + ${right.length} → ${data.length} rows` };
+  });"##,
     },
     Builtin {
         key: "interval",
@@ -1161,7 +1337,7 @@ const BUILTINS: &[Builtin] = &[
 ];
 
 fn default_fill(category: &str) -> &'static str {
-    if [DASHBOARD, INPUTS, DATA, SOURCES, OPERATORS, COMBINE].contains(&category) {
+    if [DASHBOARD, INPUTS, DATA, TABLES, SOURCES, OPERATORS, COMBINE].contains(&category) {
         "#bfdbfeff"
     } else {
         "#93c5fdff"

@@ -71,6 +71,8 @@ interface UiNode {
 // ------------------------------------------------------------------ data
 
 interface FetchInit {
+  /** `base64` returns a binary body (a spreadsheet, an image) as base64. */
+  encoding?: "base64";
   method?: string;
   headers?: Record<string, string>;
   body?: string;
@@ -96,7 +98,8 @@ interface HttpApi {
 
 /** Text files in folders the user allowed. Relative paths start at the document. */
 interface FsApi {
-  readFile(path: string, encoding?: "utf8"): Promise<string>;
+  /** The text, or with `"base64"` the bytes of a binary file. */
+  readFile(path: string, encoding?: "utf8" | "base64"): Promise<string>;
   writeFile(path: string, content: string): Promise<void>;
   /** Names in a directory, sorted. */
   list(path: string): Promise<string[]>;
@@ -138,6 +141,43 @@ interface MailMessage {
  */
 interface MailApi {
   search(filter?: { account?: string; folder?: string; from?: string; subject?: string; contains?: string; unread?: boolean; days?: number; limit?: number }): Promise<{ messages: MailMessage[] }>;
+}
+
+type TableRow = Record<string, any>;
+interface TableOptions {
+  /** `auto` (default), `csv`, `tsv`, `xlsx`, `xls`, `ods`, `html`. */
+  format?: string;
+  /** Sheet or HTML table: a name, or a number from 1. */
+  sheet?: string | number;
+  /** The first row names the columns (default). */
+  header?: boolean;
+  /** CSV delimiter: one character or `tab`; guessed when absent. */
+  delimiter?: string;
+}
+interface Table {
+  columns: string[];
+  rows: TableRow[];
+  format: string;
+  sheet: string;
+  sheets: string[];
+  /** More than 10 000 rows or 256 columns; the rest was left out. */
+  truncated: boolean;
+}
+/** Rows and columns: CSV, Excel, OpenDocument and HTML tables. */
+interface TableApi {
+  /** A file in a folder the user allowed. */
+  read(path: string, options?: TableOptions): Promise<Table>;
+  /** Text, base64, a `data:` URL, `{ base64 }` or a list of bytes. */
+  parse(data: unknown, options?: TableOptions): Promise<Table>;
+  /** Rows from a list, a query result or a `{ columns, rows }` table. */
+  rows(source: unknown): TableRow[];
+  columns(source: unknown): string[];
+  /** One per line: `*`, `name`, `name as Title`, `-name`. */
+  select(source: unknown, spec: string | string[]): TableRow[];
+  /** One condition per line: `column operator value`. */
+  filter(source: unknown, conditions: string | string[], match?: "all" | "any"): TableRow[];
+  /** `on`, one per line: `left column = right column` or a shared name. */
+  join(left: unknown, right: unknown, on: string | string[], type?: "inner" | "left" | "right" | "full" | "semi" | "anti"): TableRow[];
 }
 
 interface XmlElement {
@@ -212,6 +252,7 @@ interface HookArgs {
   graph: GraphApi;
   http: HttpApi;
   fs: FsApi;
+  table: TableApi;
   db: DbApi;
   ai: AiApi;
   mail: MailApi;

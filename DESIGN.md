@@ -587,7 +587,8 @@ thread.
 | Call | Grant needed | Rules |
 |---|---|---|
 | `http` | `host:port` | http/https only; every redirect hop is checked; credentials headers stay with the first host; 10 MB, 20 s |
-| `fs` | folder, read and write separately | judged on the real path (symlinks followed); relative to the document's folder; text files ≤ 10 MB |
+| `fs` | folder, read and write separately | judged on the real path (symlinks followed); relative to the document's folder; files ≤ 10 MB; text, or base64 for binary files (`http.fetch` takes `encoding: "base64"` too) |
+| `table` | `read`: the folder, as `fs` read; `parse`: none | see 5.6.1; files ≤ 10 MB |
 | `db` | connection, as defined now | definitions live in `Document.connections` without secrets (`env:` / `file:` references); editing one asks again |
 
 A refused call fails with `permission required: …` and appears in the
@@ -598,8 +599,38 @@ not sandboxed, so a hostile script can reach Bun's own file and process APIs.
 
 Built-ins: sources **Web data**, **File data**, **Database query** (output
 `data`, with a dotted-path selection and a refresh interval) and widgets
-**Table**, **Line**, **Pie**, **Bar chart**, **Gauge**, **Stat card**,
+**Line**, **Pie**, **Bar chart**, **Gauge**, **Stat card**,
 **Value display**, fed through slot links.
+
+#### 5.6.1 Tables (D-040)
+
+A **table** on a link is a list of row objects; keys are the column names, in
+order (`serde_json` with `preserve_order`).
+
+- `args.table.read(path, options)` / `parse(data, options)`
+  (`capabilities/table.rs`): CSV, TSV, xlsx, xls, ods and HTML tables to
+  `{columns, rows, format, sheet, sheets, truncated}`. The format is told from
+  the content (and the file extension). `parse` takes text, base64, a `data:`
+  URL, `{base64}` or bytes. Options: `format`, `sheet` (name or number),
+  `header`, `delimiter` (guessed from the first line). Limits: 10 000 rows, 256
+  columns (`truncated`). CSV and HTML cells become numbers, booleans or empty
+  (`null`); codes with leading zeros and numbers over 15 digits stay text.
+  Spreadsheet dates become `YYYY-MM-DD[ HH:MM:SS]`; formulas give their stored
+  result. HTML spans fill one place and leave the others empty.
+- `args.table.rows / columns / select / filter / join`
+  (`script-runtime/src/table.ts`), plain functions:
+  - select, one per line: `*`, `name`, `name as Title`, `-name`;
+  - filter, one condition per line, all or any: `= != < <= > >=`, `contains`,
+    `not contains`, `starts with`, `ends with`, `in`, `not in`, `matches`,
+    `is empty`, `is not empty`; numbers compare as numbers, text ignores case;
+  - join `inner | left | right | full | semi | anti` on `left = right` pairs;
+    keys compare exactly (trimmed), empty keys match nothing, clashing right
+    columns become `right.name`, at most 100 000 rows.
+
+Built-ins (ribbon tab **Tables**): **Table file**, **Table from content**,
+**Table** (viewer: column choice, first row), **Select columns**, **Filter
+rows**, **Join tables** (without a choice it joins on the first shared
+column). Each shows its result; a mistake shows on the box.
 
 ### 5.7 Editor language support
 

@@ -14,19 +14,22 @@ import { cn } from "@/lib/utils";
 
 type Groups = ReturnType<typeof buildActionGroups>;
 
-const TABS = ["Home", "Insert", "Streams", "Objects", "View"] as const;
+const TABS = ["Home", "Insert", "Streams", "Tables", "Objects", "View"] as const;
 type Tab = (typeof TABS)[number];
 
 const isStream = (group: ActionGroup) => group.label.startsWith("Stream");
+const isTable = (group: ActionGroup) => group.label === "Tables";
 
 function tabGroups(tab: Tab, g: Groups): ActionGroup[] {
   switch (tab) {
     case "Home":
       return [g.draw, g.edit];
     case "Insert":
-      return [g.draw, ...g.shapes.filter((s) => !isStream(s))];
+      return [g.draw, ...g.shapes.filter((s) => !isStream(s) && !isTable(s))];
     case "Streams":
       return g.shapes.filter(isStream);
+    case "Tables":
+      return g.shapes.filter(isTable);
     case "Objects":
       return [g.objects, g.data];
     case "View":

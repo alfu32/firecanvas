@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
 use url::Url;
 
@@ -73,13 +74,14 @@ pub fn fetch(env: &dyn HostEnv, params: &Value) -> Result<Value, String> {
                 out.insert(name.to_string(), json!(value));
             }
         }
-        let content = response
-            .body_mut()
-            .with_config()
-            .limit(MAX_BODY)
-            .lossy_utf8(true)
-            .read_to_string()
-            .map_err(|e| format!("reading the response from {host} failed: {e}"))?;
+        let unreadable = |e: ureq::Error| format!("reading the response from {host} failed: {e}");
+        let reader = response.body_mut().with_config().limit(MAX_BODY);
+        // binary bodies (spreadsheets, images) are asked for as base64
+        let content = if init.get("encoding").and_then(Value::as_str) == Some("base64") {
+            STANDARD.encode(reader.read_to_vec().map_err(unreadable)?)
+        } else {
+            reader.lossy_utf8(true).read_to_string().map_err(unreadable)?
+        };
         return Ok(json!({
             "status": status.as_u16(),
             "statusText": status.canonical_reason().unwrap_or(""),

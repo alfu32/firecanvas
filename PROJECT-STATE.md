@@ -11,20 +11,20 @@ first, then the code. Architecture & milestone definitions live in
 
 - **Tasks:** GitHub issues (D-027). Done: M18, M12 (exports), M13 (command
   panel, shortcuts, CLI, MCP), undo/redo, object handles, text editing.
-- **Releases:** semver (D-030). v0.2.0 to v0.10.0 tagged on
-  2026-11-28 and 29; the release workflow builds Linux, macOS and signed Windows
+- **Releases:** semver (D-030). v0.2.0 to v0.11.0 tagged on
+  2026-11-28 to 30; the release workflow builds Linux, macOS and signed Windows
   (MSI, NSIS, MSIX) packages. The signing key is in the repository secrets,
   with a backup outside the repository on the maintainer's machine; the public
   certificate is `packaging/windows/firecanvas-publisher.cer`.
-- **Last updated:** 2026-11-29.
+- **Last updated:** 2026-11-30.
 
 ## Verification commands
 
-- Core: `cargo test -p firecanvas-core` (48)
-- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (117)
+- Core: `cargo test -p firecanvas-core` (50)
+- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (134)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
 - UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (44 tests)
-- Script host: `cd script-runtime && bun test` (134)
+- Script host: `cd script-runtime && bun test` (146)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
   with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
   CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (a full debug build
@@ -49,8 +49,10 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
-- v0.10.0: multi-line properties (#119), README (#121), new icon (#122). Next:
-  tabular data (#120).
+- v0.11.0: tables (#120, D-040, DESIGN §5.6.1). Fixtures in
+  `src-tauri/src/capabilities/table/fixtures` were written by LibreOffice; no
+  file saved by Microsoft Excel has been tried.
+- v0.10.0: multi-line properties (#119), README (#121), new icon (#122).
 - v0.9.1: license (proprietary, `LICENSE`) and `PRIVACY.md` added. The stores
   need the privacy address and screenshots entered by the maintainer.
 - #115 Email box (v0.9.0): tested against a stand-in IMAP server only; the TLS

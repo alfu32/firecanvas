@@ -4,6 +4,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
 use super::{document_dir, require, text, Grant};
@@ -63,17 +64,31 @@ fn authorize(env: &dyn HostEnv, raw: &str, write: bool, is_dir: bool) -> Result<
     Ok(real)
 }
 
+/// A permitted file and its content.
+pub fn read_bytes(env: &dyn HostEnv, raw: &str) -> Result<(PathBuf, Vec<u8>), String> {
+    let path = authorize(env, raw, false, false)?;
+    let fail = |e: std::io::Error| format!("{}: {e}", path.display());
+    let meta = std::fs::metadata(&path).map_err(fail)?;
+    if !meta.is_file() || meta.len() > MAX_FILE {
+        return Err(format!("{}: not a file of at most 10 MB", path.display()));
+    }
+    let bytes = std::fs::read(&path).map_err(fail)?;
+    Ok((path, bytes))
+}
+
 pub fn execute(env: &dyn HostEnv, method: &str, params: &Value) -> Result<Value, String> {
     let raw = text(params, "path")?;
     let fail = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
     match method {
         "readFile" => {
-            let path = authorize(env, raw, false, false)?;
-            let meta = std::fs::metadata(&path).map_err(|e| fail(&path, e))?;
-            if !meta.is_file() || meta.len() > MAX_FILE {
-                return Err(format!("{}: not a file of at most 10 MB", path.display()));
+            let (path, bytes) = read_bytes(env, raw)?;
+            // binary files (spreadsheets, images) are asked for as base64
+            if params.get("encoding").and_then(Value::as_str) == Some("base64") {
+                return Ok(json!(STANDARD.encode(bytes)));
             }
-            Ok(json!(std::fs::read_to_string(&path).map_err(|e| fail(&path, e))?))
+            String::from_utf8(bytes)
+                .map(Value::String)
+                .map_err(|_| format!("{}: not UTF-8 text; read it with the encoding 'base64'", path.display()))
         }
         "writeFile" => {
             let content = text(params, "content")?;

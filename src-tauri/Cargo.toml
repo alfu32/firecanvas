@@ -35,7 +35,7 @@ tauri-plugin-dialog = "2"
 # User cache dir for the packaged script-host materialization (D-023).
 dirs = "6"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 # JSON Schema for command args (DESIGN.md §8.1).
 schemars = "1"
 # Domain model: document, entities, geometry, .fcx persistence.
@@ -49,3 +49,6 @@ url = "2"
 base64 = "0.22"
 firecanvas-db = { version = "0.10.0", path = "../crates/firecanvas-db" }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+calamine = "0.39"
+csv = "1"
+scraper = "0.29.0"

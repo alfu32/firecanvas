@@ -213,8 +213,10 @@ itself is always re-derived from the script (DESIGN.md §5.1).
   "error": "capability denied by user" }
 ```
 
-- `capability` ∈ `"http" | "db" | "fs" | "model"`; `method` is the operation
+- `capability` ∈ `"http" | "db" | "fs" | "table" | "ai" | "mail" |
+  "model"`; `method` is the operation
   (`http.fetch`; `db.query` / `db.exec`; `fs.readFile/writeFile/list/exists`;
+  `table.read/parse`; `ai.complete`; `mail.search`;
   `model.get/query/selection/update/create/delete`).
 - `params` are the typed arguments from `src/bridge.ts` (the Rust side
   validates against the same shapes; schemas land with M8/M9).

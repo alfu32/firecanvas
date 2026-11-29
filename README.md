@@ -49,7 +49,7 @@ Select an object and change its entries, one per line.
 
 - Link an object's **outputs** to another's **inputs**: a slider drives a gauge,
   a data source feeds a chart.
-- Dashboard objects: figures, bar, line and pie charts, gauges, tables, clocks.
+- Dashboard objects: figures, bar, line and pie charts, gauges, clocks.
 - **Snapshot** objects capture a moment and keep it in the file; live objects
   keep updating.
 
@@ -63,6 +63,23 @@ debounce, throttle, duplicate, log, merge, zip and combine latest. Every value
 arrives, in order. Boxes have at most four ports.
 
 ![A stream pipeline](packaging/store/msstore/screenshots/2-streams.png)
+
+## Work with tables
+
+Under the **Tables** tab:
+
+| Box | What it does |
+|---|---|
+| Table file | Reads a CSV, TSV, Excel (`.xlsx`, `.xls`), OpenDocument (`.ods`) or HTML file, in a folder you allow |
+| Table from content | Turns pasted or linked CSV, HTML or spreadsheet data into a table |
+| Table | Shows rows; choose columns and the first row shown |
+| Select columns | Keeps, orders and renames columns: `*`, `name`, `name as Title`, `-name` |
+| Filter rows | One condition per line, such as `price > 30` or `name contains an`; all or any |
+| Join tables | Inner, left, right, full, semi and anti joins on the columns you name |
+
+![Two tables filtered, joined and shown](docs/screenshots/tables.png)
+
+Tables read up to 10,000 rows and 256 columns from files up to 10 MB.
 
 ## Connect to your data
 
