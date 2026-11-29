@@ -9,22 +9,22 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.8.0)
+## In this release (v0.9.0)
 
-- **AI agent box** (Data): one input, one output. Give it a task; it sends each
-  input to a language model and emits the answer. Set up the provider and API key
-  once under Objects ▸ AI accounts (Anthropic, OpenAI or an OpenAI-compatible
-  server). A document asks permission before using an account; requests may be
-  billed to you. Tested against a stand-in server, not yet a real provider.
-- **Home samples** for home and office: monthly budget, chore rota, bills and due
-  dates, meal plan, team board, project timeline, meeting agenda and invoice.
+- **Email box** (Data): reads one mail folder over IMAP with filters (sender,
+  subject, text, unread, age) and emits the matching messages as a set. Set up
+  the account under Objects ▸ Mail accounts. Nothing in the mailbox is changed.
+  Password or app password only (no OAuth, so Microsoft 365 does not work).
+  Tested against a stand-in server, not yet a real one.
+- The Snap package carries its Store description and links.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
-injected `fetch`, `fs`, `db` and `ai` APIs only; a script can reach the
-runtime's own file and process APIs, including the file that holds your AI keys.
-Open only documents whose scripts you trust. This applies to `firecanvas run`
-and `--mcp` too: an agent connected over MCP can write and run scripts, so it
-can run any code as you. Connect only agents you trust with your account.
+injected `fetch`, `fs`, `db`, `ai` and `mail` APIs only; a script can reach the
+runtime's own file and process APIs, including the files that hold your AI keys
+and mail passwords. Open only documents whose scripts you trust. This applies to
+`firecanvas run` and `--mcp` too: an agent connected over MCP can write and run
+scripts, so it can run any code as you. Connect only agents you trust with your
+account.
 
 **Not available yet:** screen capture.
 

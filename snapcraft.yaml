@@ -10,23 +10,26 @@
 
 name: firecanvas
 base: core24
-version: "0.8.0"
-summary: Infinite sketching canvas with programmable, data-connected objects
+version: "0.9.0"
+title: FireCanvas
+summary: Infinite canvas for sketches, diagrams and live, scripted objects
+# the Store listing, shared with the Microsoft Store (packaging/store)
 description: |
-  FireCanvas is an infinite sketching canvas where every object can be a
-  live, scripted, data-connected component — bring your own drawings,
-  dashboards and annotated data views to life.
+  FireCanvas is an infinite canvas where drawings come alive. Sketch with shapes, ink, Bézier paths and text, then add objects that run scripts: charts, gauges, tables, data sources and stream operators that you wire together.
 
-  Draw with ink, shapes, text and tables; drop in images and screenshots;
-  then script any object in TypeScript/JavaScript (embedded Bun runtime —
-  no install needed). Scripts return drawables and JSX panels rendered with
-  the app's own component library (Monaco included), can query the document
-  model and change other objects, and prototypes give you reusable component
-  types with properties and hotspots.
+  • Draw: rectangles, ellipses, lines, freehand ink, Bézier paths with a pen tool, and editable text.
+  • Make objects: write them in TypeScript or JavaScript in the built-in code editor, give them properties and drag handles, and reuse them.
+  • Connect them: link outputs to inputs and build live dashboards or stream pipelines with operators modelled on ReactiveX.
+  • Bring data: scripts can read web addresses, files and databases, and ask your permission first.
+  • Share: export to PNG, JPEG, GIF, vector PDF or a self-contained web page. Documents are .fcx files.
+  • Automate: an AI agent box sends each input to a language model with your own key, and an email box reads the messages that match your filters. Each asks permission first.
+  • Start quickly: ready-made samples for the household and the office, from a monthly budget to a project timeline.
 
-  Documents are open .fcx files; export to PNG, JPEG, GIF, PDF and
-  self-contained HTML.
-
+  Scripts are not sandboxed: they can act with your user rights. Open only documents whose scripts you trust.
+website: https://github.com/alfu32/firecanvas
+source-code: https://github.com/alfu32/firecanvas
+issues: https://github.com/alfu32/firecanvas/issues
+contact: https://github.com/alfu32/firecanvas/issues
 grade: stable
 confinement: strict
 adopt-info: firecanvas

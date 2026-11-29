@@ -12,6 +12,16 @@
 | Contact | ioan.alferaru@gmail.com |
 | Website | https://github.com/alfu32/firecanvas |
 
+## What the snap itself carries
+
+Title, summary, description, links and icon come from `snapcraft.yaml`. After an
+upload, push them to the Store with
+`snapcraft upload-metadata <file>.snap --force`.
+
+Screenshots, category and license are set in the dashboard
+(https://snapcraft.io/firecanvas/listing): upload the five images of
+`msstore/screenshots/`.
+
 ## Publishing steps
 
 1. `sudo snap install snapcraft --classic` (+ `multipass` or lxd for builds,
@@ -20,7 +30,7 @@
    snap name, matching `name:` in `snapcraft.yaml`).
 3. Upload + release:
    ```bash
-   snapcraft upload firecanvas_0.8.0_amd64.snap --release=edge
+   snapcraft upload firecanvas_0.9.0_amd64.snap --release=edge
    # after testing: snapcraft release firecanvas <revision> stable
    ```
 4. In the Snap Store dashboard, paste the listing fields above and upload the
