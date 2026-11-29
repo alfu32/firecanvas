@@ -1,6 +1,6 @@
 [package]
 name = "firecanvas"
-version = "0.5.0"
+version = "0.6.0"
 description = "FireCanvas — infinite sketching canvas with data-connected programmable objects"
 authors = ["FireCanvas contributors"]
 edition = "2021"
@@ -40,5 +40,5 @@ firecanvas-core = { path = "../crates/firecanvas-core" }
 ureq = "3"
 url = "2"
 base64 = "0.22"
-firecanvas-db = { version = "0.5.0", path = "../crates/firecanvas-db" }
+firecanvas-db = { version = "0.6.0", path = "../crates/firecanvas-db" }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }

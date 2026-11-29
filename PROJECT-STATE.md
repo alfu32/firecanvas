@@ -11,7 +11,7 @@ first, then the code. Architecture & milestone definitions live in
 
 - **Tasks:** GitHub issues (D-027). Done: M18, M12 (exports), M13 (command
   panel, shortcuts, CLI, MCP), undo/redo, object handles, text editing.
-- **Releases:** semver (D-030). v0.2.0 to v0.5.0 tagged on
+- **Releases:** semver (D-030). v0.2.0 to v0.6.0 tagged on
   2026-11-28 and 29; the release workflow builds Linux, macOS and signed Windows
   (MSI, NSIS, MSIX) packages. The signing key is in the repository secrets,
   with a backup outside the repository on the maintainer's machine; the public
@@ -57,7 +57,7 @@ first, then the code. Architecture & milestone definitions live in
   WebKitGTK 2.52.6): the fix in v0.5.0 was never reproduced here — waiting for
   confirmation. If it persists, try `WEBKIT_DISABLE_DMABUF_RENDERER=1`; if that
   cures it, set it in `main.rs` on Linux.
-- Unreleased since v0.5.0: script error markers (#31), go-to-definition (#30), per-object completion (#32), font weight editing (#11), unsaved-changes prompts (#106).
+- Released in v0.6.0: script error markers (#31), go-to-definition (#30), per-object completion (#32), font weight editing (#11), unsaved-changes prompts (#106).
 
 ## Known issues / risks
 

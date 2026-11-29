@@ -9,15 +9,16 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.5.0)
+## In this release (v0.6.0)
 
-- New application icon.
-- Each hotspot of a selected object shows its reference point.
-- Fixed: after panning or zooming, selecting or deselecting briefly showed the
-  canvas at the old zoom.
-- Possible fix, not yet confirmed: the canvas turning black on Linux after the
-  window loses and regains focus. If it still happens, try starting with
-  `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
+- FireCanvas now asks before unsaved changes are discarded (New, Open, closing
+  the window, quitting) and marks a changed document with `•` in the title.
+- Script errors: a failing object shows a badge and the script editor marks the
+  line. Errors thrown while a script ran were previously only logged.
+- Script editor: go to definition (F12) and find references (Shift+F12), and
+  completion of each object's declared properties, hotspots and slots.
+- The font weight of text can be edited.
+- Snap: menu entry and icon.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs` and `db` APIs only; a script can reach the runtime's own
