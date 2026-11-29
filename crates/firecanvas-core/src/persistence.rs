@@ -49,6 +49,10 @@ pub fn load_document(path: &Path) -> std::io::Result<Document> {
     }
     repair_instance_ids(&mut doc);
     separate_script_ids(&mut doc);
+    // a line or ink stroke is where its points are; older files could carry a
+    // box that had been moved without them
+    let drawings = doc.prototypes.iter_mut().flat_map(|p| p.drawing.iter_mut());
+    doc.entities.iter_mut().chain(drawings).for_each(|e| e.fit_to_points());
     // In-memory version migration: a successfully loaded older document is
     // now a current-version document (new fields are serde-defaulted; the
     // next save writes them). Forward compatibility is serde's job — unknown

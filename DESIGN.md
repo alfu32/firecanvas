@@ -663,6 +663,9 @@ while the text is still the saved one.
 script writes; not the camera). New and Open ask first, and so does closing the
 window or quitting. The title shows `•`. Headless runs do not ask.
 
+**Strokes.** A line or ink stroke is drawn from its points; moving or resizing
+it (`Entity::set_box`) moves them, and loading a file refits the box to them.
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

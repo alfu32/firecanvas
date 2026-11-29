@@ -23,7 +23,7 @@ first, then the code. Architecture & milestone definitions live in
 - Core: `cargo test -p firecanvas-core` (48)
 - Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (117)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
-- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (37 tests)
+- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (38 tests)
 - Script host: `cd script-runtime && bun test` (121)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
   with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
@@ -57,7 +57,7 @@ first, then the code. Architecture & milestone definitions live in
   WebKitGTK 2.52.6): the fix in v0.5.0 was never reproduced here — waiting for
   confirmation. If it persists, try `WEBKIT_DISABLE_DMABUF_RENDERER=1`; if that
   cures it, set it in `main.rs` on Linux.
-- Released in v0.6.0: script error markers (#31), go-to-definition (#30), per-object completion (#32), font weight editing (#11), unsaved-changes prompts (#106).
+- Released in v0.6.0: script error markers (#31), go-to-definition (#30), per-object completion (#32), font weight editing (#11), unsaved-changes prompts (#106). Unreleased since v0.6.0: lines and ink move and resize (#107).
 
 ## Known issues / risks
 

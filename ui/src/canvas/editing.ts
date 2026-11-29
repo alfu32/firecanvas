@@ -166,6 +166,19 @@ export function resizeEntity(e: Entity, handle: HandleId, pointer: WorldPoint): 
   };
 }
 
+/** The entity moved and resized to a box; a stroke's points follow it. */
+export function reshaped(e: Entity, anchor: Point, size: { width: number; height: number }): Entity {
+  const next = { ...e, anchor, size };
+  if ((e.kind !== "Line" && e.kind !== "Ink") || !Array.isArray(e.data)) return next;
+  const scale = (to: number, from: number) => (from > 0 ? to / from : 1);
+  const sx = scale(size.width, e.size.width);
+  const sy = scale(size.height, e.size.height);
+  return {
+    ...next,
+    data: (e.data as [number, number][]).map(([x, y]) => [anchor.x + (x - e.anchor.x) * sx, anchor.y + (y - e.anchor.y) * sy]),
+  };
+}
+
 function orderedSpan(fixed: number, free: number): { lo: number; hi: number } {
   return { lo: Math.min(fixed, free), hi: Math.max(fixed, free) };
 }

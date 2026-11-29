@@ -264,11 +264,13 @@ pub fn apply_model_patch(
     let mut doc = state.doc.lock().expect("document mutex poisoned");
     let entity = mutable_entity_target(&mut doc, id)?;
 
-    if let Some(anchor) = patch.anchor {
-        entity.anchor = anchor;
+    // new points first, so that a box given with them places them
+    if let Some(data) = &patch.data {
+        entity.data = data.clone();
+        entity.fit_to_points();
     }
-    if let Some(size) = patch.size {
-        entity.size = size;
+    if patch.anchor.is_some() || patch.size.is_some() {
+        entity.set_box(patch.anchor.unwrap_or(entity.anchor), patch.size.unwrap_or(entity.size));
     }
     if let Some(rotation) = patch.rotation {
         entity.rotation_deg = rotation;
@@ -276,9 +278,6 @@ pub fn apply_model_patch(
     if let Some(style_patch) = &patch.style {
         entity.style = merge_style(&entity.style, style_patch)
             .map_err(|e| format!("model.update: invalid style patch: {e}"))?;
-    }
-    if let Some(data) = &patch.data {
-        entity.data = data.clone();
     }
     Ok(())
 }
@@ -351,17 +350,10 @@ pub fn update_entity(state: &AppState, id: EntityId, patch: &EntityPatch) -> Res
     let mut doc = state.doc.lock().expect("document mutex poisoned");
     let entity = mutable_entity_target(&mut doc, id)?;
 
-    if let Some(x) = patch.x {
-        entity.anchor.x = x;
-    }
-    if let Some(y) = patch.y {
-        entity.anchor.y = y;
-    }
-    if let Some(w) = patch.w {
-        entity.size.width = w;
-    }
-    if let Some(h) = patch.h {
-        entity.size.height = h;
+    if patch.x.is_some() || patch.y.is_some() || patch.w.is_some() || patch.h.is_some() {
+        let anchor = Point::new(patch.x.unwrap_or(entity.anchor.x), patch.y.unwrap_or(entity.anchor.y));
+        let size = Size::new(patch.w.unwrap_or(entity.size.width), patch.h.unwrap_or(entity.size.height));
+        entity.set_box(anchor, size);
     }
     if let Some(rot) = patch.rotation_deg {
         entity.rotation_deg = rot;

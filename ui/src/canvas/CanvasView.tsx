@@ -48,6 +48,7 @@ import {
   cursorForHandle,
   handleScreenPositions,
   hitHandle,
+  reshaped,
   resizeEntity,
   rotateEntity,
   snappedMoveDelta,
@@ -443,10 +444,10 @@ export function CanvasView({
       const pv = preview;
       if (!pv) return e;
       if (pv.move && (snapshot?.selection ?? []).includes(e.id)) {
-        return { ...e, anchor: { x: e.anchor.x + pv.move.dx, y: e.anchor.y + pv.move.dy } };
+        return reshaped(e, { x: e.anchor.x + pv.move.dx, y: e.anchor.y + pv.move.dy }, e.size);
       }
       if (pv.resize && pv.resize.id === e.id) {
-        return { ...e, anchor: pv.resize.anchor, size: { width: pv.resize.w, height: pv.resize.h } };
+        return reshaped(e, pv.resize.anchor, { width: pv.resize.w, height: pv.resize.h });
       }
       if (pv.rotate && pv.rotate.id === e.id) {
         return { ...e, rotation_deg: pv.rotate.rotation };

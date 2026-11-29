@@ -128,6 +128,39 @@ impl Entity {
         Rect::new(self.anchor, self.size)
     }
 
+    /// Move and resize the entity. Lines and ink are drawn from their points,
+    /// so those follow the box.
+    pub fn set_box(&mut self, anchor: Point, size: Size) {
+        if let Some(points) = self.drawn_points() {
+            let scale = |new: f32, old: f32| if old > f32::EPSILON { new / old } else { 1.0 };
+            let (sx, sy) = (scale(size.width, self.size.width), scale(size.height, self.size.height));
+            self.data = serde_json::json!(points
+                .iter()
+                .map(|p| [anchor.x + (p.x - self.anchor.x) * sx, anchor.y + (p.y - self.anchor.y) * sy])
+                .collect::<Vec<_>>());
+        }
+        self.anchor = anchor;
+        self.size = size;
+    }
+
+    /// Set the box of a line or ink stroke to the extent of its points.
+    pub fn fit_to_points(&mut self) {
+        let Some(points) = self.drawn_points().filter(|p| !p.is_empty()) else { return };
+        let (mut min, mut max) = (points[0], points[0]);
+        for p in &points {
+            min = Point::new(min.x.min(p.x), min.y.min(p.y));
+            max = Point::new(max.x.max(p.x), max.y.max(p.y));
+        }
+        self.anchor = min;
+        // a flat stroke still has a box to grab
+        self.size = Size::new((max.x - min.x).max(1.0), (max.y - min.y).max(1.0));
+    }
+
+    /// The points of an entity whose geometry is its points.
+    fn drawn_points(&self) -> Option<Vec<Point>> {
+        matches!(self.kind, EntityKind::Line | EntityKind::Ink).then(|| self.line_points()).flatten()
+    }
+
     // ---- table payload helpers ----
     /// (rows, cols) of a Table entity; (0, 0) otherwise.
     pub fn table_shape(&self) -> (usize, usize) {
@@ -260,4 +293,21 @@ fn segment_distance(p: Point, a: Point, b: Point) -> f32 {
     let cx = a.x + t * abx;
     let cy = a.y + t * aby;
     ((p.x - cx).powi(2) + (p.y - cy).powi(2)).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stroke_follows_its_box() {
+        let mut e = Entity::new(1, EntityKind::Line, Point::default(), Size::default());
+        e.data = serde_json::json!([[10.0, 20.0], [30.0, 20.0]]);
+        e.fit_to_points();
+        assert_eq!((e.anchor, e.size), (Point::new(10.0, 20.0), Size::new(20.0, 1.0)));
+        e.set_box(Point::new(110.0, 120.0), e.size);
+        assert_eq!(e.line_points().unwrap(), [Point::new(110.0, 120.0), Point::new(130.0, 120.0)]);
+        e.set_box(e.anchor, Size::new(40.0, 1.0));
+        assert_eq!(e.line_points().unwrap()[1], Point::new(150.0, 120.0));
+    }
 }
