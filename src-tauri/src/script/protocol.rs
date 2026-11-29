@@ -357,6 +357,8 @@ pub struct DeclarationsMsg {
     pub refresh_ms: Option<u32>,
     #[serde(default)]
     pub construction: Option<firecanvas_core::Construction>,
+    #[serde(default)]
+    pub snapshot: bool,
 }
 
 /// One `$…` declaration (`script-runtime/src/declare.ts`).

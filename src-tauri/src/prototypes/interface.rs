@@ -125,6 +125,7 @@ pub fn apply_declarations(state: &AppState, msg: &DeclarationsMsg) -> bool {
     next.hotspots = hotspots;
     next.slots = slots;
     next.construction = msg.construction.clone();
+    next.snapshot = msg.snapshot;
     if next == before {
         return false;
     }

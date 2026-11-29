@@ -417,6 +417,7 @@ pub fn prototype_update(
 ) -> Result<Affected, String> {
     {
         let mut doc = state.doc.lock().expect("document mutex poisoned");
+        let mut changed_script = false;
         let prototype = doc
             .prototype_mut(id)
             .ok_or_else(|| format!("no prototype with id {id}"))?;
@@ -425,6 +426,11 @@ pub fn prototype_update(
             prototype.name = name.clone();
         }
         if let Some(source) = &patch.source {
+            if prototype.source != *source {
+                // a different script: its snapshots are taken again
+                prototype.snapshot = false;
+                changed_script = true;
+            }
             prototype.source = source.clone();
         }
         if let Some(drawing) = &patch.drawing {
@@ -438,6 +444,13 @@ pub fn prototype_update(
         }
         if let Some(slots) = &patch.slots {
             prototype.slots = slots.clone();
+        }
+        if changed_script {
+            for node in all_nodes(&doc) {
+                if let Some(n) = doc.find_instance_mut(node).filter(|n| n.prototype == id) {
+                    n.captured = None;
+                }
+            }
         }
     } // prototype borrow + doc guard end here
 

@@ -29,6 +29,7 @@
 #[cfg(test)]
 mod tests;
 
+use crate::draw_list::DrawCmd;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -71,6 +72,19 @@ pub struct InstanceNode {
     /// Instance-scope input slot values set by hand (D-028); a link wins.
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub slot_values: HashMap<String, serde_json::Value>,
+    /// What a snapshot instance produced; while present its script is not run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub captured: Option<Capture>,
+}
+
+/// The result of a snapshot object's run (D-036), saved with the document.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Capture {
+    pub draw: Vec<DrawCmd>,
+    pub outputs: HashMap<String, serde_json::Value>,
+    /// Milliseconds since the epoch.
+    pub at: u64,
 }
 
 impl Default for InstanceNode {
@@ -85,6 +99,7 @@ impl Default for InstanceNode {
             hotspot_values: HashMap::new(),
             children: Vec::new(),
             slot_values: HashMap::new(),
+            captured: None,
         }
     }
 }

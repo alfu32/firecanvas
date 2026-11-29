@@ -55,6 +55,9 @@ pub struct Prototype {
     /// How clicks build a new instance (`$CONSTRUCTION`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub construction: Option<Construction>,
+    /// `$SNAPSHOT`: an instance runs once and keeps what it produced.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub snapshot: bool,
 }
 
 /// A slot's direction: inputs are fed by links, outputs feed them.

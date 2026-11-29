@@ -355,6 +355,8 @@ export interface InstanceNode {
   hotspotValues?: Record<string, [number, number]>;
   /** Input slot values set by hand. */
   slotValues?: Record<string, unknown>;
+  /** A snapshot object's saved result; `at` is when it was taken (ms). */
+  captured?: { at: number };
   /**
    * Nested placements owned by the parent PROTOTYPE's definition (shared by
    * all its instances); absent at the document root list.
@@ -387,6 +389,8 @@ export interface PrototypeSummary {
   external?: boolean;
   slots?: SlotDef[];
   construction?: Construction | null;
+  /** `$SNAPSHOT`: instances run once and keep the result. */
+  snapshot?: boolean;
 }
 
 /** `Entity.prototype` (core `PrototypeRef`) — Scripted instances only. */

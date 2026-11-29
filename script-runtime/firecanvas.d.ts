@@ -265,6 +265,8 @@ declare function $OUTPUT(id: string, label?: string, defaultValue?: unknown): vo
 /** Call `onUpdate` every `ms` milliseconds (at least 50). */
 declare function $REFRESH(ms: number): void;
 /** How clicks place a new object; then one click per hotspot id. */
+/** Run once when placed; keep the drawing and outputs until "Capture again". */
+declare function $SNAPSHOT(): void;
 declare function $CONSTRUCTION(base: "point" | "box" | "segment" | "circle", ...hotspotIds: string[]): void;
 
 // ------------------------------------------------------------------ module

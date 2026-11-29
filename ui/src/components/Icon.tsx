@@ -11,6 +11,7 @@ import { toneOf } from "@/iconTones";
 
 export type IconName =
   | "home"
+  | "recapture"
   | "history-clear"
   | "save-as"
   | "palette"

@@ -957,6 +957,22 @@ fn dispatch_command(
             }
             Ok(json!({ "deleted": removed }))
         }
+        "instance.recapture" => {
+            let a: InstanceDeleteArgs = from_args(args, &id)?;
+            let node = {
+                let mut doc = state.doc.lock().expect("document mutex poisoned");
+                let node = doc
+                    .find_instance_mut(a.instance_id)
+                    .ok_or_else(|| format!("no instance with id {}", a.instance_id))?;
+                node.captured = None;
+                node.id
+            };
+            // a fresh script instance, so that onCreate runs again
+            notify_target_removed(&supervisor, DispatchTarget::Instance(node));
+            notify_target(&supervisor, state, DispatchTarget::Instance(node));
+            emit_changed(&app, &id);
+            Ok(Value::Null)
+        }
         "instance.add_child" => {
             let a: InstanceAddChildArgs = from_args(args, &id)?;
             let created = prototypes::instance_add_child(

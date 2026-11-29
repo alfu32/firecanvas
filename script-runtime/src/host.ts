@@ -84,6 +84,7 @@ interface ScriptInstance {
   refreshMs: number | null;
   /** Dispatches not yet answered (a slow tick is not piled upon). */
   running: number;
+  snapshot?: boolean;
   /** The one update waiting for the current run to finish (#109). */
   queued?: { extra: Record<string, unknown>; depth: number };
   /** Last emitted frames (prev side of the diff); undefined = none yet. */
@@ -575,12 +576,14 @@ export class ScriptHost {
     if (manifest) {
       const wire = JSON.stringify(manifest);
       // A script that declares nothing stays silent unless it used to declare.
-      const empty = manifest.declarations.length === 0 && !manifest.refreshMs && !manifest.construction;
+      const empty =
+        manifest.declarations.length === 0 && !manifest.refreshMs && !manifest.construction && !manifest.snapshot;
+      inst.snapshot = !!manifest.snapshot;
       if (wire !== inst.sentManifest && !(empty && inst.sentManifest === "")) {
         inst.sentManifest = wire;
         this.send({ type: "declarations", scriptId: instanceId, ...manifest });
       }
-      this.setRefresh(inst, manifest.refreshMs);
+      this.setRefresh(inst, inst.snapshot ? null : manifest.refreshMs);
     }
     if (outputs) {
       const wire = JSON.stringify(outputs);
@@ -680,6 +683,8 @@ export class ScriptHost {
     // One run at a time per object, so that a slow answer cannot arrive after
     // a newer one. Updates arriving meanwhile become a single further run,
     // which reads the latest values.
+    // a snapshot has had its one run
+    if (hook === "onUpdate" && inst.snapshot) return;
     if (hook === "onUpdate" && inst.running > 0) {
       inst.queued = { extra, depth: Math.max(depth, inst.queued?.depth ?? 0) };
       return;

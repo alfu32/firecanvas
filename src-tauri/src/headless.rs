@@ -420,6 +420,53 @@ mod tests {
     }
 
     #[test]
+    fn a_snapshot_runs_once_and_keeps_its_result_in_the_file() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let path = std::env::temp_dir().join(format!("fc-snapshot-{}.fcx", std::process::id()));
+        let source = r#"
+            import { canvas } from "firecanvas";
+            $SNAPSHOT();
+            export function onCreate() {
+              $TEXT("note", "Note", "a");
+              $OUTPUT("at", "At");
+              const value = Math.random();
+              return [canvas.text(0, 0, "taken " + value)];
+            }
+            export function onUpdate() { return [canvas.text(0, 0, "ran again")]; }
+        "#;
+        let shown = |s: &Session| s.script_output()[0]["draw"][0]["content"].as_str().unwrap_or("").to_string();
+        let wait = Duration::from_secs(20);
+        let (instance, first) = {
+            let session = Session::open(None, wait).unwrap();
+            let prototype = session.run("prototype.library.import", json!({ "key": "clock" })).unwrap()["prototypeId"].clone();
+            session.run("prototype.update", json!({ "id": prototype, "source": source })).unwrap();
+            let instance = session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone();
+            let first = shown(&session);
+            assert!(first.starts_with("taken "), "{first}");
+            // a change of a property does not run it again
+            session.run("prototype.property.set", json!({ "instanceId": instance, "key": "note", "value": "b" })).unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            assert_eq!(shown(&session), first);
+            assert!(session.document()["instances"][0]["captured"]["at"].as_u64().unwrap() > 0);
+            session.run("document.save", json!({ "path": path.display().to_string() })).unwrap();
+            (instance, first)
+        };
+        let session = Session::open(path.to_str(), wait).unwrap();
+        assert_eq!(shown(&session), first, "opened without running");
+        session.run("instance.recapture", json!({ "instanceId": instance })).unwrap();
+        let deadline = Instant::now() + wait;
+        while shown(&session) == first && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        let second = shown(&session);
+        assert!(second.starts_with("taken ") && second != first, "{second}");
+        std::fs::remove_file(path).ok();
+    }
+
+    #[test]
     fn mcp_lists_calls_and_refuses_permissions() {
         let session = Session::open(None, Duration::from_millis(200)).unwrap();
         let requests = [

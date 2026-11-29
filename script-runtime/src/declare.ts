@@ -60,6 +60,8 @@ export interface Manifest {
   /** Periodic `onUpdate` interval, or null. */
   refreshMs: number | null;
   construction: Construction | null;
+  /** `$SNAPSHOT`: run once and keep the result. */
+  snapshot?: boolean;
 }
 
 /** Fastest allowed `$REFRESH` interval. */
@@ -257,6 +259,16 @@ export function $CONSTRUCTION(base: ConstructionBase, ...steps: string[]): void 
   s.manifest.construction = { base, steps };
 }
 
+/**
+ * The object captures a moment: it runs once when placed, its drawing and
+ * outputs are saved with the document, and it runs again only on request.
+ */
+export function $SNAPSHOT(): void {
+  const s = sink("$SNAPSHOT");
+  if (s.scope !== "prototype") throw new Error("$SNAPSHOT() belongs at the top level of the script");
+  s.manifest.snapshot = true;
+}
+
 /** Everything injected into the script's global scope. */
 export const declarationGlobals = {
   $TEXT,
@@ -269,6 +281,7 @@ export const declarationGlobals = {
   $OUTPUT,
   $REFRESH,
   $CONSTRUCTION,
+  $SNAPSHOT,
   $HOTSPOT_SHAPE_CIRCLE,
   $HOTSPOT_SHAPE_RECTANGLE,
   $HOTSPOT_SHAPE_DIAMOND,

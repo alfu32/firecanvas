@@ -765,6 +765,14 @@ pub fn registry() -> &'static [Command] {
                     .expect("InstanceTransformArgs schema"),
             },
             Command {
+                id: "instance.recapture".into(),
+                title: "Capture a snapshot again".into(),
+                icon: "recapture".into(),
+                category: "Instances".into(),
+                args: serde_json::to_value(schema_for!(InstanceDeleteArgs))
+                    .expect("InstanceDeleteArgs schema"),
+            },
+            Command {
                 id: "instance.delete".into(),
                 title: "Delete instance".into(),
                 icon: "delete-object".into(),

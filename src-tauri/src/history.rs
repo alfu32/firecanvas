@@ -113,6 +113,16 @@ impl History {
 /// A script declares its interface when it first runs, which is not something
 /// the user did: keep those entries for a prototype whose source is the same.
 fn keep_declarations(restored: &mut Document, current: &Document) {
+    // a snapshot is taken once: going back a step must not take it again
+    for id in all_nodes(restored) {
+        let Some(captured) = current.find_instance(id).and_then(|n| n.captured.clone()) else { continue };
+        let Some(node) = restored.find_instance(id) else { continue };
+        let same_script = current.prototype(node.prototype).map(|p| &p.source)
+            == restored.prototype(node.prototype).map(|p| &p.source);
+        if node.captured.is_none() && same_script {
+            restored.find_instance_mut(id).expect("found above").captured = Some(captured);
+        }
+    }
     for p in &mut restored.prototypes {
         let Some(now) = current.prototype(p.id).filter(|n| n.source == p.source) else { continue };
         for prop in now.properties.iter().filter(|x| x.declared) {

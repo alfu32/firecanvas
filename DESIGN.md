@@ -690,6 +690,12 @@ The ReactiveX operators are built-ins in the "Stream …" categories (the
 ribbon's Streams tab). Operator state lives in the script host and restarts
 with it.
 
+**Snapshot and live objects (D-036).** Scripts are live by default.
+`$SNAPSHOT()` makes an object run once: its first drawing and outputs are saved
+on the instance (`captured`), shown on open without running it, and replaced
+only by `instance.recapture` (or when the script changes). Either way an object
+has one run in flight at a time (PROTOCOL).
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

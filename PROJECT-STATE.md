@@ -53,8 +53,8 @@ first, then the code. Architecture & milestone definitions live in
   the maintainer's import. Needs a v0.7.0 package to match.
 - Stream operators (#110, #108) are built (unreleased). #108 limits: at most 4
   ports or switches; switches are toggled in Properties.
-- #109: one run at a time per object is done; next, snapshot objects that
-  store their result in the file.
+- #109 is done (flicker, one run at a time, snapshot objects), unreleased.
+  Undeclared scripts stay live (assumed; question 2 unanswered).
 - #111 (home screen, title bar, coloured larger icons) is done, unreleased.
 - #109: the flicker is fixed (unreleased). The application model it asks about
   (static vs live objects, asynchronous runs, packets) is proposed in the

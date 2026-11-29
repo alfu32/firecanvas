@@ -20,7 +20,7 @@ pub use entity::{Entity, EntityKind, Rgba, ScriptData, Style, TextData};
 pub use geometry::{Point, Rect, Size};
 pub use links::{Link, OutputValues, SlotRef};
 pub use path::{Node, PathData};
-pub use instance::{
+pub use instance::{Capture, 
     explode_instance, resolve_definition, resolve_instance, resolved_bounds, AddInstanceError,
     DroppedScriptDrawable, ExplodeOutcome, InstanceId, InstanceNode, InstanceOwner,
     OperatorTransform, Placement, ResolveError, ResolvedDefinition, ResolvedInstance,

@@ -34,7 +34,7 @@ use firecanvas_core::{EntityId, EntityKind, InstanceId, Point};
 
 use crate::capabilities;
 use crate::prototypes::interface;
-use crate::state::ScriptErrorState;
+use crate::state::{AppState, ScriptErrorState};
 
 use super::env::{log_line, HostEnv, TauriEnv};
 use super::launcher;
@@ -383,6 +383,11 @@ impl Supervisor {
         target: DispatchTarget,
         changed: Option<ChangedTrigger>,
     ) -> Result<(), String> {
+        if let DispatchTarget::Instance(id) = target {
+            if self.show_capture(id) {
+                return Ok(());
+            }
+        }
         let mut fetched: Option<Result<RunScriptMsg, String>> = None;
         let changed = changed.clone();
         self.inner.env.with_app_state(&mut |state| {
@@ -394,6 +399,35 @@ impl Supervisor {
             .send(&BackendMessage::RunScript(msg))
             .map_err(|e| format!("script.run for target {id}: {e}"))?;
         Ok(())
+    }
+
+    /// A snapshot instance with its result is not run: show the saved drawing
+    /// and publish the saved outputs. Returns whether `id` is one.
+    fn show_capture(&self, id: InstanceId) -> bool {
+        let mut found: Option<(Value, Vec<(InstanceId, String)>)> = None;
+        self.inner.env.with_app_state(&mut |state| {
+            let capture = {
+                let doc = state.doc.lock().expect("document mutex poisoned");
+                doc.find_instance(id)
+                    .filter(|n| doc.prototype(n.prototype).is_some_and(|p| p.snapshot))
+                    .and_then(|n| n.captured.clone())
+            };
+            let Some(capture) = capture else { return };
+            let outputs: serde_json::Map<String, Value> = capture.outputs.into_iter().collect();
+            let changed = interface::apply_outputs(state, &id.to_string(), &outputs);
+            let mut frames = state.script_frames.lock().expect("frames mutex poisoned");
+            let entry = frames.entry(id.to_string()).or_default();
+            entry.script_id = id.to_string();
+            entry.instance_id = Some(id);
+            entry.entity_id = None;
+            entry.draw = Some(capture.draw);
+            entry.error = None;
+            found = Some((serde_json::to_value(&*entry).expect("ScriptFrameState serializes"), changed));
+        });
+        let Some((frame, changed)) = found else { return false };
+        self.inner.env.emit("script-frames", frame);
+        self.run_changed_inputs(changed);
+        true
     }
 
     /// (Re-)dispatch every dispatchable scripted target in the document —
@@ -754,11 +788,17 @@ enum StoredFrame {
 /// territory — the backend provides the data and the event).
 fn store_frame(me: &Supervisor, frame: &StoredFrame) {
     let mut payload: Option<Value> = None;
+    let mut captured = false;
     me.env().with_app_state(&mut |state| {
         let (script_id, changed) = match frame {
             StoredFrame::Draw(m) => (&m.script_id, m.changed),
             StoredFrame::Ui(m) => (&m.script_id, m.changed),
         };
+        if let (StoredFrame::Draw(m), Ok(id)) = (frame, script_id.parse::<InstanceId>()) {
+            if let Some(draw) = &m.frame {
+                captured = take_snapshot(state, id, draw);
+            }
+        }
         let doc = state.doc.lock().expect("document mutex poisoned");
         let mut frames = state.script_frames.lock().expect("frames mutex poisoned");
         let entry = frames.entry(script_id.clone()).or_default();
@@ -798,9 +838,38 @@ fn store_frame(me: &Supervisor, frame: &StoredFrame) {
         entry.last_changed = changed;
         payload = Some(serde_json::to_value(&*entry).expect("ScriptFrameState serializes"));
     });
+    if captured {
+        // the document now holds the result
+        me.env().emit(model::CHANGED_EVENT, json!({ "reason": "snapshot" }));
+    }
     if let Some(payload) = payload {
         me.env().emit("script-frames", payload);
     }
+}
+
+/// The first drawing of a snapshot instance is its result, kept in the
+/// document with the outputs it published.
+fn take_snapshot(state: &AppState, id: InstanceId, draw: &[firecanvas_core::DrawCmd]) -> bool {
+    let outputs = state.slots.lock().expect("slots mutex poisoned").outputs.get(&id).cloned().unwrap_or_default();
+    let mut doc = state.doc.lock().expect("document mutex poisoned");
+    let wanted = doc
+        .find_instance(id)
+        .is_some_and(|n| n.captured.is_none() && doc.prototype(n.prototype).is_some_and(|p| p.snapshot));
+    if !wanted {
+        return false;
+    }
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let node = doc.find_instance_mut(id).expect("found above");
+    node.captured = Some(firecanvas_core::Capture {
+        draw: draw.to_vec(),
+        outputs: outputs.into_iter().collect(),
+        at,
+    });
+    drop(doc);
+    state.history.lock().expect("history mutex poisoned").touch();
+    true
 }
 
 /// Record a host-side error against its entity (error badge data, M6.9) and

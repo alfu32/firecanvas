@@ -20,6 +20,7 @@
  * failures are logged, never thrown into the UI.
  */
 
+import { runCommand } from "@/ipc";
 import { latestValue } from "@/canvas/ports";
 import { useEffect, useState } from "react";
 
@@ -143,6 +144,27 @@ export function InstanceEditor({
           </Tooltip>
         </div>
       </div>
+
+      {prototype?.snapshot && (
+        <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-2 py-1.5 text-xs">
+          <span className="text-muted-foreground">
+            {instance.captured ? `Snapshot of ${new Date(instance.captured.at).toLocaleString()}` : "Taking the snapshot…"}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 text-xs"
+            disabled={!instance.captured}
+            onClick={() =>
+              void runCommand("instance.recapture", { instanceId: instance.id })
+                .then(onCommandRun)
+                .catch((err) => console.error("instance.recapture failed:", err))
+            }
+          >
+            <Icon name="recapture" size={13} /> Capture again
+          </Button>
+        </div>
+      )}
 
       <Section title="Placement">
         <div className="grid grid-cols-2 gap-x-2">
