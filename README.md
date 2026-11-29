@@ -1,0 +1,199 @@
+<p align="center"><img src="src-tauri/icons/128x128@2x.png" width="128" alt="FireCanvas icon"></p>
+
+<h1 align="center">FireCanvas</h1>
+
+<p align="center"><strong>An infinite canvas for sketches, diagrams and live, scripted objects.</strong></p>
+
+<p align="center">
+  <a href="https://github.com/alfu32/firecanvas/releases/latest">Download</a> ·
+  <a href="https://snapcraft.io/firecanvas">Snap Store</a> ·
+  <a href="PRIVACY.md">Privacy</a> ·
+  <a href="https://github.com/alfu32/firecanvas/issues">Support</a>
+</p>
+
+![The FireCanvas Home screen](docs/screenshots/home.png)
+
+FireCanvas is an infinite canvas where drawings come alive. Sketch with shapes,
+ink, curves and text, then drop in objects that calculate, update and talk to
+each other: charts, planners, tables, data sources, stream operators, an email
+box and an AI agent.
+
+## Start from a sample
+
+The Home screen opens ready-made documents for the household and the office.
+Select an object and change its entries, one per line.
+
+| Household | Office |
+|---|---|
+| Monthly budget with a chart | Team board: to do, in progress, done |
+| Chore rota that rotates weekly | Project timeline by week |
+| Bills and due dates | Meeting agenda with start times |
+| Meal plan and shopping list | Invoice with tax and total |
+
+| | |
+|---|---|
+| ![Monthly budget](docs/screenshots/budget.png) | ![Team board](docs/screenshots/team-board.png) |
+| ![Project timeline](docs/screenshots/timeline.png) | ![Invoice](docs/screenshots/invoice.png) |
+
+## Draw
+
+- Rectangles, ellipses, lines, freehand ink, Bézier paths with a pen tool, and
+  text you edit on the canvas.
+- Select by window: left to right takes what is fully inside, right to left also
+  what it touches. Move, resize, rotate, duplicate, reorder, undo and redo.
+- Ready shapes, arrows and diagram symbols with drag handles.
+
+![Diagram shapes with drag handles and properties](packaging/store/msstore/screenshots/4-diagram.png)
+
+## Make things live
+
+- Link an object's **outputs** to another's **inputs**: a slider drives a gauge,
+  a data source feeds a chart.
+- Dashboard objects: figures, bar, line and pie charts, gauges, tables, clocks.
+- **Snapshot** objects capture a moment and keep it in the file; live objects
+  keep updating.
+
+![A dashboard of linked objects](packaging/store/msstore/screenshots/3-dashboard.png)
+
+## Streams
+
+Operators modelled on ReactiveX, under the **Streams** tab: interval, switches,
+map, filter, scan, take, skip, distinct until changed, pairwise, buffer, delay,
+debounce, throttle, duplicate, log, merge, zip and combine latest. Every value
+arrives, in order. Boxes have at most four ports.
+
+![A stream pipeline](packaging/store/msstore/screenshots/2-streams.png)
+
+## Connect to your data
+
+| Source | What it does | You provide |
+|---|---|---|
+| Web | Reads a web address (JSON, XML or text) | The address |
+| File | Reads a text file | A folder you allow |
+| Database | Runs a query on SQLite, PostgreSQL, MySQL/MariaDB, SQL Server or H2 | A connection under *Data access* |
+| Email | Reads one mail folder with filters and emits the messages as a set; changes nothing | An IMAP account and password or app password. Providers that require OAuth, such as Microsoft 365, do not work |
+| AI agent | Sends each input to a language model with your task and emits the answer | Your own API key (Anthropic, OpenAI or a compatible server). Requests may be billed to you |
+
+A document asks your permission before it reaches any of these.
+
+## Create your own objects
+
+Write objects in TypeScript or JavaScript in the built-in editor, with
+completion, error marking and go to definition. Give them properties and drag
+handles, and reuse them across the drawing. No other software is needed.
+
+![The script editor with completion](packaging/store/msstore/screenshots/5-script.png)
+
+## Share and automate
+
+- Export to PNG, JPEG, GIF, vector PDF or a self-contained web page.
+- Documents are `.fcx` files.
+- Use it without a window (`firecanvas run <command>`), or connect an agent
+  through the built-in MCP server (`firecanvas --mcp`).
+
+## Handy keys
+
+| Keys | Action |
+|---|---|
+| V, R, O, L, I, P, T | Select, rectangle, ellipse, line, ink, path, text |
+| Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
+| Ctrl+Shift+P | Search every command and change shortcuts |
+| Middle-drag, or Space+drag | Pan |
+| Mouse wheel | Zoom |
+
+## Get FireCanvas
+
+| System | How |
+|---|---|
+| Linux (Snap) | `sudo snap install firecanvas` |
+| Linux | AppImage, `.deb`, `.rpm` or `.tar.gz` (x86_64 and ARM64) from [Releases](https://github.com/alfu32/firecanvas/releases/latest) |
+| Windows 10 (1809) or later, 64-bit | `.msi`, setup `.exe` or `.msix` from Releases. The MSIX needs the [publisher certificate](packaging/windows/README.md) trusted first. Needs the WebView2 runtime (part of Windows 11) |
+| macOS | Universal `.dmg` from Releases. It is not signed: right-click and choose *Open* the first time |
+
+Screenshots were taken on Linux. The interface is in English.
+
+## Your safety and privacy
+
+> **Scripts are not sandboxed.** A document's scripts can act with your user
+> rights, including reading the files that store your AI keys and mail
+> passwords. Open only documents whose scripts you trust, and connect only
+> agents you trust.
+
+FireCanvas has no account, analytics, advertising or update check. Data leaves
+your computer only through what your documents do. Keys and passwords are kept
+on your computer, unencrypted. See the [privacy notice](PRIVACY.md).
+
+Not available yet: screen capture.
+
+## Help
+
+Report problems and ideas in [Issues](https://github.com/alfu32/firecanvas/issues).
+Issues are public: leave out personal data.
+
+## License
+
+Copyright © 2026 alfu32 / K3D0. All rights reserved. Proprietary software: no
+right to repackage or redistribute. See [LICENSE](LICENSE).
+
+---
+
+## For developers (GitHub)
+
+The source is visible here for transparency and collaboration with the
+copyright holder; the [license](LICENSE) grants no right to repackage or
+redistribute it.
+
+### Layout
+
+| Path | Content |
+|---|---|
+| `crates/firecanvas-core` | Document model, geometry, `.fcx` files, export |
+| `crates/firecanvas-db` | Database connectors |
+| `src-tauri` | Tauri backend: commands, permissions, script supervision, CLI and MCP |
+| `ui` | React/TypeScript interface and canvas |
+| `script-runtime` | Bun script host and the object API (`firecanvas.d.ts`, `PROTOCOL.md`) |
+| `packaging` | Installers and store listings |
+| `legacy` | The archived first version, not maintained |
+
+### Build and run
+
+Needs a stable Rust toolchain and [Bun](https://bun.sh). On Debian or Ubuntu:
+
+```bash
+sudo apt-get install libgtk-3-dev libgdk-pixbuf-2.0-dev libwebkit2gtk-4.1-dev \
+  libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+
+cd ui && bun install && bun run build && cd ..
+cd script-runtime && bun install && bash build.sh && cd ..
+cargo build -p firecanvas
+./target/debug/firecanvas
+```
+
+A full debug build is large; `CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0` keeps it small.
+
+### Tests
+
+```bash
+cargo test -p firecanvas-core -p firecanvas-db -p firecanvas
+cd ui && bunx --bun tsc -b && bun test
+cd script-runtime && bun test
+```
+
+Database tests against network engines are ignored by default.
+
+### Releases
+
+Versions follow semantic versioning. Pushing a `vX.Y.Z` tag runs
+[`release.yml`](.github/workflows/release.yml): Linux (x86_64, ARM64), macOS
+universal, signed Windows packages, a snap, and `SHA256SUMS.txt`. Store uploads
+are separate steps ([packaging/store](packaging/store/README.md)).
+
+### Project documents
+
+- [REQUIREMENTS.md](REQUIREMENTS.md): the original brief
+- [DESIGN.md](DESIGN.md): architecture and behaviour
+- [DECISIONS.md](DECISIONS.md): decision log
+- [PROJECT-STATE.md](PROJECT-STATE.md): where things stand
+- [AGENTS.md](AGENTS.md): working rules for coding agents
+- Work is tracked in [GitHub issues](https://github.com/alfu32/firecanvas/issues)
