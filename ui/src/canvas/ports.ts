@@ -81,3 +81,9 @@ export function nearCurve(curve: Curve, p: { x: number; y: number }, tolerance: 
   }
   return false;
 }
+
+/** A slot's value as shown: a stream reads as its newest packet. */
+export function latestValue(slot: unknown): unknown {
+  const packets = (slot as { $stream?: string; packets?: [number, unknown][] } | null | undefined)?.packets;
+  return Array.isArray(packets) && typeof (slot as { $stream?: string }).$stream === "string" ? packets.at(-1)?.[1] : slot;
+}

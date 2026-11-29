@@ -24,6 +24,7 @@ enum Prop {
     Color(&'static str, &'static str, &'static str),
     /// The first choice is the default.
     Choice(&'static str, &'static str, &'static [&'static str]),
+    Check(&'static str, &'static str, bool),
 }
 
 /// A drag handle, measured from `anchor` (fraction of width / height).
@@ -72,6 +73,10 @@ const DIAGRAM: &str = "Diagram";
 const DASHBOARD: &str = "Dashboard";
 const INPUTS: &str = "Inputs";
 const DATA: &str = "Data";
+// the ribbon's Streams tab takes the categories starting with "Stream"
+const SOURCES: &str = "Stream sources";
+const OPERATORS: &str = "Stream operators";
+const COMBINE: &str = "Stream combine";
 
 
 /// `numbers(source, field)`: a list, comma separated text or rows → numbers.
@@ -121,6 +126,46 @@ async function refresh(args, key, load, w, h, style) {
     ...[0, 1, 2].map((i) => status.slice(i * fit, (i + 1) * fit)).filter(Boolean).map((line, i) =>
       canvas.text(12, 42 + i * 15, line, { size: 11, color: last?.error ? "#b91c1cff" : "#475569ff" })),
   ];
+}"##;
+
+/// Shared by the stream operators (ReactiveX names and behaviour).
+const STREAM: &str = r##"const states = new Map();
+const state = (args, init) => {
+  if (!states.has(args.id)) states.set(args.id, init());
+  return states.get(args.id);
+};
+const expression = (source, ...names) => {
+  try {
+    return new Function(...names, `return (${source});`);
+  } catch (e) {
+    throw new Error(`expression '${source}': ${e.message}`);
+  }
+};
+const PORTS = ["a", "b", "c", "d"];
+/** The first `count` of the ports a to d. */
+const ports = (args) => PORTS.slice(0, Math.max(1, Math.min(4, Math.round(Number(args.properties.count) || 2))));
+const shown = (value, fit) => {
+  const text = value === undefined ? "—" : JSON.stringify(value);
+  return text.length > fit ? `${text.slice(0, fit - 1)}…` : text;
+};
+function card(w, h, style, title, detail, last) {
+  const fit = Math.max(4, Math.floor((w - 20) / 6.6));
+  return [
+    canvas.rect(0, 0, w, h, { fill: style.fill, stroke: style.color, strokeWidth: style.width, radius: 8 }),
+    canvas.text(10, 20, title, { size: 13, color: "#0f172aff", weight: 700 }),
+    canvas.text(10, 38, String(detail).slice(0, fit), { size: 11, color: "#334155ff" }),
+    canvas.text(10, 56, shown(last, fit), { size: 11, color: "#1e3a8aff" }),
+  ];
+}
+/** Pass the packets of `in` through `step(value, send, s)` and draw the card. */
+function operate(args, w, h, style, title, detail, step, init = () => ({})) {
+  const s = state(args, init);
+  const send = (value) => {
+    s.last = value;
+    args.emit("out", value);
+  };
+  for (const value of args.receive("in")) step(value, send, s);
+  return card(w, h, style, title, typeof detail === "function" ? detail(s) : detail, s.last);
 }"##;
 
 const BUILTINS: &[Builtin] = &[
@@ -641,10 +686,345 @@ const BUILTINS: &[Builtin] = &[
   const sql = String(args.properties.sql ?? "").trim();
   return await refresh(args, connection && sql && `${connection}\n${sql}`, async () => (await args.db.query(connection, sql)).rows, w, h, style);"##,
     },
+    Builtin {
+        key: "interval",
+        name: "Interval",
+        category: SOURCES,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Number("every", "Every (ms)", 1000.0), Prop::Check("running", "Running", true)],
+        hotspot: None,
+        inputs: &[],
+        outputs: &[("out", "Out")],
+        refresh_ms: Some(100),
+        helpers: STREAM,
+        body: r##"const every = Math.max(100, num("every", 1000));
+  const s = state(args, () => ({ n: 0, due: Date.now() + every }));
+  if (!args.properties.running) s.due = Date.now() + every;
+  else if (Date.now() >= s.due) {
+    s.last = s.n++;
+    args.emit("out", s.last);
+    s.due = Math.max(s.due + every, Date.now());
+  }
+  return card(w, h, style, "interval", `every ${every} ms${args.properties.running ? "" : " · stopped"}`, s.last);"##,
+    },
+    Builtin {
+        key: "switch",
+        name: "Switches",
+        category: SOURCES,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Number("count", "Switches (1-4)", 2.0), Prop::Check("a", "Switch A", false), Prop::Check("b", "Switch B", false), Prop::Check("c", "Switch C", false), Prop::Check("d", "Switch D", false)],
+        hotspot: None,
+        inputs: &[],
+        outputs: &[("a", "A"), ("b", "B"), ("c", "C"), ("d", "D")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const s = state(args, () => ({}));
+  const used = ports(args);
+  for (const key of used) {
+    const on = !!args.properties[key];
+    if (s[key] !== on) args.emit(key, (s[key] = on));
+  }
+  return card(w, h, style, "switch", used.map((k) => `${k.toUpperCase()} ${args.properties[k] ? "on" : "off"}`).join("  "), used.map((k) => !!args.properties[k]));"##,
+    },
+    Builtin {
+        key: "map",
+        name: "Map",
+        category: OPERATORS,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Text("expression", "Expression of value, index", "value")],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("out", "Out")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const source = String(args.properties.expression);
+  const f = expression(source, "value", "index");
+  return operate(args, w, h, style, "map", source, (v, send, s) => send(f(v, (s.index = (s.index ?? -1) + 1))));"##,
+    },
+    Builtin {
+        key: "filter",
+        name: "Filter",
+        category: OPERATORS,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Text("expression", "Keep when (value, index)", "true")],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("out", "Out")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const source = String(args.properties.expression);
+  const f = expression(source, "value", "index");
+  return operate(args, w, h, style, "filter", source, (v, send, s) => f(v, (s.index = (s.index ?? -1) + 1)) && send(v));"##,
+    },
+    Builtin {
+        key: "scan",
+        name: "Scan",
+        category: OPERATORS,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Text("expression", "Next from acc, value", "acc + value"), Prop::Text("seed", "Start (JSON)", "0")],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("out", "Out")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const source = String(args.properties.expression);
+  const f = expression(source, "acc", "value");
+  return operate(args, w, h, style, "scan", source, (v, send, s) => send((s.acc = f(s.acc, v))), () => ({ acc: JSON.parse(String(args.properties.seed)) }));"##,
+    },
+    Builtin {
+        key: "take",
+        name: "Take",
+        category: OPERATORS,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Number("amount", "Packets", 5.0)],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("out", "Out")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const n = num("amount", 5);
+  return operate(args, w, h, style, "take", `first ${n}`, (v, send, s) => (s.seen = (s.seen ?? 0) + 1) <= n && send(v));"##,
+    },
+    Builtin {
+        key: "skip",
+        name: "Skip",
+        category: OPERATORS,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Number("amount", "Packets", 1.0)],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("out", "Out")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const n = num("amount", 1);
+  return operate(args, w, h, style, "skip", `first ${n}`, (v, send, s) => (s.seen = (s.seen ?? 0) + 1) > n && send(v));"##,
+    },
+    Builtin {
+        key: "distinct",
+        name: "Distinct until changed",
+        category: OPERATORS,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("out", "Out")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"return operate(args, w, h, style, "distinct", "until changed", (v, send, s) => {
+    const text = JSON.stringify(v);
+    if (text !== s.previous) send(v);
+    s.previous = text;
+  });"##,
+    },
+    Builtin {
+        key: "pairwise",
+        name: "Pairwise",
+        category: OPERATORS,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("out", "Out")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"return operate(args, w, h, style, "pairwise", "previous, current", (v, send, s) => {
+    if ("previous" in s) send([s.previous, v]);
+    s.previous = v;
+  });"##,
+    },
+    Builtin {
+        key: "buffer",
+        name: "Buffer",
+        category: OPERATORS,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Number("amount", "Packets per group", 3.0)],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("out", "Out")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const n = Math.max(1, num("amount", 3));
+  return operate(args, w, h, style, "buffer", (s) => `${s.held.length} of ${n}`, (v, send, s) => {
+    s.held.push(v);
+    if (s.held.length >= n) send(s.held.splice(0));
+  }, () => ({ held: [] }));"##,
+    },
+    Builtin {
+        key: "delay",
+        name: "Delay",
+        category: OPERATORS,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Number("ms", "Delay (ms)", 1000.0)],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("out", "Out")],
+        refresh_ms: Some(100),
+        helpers: STREAM,
+        body: r##"const ms = Math.max(0, num("ms", 1000));
+  const s = state(args, () => ({ held: [] }));
+  for (const value of args.receive("in")) s.held.push({ at: Date.now() + ms, value });
+  while (s.held.length > 0 && s.held[0].at <= Date.now()) args.emit("out", (s.last = s.held.shift().value));
+  return card(w, h, style, "delay", `${ms} ms · ${s.held.length} waiting`, s.last);"##,
+    },
+    Builtin {
+        key: "debounce",
+        name: "Debounce",
+        category: OPERATORS,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Number("ms", "Quiet time (ms)", 500.0)],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("out", "Out")],
+        refresh_ms: Some(100),
+        helpers: STREAM,
+        body: r##"const ms = Math.max(0, num("ms", 500));
+  const s = state(args, () => ({}));
+  for (const value of args.receive("in")) s.pending = { at: Date.now() + ms, value };
+  if (s.pending && s.pending.at <= Date.now()) {
+    args.emit("out", (s.last = s.pending.value));
+    s.pending = null;
+  }
+  return card(w, h, style, "debounce", `after ${ms} ms of quiet`, s.last);"##,
+    },
+    Builtin {
+        key: "throttle",
+        name: "Throttle",
+        category: OPERATORS,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Number("ms", "Window (ms)", 1000.0)],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("out", "Out")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const ms = Math.max(0, num("ms", 1000));
+  return operate(args, w, h, style, "throttle", `one per ${ms} ms`, (v, send, s) => {
+    if (Date.now() < (s.open ?? 0)) return;
+    s.open = Date.now() + ms;
+    send(v);
+  });"##,
+    },
+    Builtin {
+        key: "duplicate",
+        name: "Duplicate",
+        category: OPERATORS,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Number("count", "Outputs (1-4)", 2.0)],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("a", "A"), ("b", "B"), ("c", "C"), ("d", "D")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const used = ports(args);
+  const s = state(args, () => ({}));
+  for (const value of args.receive("in")) {
+    s.last = value;
+    for (const key of used) args.emit(key, value);
+  }
+  return card(w, h, style, "duplicate", `to ${used.join(", ").toUpperCase()}`, s.last);"##,
+    },
+    Builtin {
+        key: "log",
+        name: "Log",
+        category: OPERATORS,
+        size: (150, 120),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Number("amount", "Packets shown", 5.0)],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("out", "Out")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const s = state(args, () => ({ seen: [], total: 0 }));
+  for (const value of args.receive("in")) {
+    s.total += 1;
+    s.seen.push(value);
+    args.emit("out", value);
+  }
+  s.seen = s.seen.slice(-Math.max(1, num("amount", 5)));
+  const fit = Math.max(4, Math.floor((w - 20) / 6.6));
+  return [
+    canvas.rect(0, 0, w, h, { fill: style.fill, stroke: style.color, strokeWidth: style.width, radius: 8 }),
+    canvas.text(10, 20, `log · ${s.total}`, { size: 13, color: "#0f172aff", weight: 700 }),
+    ...s.seen.slice().reverse().slice(0, Math.floor((h - 28) / 15)).map((v, i) =>
+      canvas.text(10, 38 + i * 15, shown(v, fit), { size: 11, color: "#1e3a8aff" })),
+  ];"##,
+    },
+    Builtin {
+        key: "merge",
+        name: "Merge",
+        category: COMBINE,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[],
+        hotspot: None,
+        inputs: &[("a", "A"), ("b", "B"), ("c", "C"), ("d", "D")],
+        outputs: &[("out", "Out")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const s = state(args, () => ({}));
+  for (const key of PORTS) for (const value of args.receive(key)) args.emit("out", (s.last = value));
+  return card(w, h, style, "merge", "any input", s.last);"##,
+    },
+    Builtin {
+        key: "zip",
+        name: "Zip",
+        category: COMBINE,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Number("count", "Inputs (1-4)", 2.0)],
+        hotspot: None,
+        inputs: &[("a", "A"), ("b", "B"), ("c", "C"), ("d", "D")],
+        outputs: &[("out", "Out")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const used = ports(args);
+  const s = state(args, () => ({ queues: { a: [], b: [], c: [], d: [] } }));
+  for (const key of used) s.queues[key].push(...args.receive(key));
+  // one packet from every input, in the order they came
+  while (used.every((key) => s.queues[key].length > 0)) args.emit("out", (s.last = used.map((key) => s.queues[key].shift())));
+  return card(w, h, style, "zip", used.map((k) => `${k.toUpperCase()} ${s.queues[k].length}`).join("  "), s.last);"##,
+    },
+    Builtin {
+        key: "combine-latest",
+        name: "Combine latest",
+        category: COMBINE,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Number("count", "Inputs (1-4)", 2.0)],
+        hotspot: None,
+        inputs: &[("a", "A"), ("b", "B"), ("c", "C"), ("d", "D")],
+        outputs: &[("out", "Out")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const used = ports(args);
+  const s = state(args, () => ({ newest: {} }));
+  for (const key of used) {
+    for (const value of args.receive(key)) {
+      s.newest[key] = value;
+      if (used.every((k) => k in s.newest)) args.emit("out", (s.last = used.map((k) => s.newest[k])));
+    }
+  }
+  return card(w, h, style, "combineLatest", `newest of ${used.join(", ").toUpperCase()}`, s.last);"##,
+    },
 ];
 
 fn default_fill(category: &str) -> &'static str {
-    if category == DASHBOARD || category == INPUTS || category == DATA {
+    if [DASHBOARD, INPUTS, DATA, SOURCES, OPERATORS, COMBINE].contains(&category) {
         "#bfdbfeff"
     } else {
         "#93c5fdff"
@@ -691,6 +1071,7 @@ fn declaration(prop: &Prop) -> String {
             let list: Vec<String> = choices.iter().map(|c| js(c)).collect();
             format!("$LIST({}, [{}], {});", js(k), list.join(", "), js(l))
         }
+        Prop::Check(k, l, d) => format!("$CHECKBOX({}, {}, {d});", js(k), js(l)),
     }
 }
 
@@ -703,6 +1084,7 @@ fn definition_property(prop: &Prop) -> PrototypeProperty {
             let options = c.iter().map(|s| s.to_string()).collect();
             (k, l, PropKind::Enum { options }, json!(c[0]))
         }
+        Prop::Check(k, l, d) => (k, l, PropKind::Boolean, json!(d)),
     };
     PrototypeProperty {
         key: key.to_string(),

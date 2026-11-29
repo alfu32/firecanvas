@@ -203,6 +203,10 @@ interface HookArgs {
   hotspots: ScriptHotspots;
   /** Input slot values: the linked output, else the value set by hand. */
   inputs: ScriptInputs;
+  /** Send a packet on an output: every one reaches the linked inputs, in order. */
+  emit(output: string, value: unknown): void;
+  /** The packets of an input not yet received (a plain value counts when it changes). */
+  receive(input: string): any[];
   /** Assign here to publish output slot values. */
   outputs: ScriptOutputs;
   /** Why this `onUpdate` runs, when a property, hotspot or input changed. */

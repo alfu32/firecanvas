@@ -97,7 +97,7 @@ import {
 } from "./hittest";
 import { baseClicks, basePose, latestOnly, type Pose } from "./construction";
 import { instanceBox, resized, rotated, type InstanceBox } from "./instanceBox";
-import { hitPort, linkCurve, linkEnds, nearCurve, portsOf, type Port } from "./ports";
+import { hitPort, latestValue, linkCurve, linkEnds, nearCurve, portsOf, type Port } from "./ports";
 
 interface CanvasViewProps {
   snapshot: Snapshot | null;
@@ -1785,7 +1785,8 @@ export function CanvasView({
 }
 
 /** `label` or `label = value`, shortened. */
-function portLabel(label: string, value: unknown): string {
+function portLabel(label: string, slot: unknown): string {
+  const value = latestValue(slot);
   if (value === null || value === undefined) return label;
   const text = typeof value === "object" ? JSON.stringify(value) : String(value);
   return `${label} = ${text.length > 24 ? `${text.slice(0, 23)}…` : text}`;

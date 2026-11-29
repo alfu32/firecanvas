@@ -673,6 +673,14 @@ file refits the box to it. A `Path` entity's `data` is
 closed}` edit it. The pen tool and node editor are `canvas/usePathTools.ts`.
 Exports flatten curves.
 
+**Streams (D-036).** A slot value `{$stream, packets: [[seq, value]]}` is a
+stream: `args.emit(output, value)` appends a numbered packet (the last 64 are
+kept), `args.receive(input)` returns those not yet seen, in order; reading
+`args.inputs` gives the newest value, so ordinary objects work with streams.
+The ReactiveX operators are built-ins in the "Stream …" categories (the
+ribbon's Streams tab). Operator state lives in the script host and restarts
+with it.
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

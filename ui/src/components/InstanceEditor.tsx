@@ -20,6 +20,7 @@
  * failures are logged, never thrown into the UI.
  */
 
+import { latestValue } from "@/canvas/ports";
 import { useEffect, useState } from "react";
 
 import { Icon } from "@/components/Icon";
@@ -321,7 +322,7 @@ function InstanceSlots({
             {slots.map((slot) => {
               const shared = slot.scope === "Prototype";
               const link = direction === "input" ? linkInto(slot.key, shared) : undefined;
-              const value = values?.[direction === "input" ? "inputs" : "outputs"]?.[slot.key];
+              const value = latestValue(values?.[direction === "input" ? "inputs" : "outputs"]?.[slot.key]);
               const targets = (snapshot?.document.links ?? []).filter(
                 (l) => l.from.instance === instance.id && l.from.slot === slot.key,
               );

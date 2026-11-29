@@ -24,7 +24,7 @@ first, then the code. Architecture & milestone definitions live in
 - Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (117)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
 - UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (41 tests)
-- Script host: `cd script-runtime && bun test` (121)
+- Script host: `cd script-runtime && bun test` (124)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
   with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
   CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (a full debug build
@@ -49,6 +49,11 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- Stream operators (#110, #108) are built (unreleased). #108 limits: at most 4
+  ports or switches; switches are toggled in Properties.
+- #109 next: snapshot objects that store their result in the file, and one run
+  at a time per object.
+- #111: home screen, title bar, coloured and larger icons (not started).
 - #109: the flicker is fixed (unreleased). The application model it asks about
   (static vs live objects, asynchronous runs, packets) is proposed in the
   issue and awaits the maintainer's answers; #108 (data boxes) depends on it.

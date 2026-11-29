@@ -374,6 +374,52 @@ mod tests {
     }
 
     #[test]
+    fn stream_operators_pass_every_packet_in_order() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        let place = |key: &str| {
+            let prototype = session.run("prototype.library.import", json!({ "key": key })).unwrap()["prototypeId"].clone();
+            session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone()
+        };
+        let link = |from: &Value, out: &str, to: &Value, input: &str| {
+            session
+                .run("link.create", json!({ "from": { "instance": from, "slot": out }, "to": { "instance": to, "slot": input } }))
+                .unwrap();
+        };
+        // a ticker, duplicated; one branch squared; both zipped together again
+        let (ticker, copy, square, zip, log) = (place("interval"), place("duplicate"), place("map"), place("zip"), place("log"));
+        session.run("prototype.property.set", json!({ "instanceId": square, "key": "expression", "value": "value * value" })).unwrap();
+        session.run("prototype.property.set", json!({ "instanceId": ticker, "key": "every", "value": 100 })).unwrap();
+        link(&copy, "a", &zip, "a");
+        link(&copy, "b", &square, "in");
+        link(&square, "out", &zip, "b");
+        link(&zip, "out", &log, "in");
+        link(&ticker, "out", &copy, "in");
+        let received = || -> Vec<Value> {
+            let slots = session.state.slots.lock().unwrap();
+            let id = log.as_u64().unwrap();
+            // empty until the first packet arrives
+            let packets = slots.outputs.get(&id).and_then(|m| m.get("out")).and_then(|v| v["packets"].as_array());
+            packets.into_iter().flatten().map(|p| p[1].clone()).collect()
+        };
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while received().len() < 6 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let pairs = received();
+        assert!(pairs.len() >= 6, "{pairs:?} {}", session.script_output());
+        // consecutive ticks, none lost, each paired with its own square
+        let first = pairs[0][0].as_u64().unwrap();
+        for (i, pair) in pairs.iter().enumerate() {
+            let n = first + i as u64;
+            assert_eq!(pair, &json!([n, n * n]), "{pairs:?}");
+        }
+    }
+
+    #[test]
     fn mcp_lists_calls_and_refuses_permissions() {
         let session = Session::open(None, Duration::from_millis(200)).unwrap();
         let requests = [

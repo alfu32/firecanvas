@@ -24,6 +24,7 @@
 //! dispatched hook (watchdog → `worker.terminate()`, so even a synchronous
 //! `while(true)` is killed — it cannot block the host).
 
+import { emit, latest, receive, type Cursor } from "./stream.ts";
 import { Fragment } from "./protocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { initBridge, resolveHostCall, http, db, fs, xml } from "./bridge.ts";
@@ -235,6 +236,9 @@ interface Instance {
   manifest: Manifest;
   outputs: Record<string, unknown>;
   timers: Set<unknown>;
+  /** This run of the instance as a stream emitter, and what it has received. */
+  epoch: string;
+  cursors: Map<string, Cursor>;
 }
 
 const instances = new Map<string, Instance>();
@@ -335,8 +339,18 @@ function makeArgs(hook: HookInbound, inst: Instance): Record<string, unknown> {
     // runs, so a destructured reference must already be the live map (§2.13).
     properties: { ...(hook.properties ?? {}) },
     hotspots: { ...(hook.hotspots ?? {}) },
-    inputs: { ...(hook.inputs ?? {}) },
+    // a linked stream reads as its newest packet; `receive` yields them all
+    inputs: Object.fromEntries(Object.entries(hook.inputs ?? {}).map(([k, v]) => [k, latest(v)])),
     outputs: Object.assign(inst.outputs, hook.outputs ?? {}),
+    // Streams (D-036): send a packet; take the packets not yet received.
+    emit: (key: string, value: unknown) => {
+      inst.outputs[key] = emit(inst.outputs[key], inst.epoch, value);
+    },
+    receive: (key: string) => {
+      let cursor = inst.cursors.get(key);
+      if (!cursor) inst.cursors.set(key, (cursor = {}));
+      return receive(cursor, (hook.inputs ?? {})[key]);
+    },
   };
   for (const decl of manifestOf(inst).declarations) applyDefault(args, decl);
   return args;
@@ -426,6 +440,8 @@ export function handleWorkerMessage(msg: Inbound): void {
           manifest: emptyManifest(),
           outputs: {},
           timers: new Set(),
+          epoch: Math.random().toString(36).slice(2, 10),
+          cursors: new Map(),
         });
       }
       void dispatchHook(msg);
