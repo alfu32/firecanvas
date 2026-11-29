@@ -49,6 +49,9 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- Snap Store (2026-11-30): `edge` has v0.11.0 (revision 6); v0.10.0 was
+  revision 5, v0.9.1 was never uploaded; `stable` is at v0.8.0 (the
+  maintainer promotes).
 - v0.11.0: tables (#120, D-040, DESIGN §5.6.1). Fixtures in
   `src-tauri/src/capabilities/table/fixtures` were written by LibreOffice; no
   file saved by Microsoft Excel has been tried.
