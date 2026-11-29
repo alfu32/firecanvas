@@ -24,7 +24,7 @@ first, then the code. Architecture & milestone definitions live in
 - Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (117)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
 - UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (37 tests)
-- Script host: `cd script-runtime && bun test` (117)
+- Script host: `cd script-runtime && bun test` (121)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
   with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
   CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (a full debug build
