@@ -6,6 +6,9 @@ authors = ["FireCanvas contributors"]
 edition = "2021"
 
 # Tauri v2 convention: lib crate (used by main and, later, mobile entry points).
+license-file = "../LICENSE"
+publish = false
+
 [lib]
 name = "firecanvas_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]

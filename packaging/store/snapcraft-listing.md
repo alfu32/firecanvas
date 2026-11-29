@@ -18,7 +18,7 @@ Title, summary, description, links and icon come from `snapcraft.yaml`. After an
 upload, push them to the Store with
 `snapcraft upload-metadata <file>.snap --force`.
 
-Screenshots, category and license are set in the dashboard
+Screenshots and category are set in the dashboard (license: Proprietary)
 (https://snapcraft.io/firecanvas/listing): upload the five images of
 `msstore/screenshots/`.
 

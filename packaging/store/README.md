@@ -76,3 +76,7 @@ store listings.
 
 The translations are machine-written and unreviewed. Screenshots (1600×900)
 were taken on Linux from the build after v0.6.0.
+
+## Privacy policy address
+
+Partner Center ▸ Properties asks for one: https://github.com/alfu32/firecanvas/blob/master/PRIVACY.md

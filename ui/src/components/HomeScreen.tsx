@@ -109,6 +109,10 @@ export function HomeScreen({
             </div>
           </section>
         ))}
+        <p className="mt-10 text-xs text-muted-foreground">Copyright © 2026 alfu32 / K3D0. All rights reserved.
+          <br />
+          Privacy notice: github.com/alfu32/firecanvas/blob/master/PRIVACY.md
+        </p>
       </main>
     </div>
   );

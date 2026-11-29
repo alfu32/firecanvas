@@ -7,8 +7,8 @@
   <id>io.github.alfu32.firecanvas</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>LicenseRef-Proprietary</project_license>
-  <!-- TODO(decision): pick a real license before public store publication
-     (TASKS 15.6). LicenseRef-Proprietary until the user decides. -->
+  <!-- Copyright © 2026 alfu32 / K3D0. All rights reserved. No right to
+       repackage or redistribute (LICENSE). -->
 
   <name>FireCanvas</name>
   <summary>Infinite sketching canvas with programmable, data-connected objects</summary>
@@ -42,7 +42,7 @@
     </screenshot>
   </screenshots>
 
-  <developer_name translatable="no">alfu32</developer_name>
+  <developer_name translatable="no">alfu32 / K3D0</developer_name>
 
   <categories>
     <category>Graphics</category>

@@ -25,6 +25,9 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "K3D0",
+    "copyright": "Copyright © 2026 alfu32 / K3D0. All rights reserved.",
+    "licenseFile": "../LICENSE",
     "targets": "all",
     "icon": [
       "icons/32x32.png",

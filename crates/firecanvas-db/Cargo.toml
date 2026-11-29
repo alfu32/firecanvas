@@ -3,7 +3,8 @@ name = "firecanvas-db"
 version = "0.9.0"
 edition = "2021"
 description = "FireCanvas DB connector layer: unified connection registry + driver API (DESIGN.md §7)"
-license = "MIT OR Apache-2.0"
+license-file = "../../LICENSE"
+publish = false
 
 [dependencies]
 firecanvas-core = { path = "../firecanvas-core" }

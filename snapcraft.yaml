@@ -25,11 +25,15 @@ description: |
   • Automate: an AI agent box sends each input to a language model with your own key, and an email box reads the messages that match your filters. Each asks permission first.
   • Start quickly: ready-made samples for the household and the office, from a monthly budget to a project timeline.
 
+  Copyright © 2026 alfu32 / K3D0. All rights reserved. No right to repackage or redistribute.
+  Privacy notice: https://github.com/alfu32/firecanvas/blob/master/PRIVACY.md
+
   Scripts are not sandboxed: they can act with your user rights. Open only documents whose scripts you trust.
 website: https://github.com/alfu32/firecanvas
 source-code: https://github.com/alfu32/firecanvas
 issues: https://github.com/alfu32/firecanvas/issues
 contact: https://github.com/alfu32/firecanvas/issues
+license: Proprietary
 grade: stable
 confinement: strict
 adopt-info: firecanvas

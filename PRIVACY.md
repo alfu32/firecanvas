@@ -1,0 +1,64 @@
+# FireCanvas privacy notice
+
+Last updated: 29 November 2026. Publisher: alfu32 / K3D0.
+
+## In short
+
+FireCanvas is a desktop application. The publisher runs no server for it and
+receives nothing from it: there is no account, analytics, telemetry,
+advertising or update check in the application. Your data leaves your computer
+only through what you set up or run in your documents.
+
+## What stays on your computer
+
+| Data | Where |
+|---|---|
+| Documents (`.fcx`) | Where you save them. They hold your drawings, object scripts and property values, database connection definitions, permissions asked for, and the saved results of snapshot objects |
+| AI keys and mail passwords | `ai-accounts.json` and `mail-accounts.json` in the application's settings folder, readable by your user account only on Linux and macOS. They are not written into documents. They are stored unencrypted |
+| Permissions you granted | `permissions.json` in the settings folder, per document path |
+| Recent files, theme, icon style, shortcuts | The application's local web storage |
+| The script runtime | A copy in your cache folder |
+
+The settings folder is `~/.config/firecanvas` on Linux (inside the snap's own
+home for the snap), `~/Library/Application Support/firecanvas` on macOS and
+`%APPDATA%\firecanvas` on Windows.
+
+## When data is sent elsewhere
+
+Only when an object in a document does it. Through the built-in interfaces
+below, a document first asks your permission:
+
+- **Web requests**: the address you allow receives what the script sends.
+- **Databases**: the server in the connection receives the queries.
+- **AI agent**: the provider (or server) of the account you chose receives your
+  key, the task and each input, which may contain personal data. That provider's
+  terms and privacy policy apply, and it may charge you.
+- **Email**: FireCanvas signs in to your IMAP server and reads matching
+  messages without changing the mailbox. The messages are then available to the
+  objects you connect, including ones that send data elsewhere. Linking an email
+  box to an AI agent sends message content to the AI provider.
+
+**Scripts are not sandboxed.** A script can use the script runtime's own network
+and file functions without asking, and can read any file your user account can,
+including the account files above. Open only documents whose scripts you trust.
+
+The command line and the MCP server (`firecanvas run`, `firecanvas --mcp`) run
+the same scripts; an agent you connect over MCP can read and change documents
+and run code as you.
+
+## Other parties
+
+The application window uses your system's web component (WebView2 on Windows,
+WebKit on Linux and macOS), and app stores through which you install
+FireCanvas collect data under their own policies.
+
+## Removing your data
+
+Delete accounts under Objects ▸ AI accounts and Mail accounts, revoke
+permissions under Data access, and delete the settings folder and your
+documents. Uninstalling may leave the settings folder behind.
+
+## Contact
+
+Questions: <https://github.com/alfu32/firecanvas/issues>. Issues there are
+public, so do not include personal data.

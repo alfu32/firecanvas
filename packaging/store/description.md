@@ -58,9 +58,8 @@ script API's data layer.
 
 ## Privacy / permissions wording
 
-FireCanvas runs fully offline by default; network access is used only by
-explicit script APIs (HTTP, database connections) that you configure.
-Documents are stored locally.
+See `PRIVACY.md` at the repository root; its address for the stores is
+https://github.com/alfu32/firecanvas/blob/master/PRIVACY.md
 
 ## Screenshot captions
 
