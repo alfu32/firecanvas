@@ -57,7 +57,7 @@ first, then the code. Architecture & milestone definitions live in
   WebKitGTK 2.52.6): the fix in v0.5.0 was never reproduced here — waiting for
   confirmation. If it persists, try `WEBKIT_DISABLE_DMABUF_RENDERER=1`; if that
   cures it, set it in `main.rs` on Linux.
-- Unreleased since v0.5.0: script error markers (#31), go-to-definition (#30), per-object completion (#32).
+- Unreleased since v0.5.0: script error markers (#31), go-to-definition (#30), per-object completion (#32), font weight editing (#11).
 
 ## Known issues / risks
 

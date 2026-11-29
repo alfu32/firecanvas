@@ -460,27 +460,14 @@ function EntityEditor({
             min={1}
             onCommit={(v) => commit({ font_size: v })}
           />
-          {/* Backend gap: EntityPatch has no font_weight field yet (reported).
-              Rendered disabled rather than silently dropping the edit. */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div>
-                <NumberField
-                  label="weight"
-                  value={entity.style.font_weight}
-                  step={100}
-                  min={100}
-                  max={900}
-                  disabled
-                  onCommit={() => {}}
-                />
-              </div>
-            </TooltipTrigger>
-            <TooltipContent side="left">
-              font_weight editing waits on the backend EntityPatch field
-              (reported to the coordinator)
-            </TooltipContent>
-          </Tooltip>
+          <NumberField
+            label="weight"
+            value={entity.style.font_weight}
+            step={100}
+            min={100}
+            max={900}
+            onCommit={(v) => commit({ font_weight: Math.round(Math.min(900, Math.max(100, v))) })}
+          />
         </Section>
       )}
     </div>
