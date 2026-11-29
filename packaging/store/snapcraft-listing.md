@@ -20,7 +20,7 @@
    snap name, matching `name:` in `snapcraft.yaml`).
 3. Upload + release:
    ```bash
-   snapcraft upload firecanvas_0.7.0_amd64.snap --release=edge
+   snapcraft upload firecanvas_0.8.0_amd64.snap --release=edge
    # after testing: snapcraft release firecanvas <revision> stable
    ```
 4. In the Snap Store dashboard, paste the listing fields above and upload the

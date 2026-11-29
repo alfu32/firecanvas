@@ -9,29 +9,22 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.7.0)
+## In this release (v0.8.0)
 
-- Home screen at start: new, open, recent files and three samples. File actions
-  and undo / redo are on the title bar.
-- Icons are larger and coloured by kind; View ▸ Icon colours restores the
-  single-colour set.
-- Stream operators modelled on ReactiveX, under a new Streams ribbon tab:
-  interval, switches, map, filter, scan, take, skip, distinct, pairwise,
-  buffer, delay, debounce, throttle, duplicate, log, merge, zip and combine
-  latest. At most four ports or switches per box.
-- Bézier paths: a pen tool (P) and a node editor (double-click a path).
-- Snapshot objects: `$SNAPSHOT()` makes an object run once and keep its result
-  in the file until Capture again. Each object now has one script run at a time.
-- Fixed: dragging or resizing a line or ink stroke moved only its selection box.
-- Fixed: the canvas flickered and kept a processor core busy while idle
-  (checked on a virtual display, not yet on real graphics hardware).
+- **AI agent box** (Data): one input, one output. Give it a task; it sends each
+  input to a language model and emits the answer. Set up the provider and API key
+  once under Objects ▸ AI accounts (Anthropic, OpenAI or an OpenAI-compatible
+  server). A document asks permission before using an account; requests may be
+  billed to you. Tested against a stand-in server, not yet a real provider.
+- **Home samples** for home and office: monthly budget, chore rota, bills and due
+  dates, meal plan, team board, project timeline, meeting agenda and invoice.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
-injected `fetch`, `fs` and `db` APIs only; a script can reach the runtime's own
-file and process APIs. Open only documents whose scripts you trust. This applies
-to `firecanvas run` and `--mcp` too: an agent connected over MCP can write and
-run scripts, so it can run any code as you. Connect only agents you trust with
-your account.
+injected `fetch`, `fs`, `db` and `ai` APIs only; a script can reach the
+runtime's own file and process APIs, including the file that holds your AI keys.
+Open only documents whose scripts you trust. This applies to `firecanvas run`
+and `--mcp` too: an agent connected over MCP can write and run scripts, so it
+can run any code as you. Connect only agents you trust with your account.
 
 **Not available yet:** screen capture.
 

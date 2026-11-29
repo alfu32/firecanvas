@@ -1,6 +1,6 @@
 {
   "name": "firecanvas-script-runtime",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "FireCanvas Bun script host sidecar: stdio JSON-lines RPC, per-class workers, canvas/graph builders, JSX runtime for component UI (DESIGN.md §5).",
   "type": "module",
