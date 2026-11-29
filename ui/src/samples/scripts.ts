@@ -1,12 +1,12 @@
 /**
  * Object scripts of the household and office samples. Each is self-contained:
- * the entries are text properties, edited in the Properties panel, separated
- * by semicolons.
+ * the entries are multi-line text properties, edited in the Properties panel,
+ * one per line.
  */
 
 const PRELUDE = `import { canvas } from "firecanvas";
 
-const entries = (text) => String(text ?? "").split(";").map((s) => s.trim()).filter(Boolean);
+const entries = (text) => String(text ?? "").split(/[;\\n]/).map((s) => s.trim()).filter(Boolean);
 const label = (x, y, text, size = 12, color = "#334155ff", weight = 400) =>
   canvas.text(x, y, String(text), { size, color, weight });
 const box = (x, y, w, h, fill, radius = 4) => canvas.rect(x, y, w, h, { fill, radius });
@@ -20,7 +20,7 @@ const clip = (text, width, size = 12) => {
   const s = String(text);
   return s.length > fit ? s.slice(0, fit - 1) + "…" : s;
 };
-const HINT = "Select to edit the entries in Properties; separate them with ;";
+const HINT = "Select to edit the entries in Properties, one per line";
 `;
 
 const object = (declarations: string, draw: string, top = "") => `${PRELUDE}${top}
@@ -50,7 +50,7 @@ export function isoDay(today: Date, days: number): string {
 export const budget = () =>
   object(
     `  $NUMBER("income", "Monthly income", 3200);
-  $TEXT("expenses", "Expenses (name amount; …)", "Rent 1100; Groceries 450; Utilities 180; Transport 140; Phone 60; Leisure 220; Savings 400");
+  $TEXTAREA("expenses", "Expenses (name amount, one per line)", "Rent 1100\\nGroceries 450\\nUtilities 180\\nTransport 140\\nPhone 60\\nLeisure 220\\nSavings 400");
   $TEXT("currency", "Currency", "€");
   $OUTPUT("expenses", "Expense rows");`,
     `  const money = (n) => n.toLocaleString("en-US", { maximumFractionDigits: 2 }) + " " + args.properties.currency;
@@ -79,8 +79,8 @@ export const budget = () =>
 
 export const chores = () =>
   object(
-    `  $TEXT("people", "People", "Ana; Ben; Chloe");
-  $TEXT("chores", "Chores", "Kitchen; Bathroom; Vacuuming; Bins and recycling; Laundry; Plants");`,
+    `  $TEXTAREA("people", "People", "Ana\\nBen\\nChloe");
+  $TEXTAREA("chores", "Chores", "Kitchen\\nBathroom\\nVacuuming\\nBins and recycling\\nLaundry\\nPlants");`,
     `  const people = entries(args.properties.people);
   const jobs = entries(args.properties.chores);
   // ISO week number: the rota moves on every Monday
@@ -108,7 +108,7 @@ export const chores = () =>
 
 export const dueDates = (today: Date) =>
   object(
-    `  $TEXT("items", "Due (name yyyy-mm-dd; …)", ${quoted(
+    `  $TEXTAREA("items", "Due (name yyyy-mm-dd, one per line)", ${quoted(
       [
         `Rent ${isoDay(today, 3)}`,
         `Electricity bill ${isoDay(today, -2)}`,
@@ -116,7 +116,7 @@ export const dueDates = (today: Date) =>
         `Home insurance ${isoDay(today, 61)}`,
         `Library books ${isoDay(today, 6)}`,
         `Passport renewal ${isoDay(today, 140)}`,
-      ].join("; "),
+      ].join("\n"),
     )});
   $OUTPUT("next", "Next due");`,
     `  const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
@@ -146,7 +146,7 @@ export const dueDates = (today: Date) =>
 
 export const mealPlan = () =>
   object(
-    `  $TEXT("meals", "Meals (Day Dish: item, item; …)", "Mon Pasta with tomato sauce: pasta, tomatoes, garlic; Tue Vegetable soup: carrots, potatoes, onions; Wed Omelette and salad: eggs, lettuce, tomatoes; Thu Rice and beans: rice, beans, onions; Fri Fish and potatoes: fish, potatoes, lemon; Sat Pizza: flour, tomatoes, cheese; Sun Roast chicken: chicken, carrots, potatoes");
+    `  $TEXTAREA("meals", "Meals (Day Dish: item, item — one per line)", "Mon Pasta with tomato sauce: pasta, tomatoes, garlic\\nTue Vegetable soup: carrots, potatoes, onions\\nWed Omelette and salad: eggs, lettuce, tomatoes\\nThu Rice and beans: rice, beans, onions\\nFri Fish and potatoes: fish, potatoes, lemon\\nSat Pizza: flour, tomatoes, cheese\\nSun Roast chicken: chicken, carrots, potatoes");
   $OUTPUT("shopping", "Shopping list");`,
     `  const days = entries(args.properties.meals).map((e) => {
     const [head, list = ""] = e.split(":");
@@ -177,9 +177,9 @@ export const mealPlan = () =>
 
 export const kanban = () =>
   object(
-    `  $TEXT("todo", "To do", "Order office supplies; Plan the quarterly review; Update the website");
-  $TEXT("doing", "In progress", "Prepare the budget draft; Interview candidates");
-  $TEXT("done", "Done", "Renew software licences; Send the newsletter");`,
+    `  $TEXTAREA("todo", "To do", "Order office supplies\\nPlan the quarterly review\\nUpdate the website");
+  $TEXTAREA("doing", "In progress", "Prepare the budget draft\\nInterview candidates");
+  $TEXTAREA("done", "Done", "Renew software licences\\nSend the newsletter");`,
     `  const columns = [
     ["To do", entries(args.properties.todo), "#e2e8f0ff", "#475569ff"],
     ["In progress", entries(args.properties.doing), "#fde68aff", "#92400eff"],
@@ -211,7 +211,7 @@ export const kanban = () =>
 
 export const timeline = () =>
   object(
-    `  $TEXT("tasks", "Tasks (name first-last week; …)", "Requirements 1-2; Design 2-4; Build 4-9; Testing 8-10; Training 10-11; Go live 12-12");
+    `  $TEXTAREA("tasks", "Tasks (name first-last week, one per line)", "Requirements 1-2\\nDesign 2-4\\nBuild 4-9\\nTesting 8-10\\nTraining 10-11\\nGo live 12-12");
   $NUMBER("now", "Current week", 5);`,
     `  const tasks = entries(args.properties.tasks).map((e) => {
     const m = /^(.*?)\\s*(\\d+)\\s*-\\s*(\\d+)$/.exec(e);
@@ -238,7 +238,7 @@ export const timeline = () =>
 export const agenda = () =>
   object(
     `  $TEXT("start", "Start time", "09:00");
-  $TEXT("topics", "Topics (name minutes; …)", "Welcome and goals 5; Last week's actions 10; Sales figures 20; Project status 25; Break 10; Decisions 15; Next steps 5");`,
+  $TEXTAREA("topics", "Topics (name minutes, one per line)", "Welcome and goals 5\\nLast week's actions 10\\nSales figures 20\\nProject status 25\\nBreak 10\\nDecisions 15\\nNext steps 5");`,
     `  const [hh, mm] = String(args.properties.start).split(":").map(Number);
   let at = (hh || 0) * 60 + (mm || 0);
   const clock = (n) => String(Math.floor(n / 60) % 24).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
@@ -273,7 +273,7 @@ export const invoice = (today: Date) =>
   $TEXT("to", "Bill to", "Customer name");
   $TEXT("number", "Invoice number", ${quoted(`${today.getFullYear()}-001`)});
   $TEXT("date", "Date", ${quoted(isoDay(today, 0))});
-  $TEXT("items", "Items (description quantity x price; …)", "Consulting hours 12 x 75; On-site workshop 1 x 600; Travel 240 x 0.45; Software licence 3 x 49");
+  $TEXTAREA("items", "Items (description quantity x price, one per line)", "Consulting hours 12 x 75\\nOn-site workshop 1 x 600\\nTravel 240 x 0.45\\nSoftware licence 3 x 49");
   $NUMBER("tax", "Tax %", 19);
   $TEXT("currency", "Currency", "€");`,
     `  const money = (n) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + args.properties.currency;

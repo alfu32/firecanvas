@@ -720,6 +720,10 @@ server on this computer. A document needs the user's grant per account and
 server. The **Email** built-in polls and emits the whole set when it changes.
 Password sign-in only (no OAuth).
 
+**Multi-line properties.** `$TEXTAREA(id, label, default)` declares a
+`multiline` property, edited in a text area (Enter adds a line; leaving it or
+Ctrl+Enter saves). The samples take one entry per line (`;` still works).
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

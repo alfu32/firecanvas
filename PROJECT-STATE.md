@@ -49,6 +49,8 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- v0.10.0: multi-line properties (#119), README (#121). Next: tabular data
+  (#120).
 - v0.9.1: license (proprietary, `LICENSE`) and `PRIVACY.md` added. The stores
   need the privacy address and screenshots entered by the maintainer.
 - #115 Email box (v0.9.0): tested against a stand-in IMAP server only; the TLS

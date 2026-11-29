@@ -259,6 +259,8 @@ declare const console: { log(...data: unknown[]): void; warn(...data: unknown[])
 /** A text property. */
 declare function $TEXT(id: string, label?: string, defaultValue?: string): void;
 /** A number property. */
+/** Text of several lines: rows, lists, queries. */
+declare function $TEXTAREA(id: string, label?: string, defaultValue?: string): void;
 declare function $NUMBER(id: string, label?: string, defaultValue?: number): void;
 /** A yes / no property. */
 declare function $CHECKBOX(id: string, label?: string, defaultValue?: boolean): void;

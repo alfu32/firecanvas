@@ -21,6 +21,8 @@ use crate::state::AppState;
 enum Prop {
     Number(&'static str, &'static str, f64),
     Text(&'static str, &'static str, &'static str),
+    /// Text of several lines.
+    Lines(&'static str, &'static str, &'static str),
     Color(&'static str, &'static str, &'static str),
     /// The first choice is the default.
     Choice(&'static str, &'static str, &'static [&'static str]),
@@ -690,7 +692,7 @@ const BUILTINS: &[Builtin] = &[
         category: DATA,
         size: (240, 90),
         base: ConstructionBase::Box,
-        properties: &[Prop::Text("title", "Title", "Database query"), Prop::Text("connection", "Connection name", ""), Prop::Text("sql", "SQL query", ""), Prop::Text("path", "Select (e.g. items.0.price)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
+        properties: &[Prop::Text("title", "Title", "Database query"), Prop::Text("connection", "Connection name", ""), Prop::Lines("sql", "SQL query", ""), Prop::Text("path", "Select (e.g. items.0.price)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
         hotspot: None,
         inputs: &[],
         outputs: &[("data", "Data")],
@@ -1041,7 +1043,7 @@ const BUILTINS: &[Builtin] = &[
         category: DATA,
         size: (320, 170),
         base: ConstructionBase::Point,
-        properties: &[Prop::Text("task", "Task (what to do with each input)", "Summarize the input in one sentence."), Prop::Text("account", "AI account (Data ▸ AI accounts)", ""), Prop::Text("model", "Model (blank: the provider's default, Claude only)", ""), Prop::Number("perMinute", "At most requests per minute", 6.0), Prop::Check("enabled", "Enabled", true)],
+        properties: &[Prop::Lines("task", "Task (what to do with each input)", "Summarize the input in one sentence."), Prop::Text("account", "AI account (Data ▸ AI accounts)", ""), Prop::Text("model", "Model (blank: the provider's default, Claude only)", ""), Prop::Number("perMinute", "At most requests per minute", 6.0), Prop::Check("enabled", "Enabled", true)],
         hotspot: None,
         inputs: &[("in", "In")],
         outputs: &[("out", "Out")],
@@ -1201,6 +1203,7 @@ fn declaration(prop: &Prop) -> String {
     match *prop {
         Prop::Number(k, l, d) => format!("$NUMBER({}, {}, {});", js(k), js(l), number(d)),
         Prop::Text(k, l, d) => format!("$TEXT({}, {}, {});", js(k), js(l), js(d)),
+        Prop::Lines(k, l, d) => format!("$TEXTAREA({}, {}, {});", js(k), js(l), js(d)),
         Prop::Color(k, l, d) => format!("$COLOR({}, {}, {});", js(k), js(l), js(d)),
         Prop::Choice(k, l, choices) => {
             let list: Vec<String> = choices.iter().map(|c| js(c)).collect();
@@ -1214,6 +1217,7 @@ fn definition_property(prop: &Prop) -> PrototypeProperty {
     let (key, label, kind, default) = match *prop {
         Prop::Number(k, l, d) => (k, l, PropKind::Number, number(d)),
         Prop::Text(k, l, d) => (k, l, PropKind::Text, json!(d)),
+        Prop::Lines(k, l, d) => (k, l, PropKind::Multiline, json!(d)),
         Prop::Color(k, l, d) => (k, l, PropKind::Color, json!(d)),
         Prop::Choice(k, l, c) => {
             let options = c.iter().map(|s| s.to_string()).collect();

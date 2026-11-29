@@ -21,6 +21,7 @@ function typeOf(p: PrototypeProperty): string {
     case "enum":
       return p.options?.length ? p.options.map((o) => JSON.stringify(o)).join(" | ") : "string";
     case "text":
+    case "multiline":
     case "color":
       return "string";
     default:

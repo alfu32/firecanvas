@@ -1,6 +1,7 @@
 /**
  * Editors for declared property values, one per kind
- * (number / text / boolean / color / enum). Used by the instance inspector.
+ * (number / text / multiline / boolean / color / enum). Used by the instance
+ * inspector.
  */
 
 import { useEffect, useState } from "react";
@@ -52,6 +53,8 @@ export function PropEditor({
         </Select>
       );
     }
+    case "multiline":
+      return <LinesProp value={value} onCommit={(v) => onCommit(v)} />;
     default:
       // text + unknown kinds: single-line input
       return <TextProp value={value} onCommit={(v) => onCommit(v)} />;
@@ -96,6 +99,28 @@ function TextProp({ value, onCommit }: { value: unknown; onCommit: (v: string) =
       onChange={(e) => setText(e.target.value)}
       onBlur={() => text !== value && onCommit(text)}
       onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+    />
+  );
+}
+
+/** Several lines: Enter adds one; leaving the field or Ctrl+Enter saves. */
+function LinesProp({ value, onCommit }: { value: unknown; onCommit: (v: string) => void }) {
+  const stored = typeof value === "string" ? value : "";
+  const [text, setText] = useState(stored);
+  useEffect(() => setText(stored), [stored]);
+  return (
+    <textarea
+      className="w-full resize-y rounded-md border border-input bg-transparent px-2 py-1 font-mono text-xs leading-5 outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+      rows={Math.min(14, Math.max(4, text.split("\n").length + 1))}
+      wrap="off"
+      spellCheck={false}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => text !== stored && onCommit(text)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.blur();
+        if (e.key === "Escape") setText(stored);
+      }}
     />
   );
 }

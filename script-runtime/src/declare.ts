@@ -12,7 +12,7 @@
 //! come back through `args.properties`, `args.hotspots` and `args.inputs`.
 
 export type Scope = "prototype" | "instance";
-export type PropertyKind = "text" | "number" | "boolean" | "color" | "enum";
+export type PropertyKind = "text" | "multiline" | "number" | "boolean" | "color" | "enum";
 export type HotspotShapeName = "circle" | "square" | "diamond" | "triangleUp" | "triangleDown";
 export type HotspotOperationName = "move" | "scale" | "rotate" | "stretch";
 /** How the first clicks of an interactive placement are read. */
@@ -138,6 +138,11 @@ function property(
 
 export function $TEXT(id: string, label?: string, defaultValue = ""): void {
   property("$TEXT", id, label, "text", String(defaultValue));
+}
+
+/** Text of several lines: rows, lists, queries. */
+export function $TEXTAREA(id: string, label?: string, defaultValue = ""): void {
+  property("$TEXTAREA", id, label, "multiline", String(defaultValue));
 }
 
 export function $NUMBER(id: string, label?: string, defaultValue = 0): void {
@@ -272,6 +277,7 @@ export function $SNAPSHOT(): void {
 /** Everything injected into the script's global scope. */
 export const declarationGlobals = {
   $TEXT,
+  $TEXTAREA,
   $NUMBER,
   $CHECKBOX,
   $COLOR,
