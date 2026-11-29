@@ -30,6 +30,7 @@ description: |
 grade: stable
 confinement: strict
 adopt-info: firecanvas
+icon: snap/gui/icon.png
 
 apps:
   firecanvas:

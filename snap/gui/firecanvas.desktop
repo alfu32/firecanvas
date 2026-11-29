@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FireCanvas
+Comment=Infinite sketching canvas with programmable, data-connected objects
+Exec=firecanvas
+Icon=${SNAP}/meta/gui/icon.png
+Terminal=false
+Categories=Graphics;Utility;
