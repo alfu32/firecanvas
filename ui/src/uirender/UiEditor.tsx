@@ -41,6 +41,19 @@ for (const defaults of [typescript.typescriptDefaults, typescript.javascriptDefa
   defaults.addExtraLib(scriptApi, "file:///firecanvas.d.ts");
 }
 
+// The API's declarations need a model of their own for "go to definition" and
+// "find references" to show them. This editor cannot switch files, so a jump
+// into them opens the peek view instead.
+const API = monaco.Uri.parse("file:///firecanvas.d.ts");
+if (!monaco.editor.getModel(API)) monaco.editor.createModel(scriptApi, "typescript", API);
+monaco.editor.registerEditorOpener({
+  openCodeEditor(source, resource) {
+    if (resource.toString() !== API.toString()) return false;
+    source.trigger("goto", "editor.action.peekDefinition", {});
+    return true;
+  },
+});
+
 // Monaco's paste keybinding reads the clipboard through an API the desktop
 // webview refuses (it pasted nothing). Unbinding it lets the key reach the
 // browser, whose native paste event Monaco handles.
