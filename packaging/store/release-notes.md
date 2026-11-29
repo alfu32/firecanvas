@@ -9,19 +9,22 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.4.0)
+## In this release (v0.5.0)
 
-- Export to PNG, JPEG, GIF, vector PDF and a self-contained web page.
-- Command panel (Ctrl+Shift+P) with fuzzy search, and a keyboard shortcut
-  editor.
-- Headless use: `firecanvas commands`, `firecanvas run <command>` and
-  `firecanvas --mcp`, an MCP server for agents (which cannot grant
-  permissions or manage database connections).
+- New application icon.
+- Each hotspot of a selected object shows its reference point.
+- Fixed: after panning or zooming, selecting or deselecting briefly showed the
+  canvas at the old zoom.
+- Possible fix, not yet confirmed: the canvas turning black on Linux after the
+  window loses and regains focus. If it still happens, try starting with
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs` and `db` APIs only; a script can reach the runtime's own
 file and process APIs. Open only documents whose scripts you trust. This applies
-to `firecanvas run` and `--mcp` too.
+to `firecanvas run` and `--mcp` too: an agent connected over MCP can write and
+run scripts, so it can run any code as you. Connect only agents you trust with
+your account.
 
 **Not available yet:** screen capture.
 

@@ -10,7 +10,7 @@
 
 name: firecanvas
 base: core24
-version: "0.4.0"
+version: "0.5.0"
 summary: Infinite sketching canvas with programmable, data-connected objects
 description: |
   FireCanvas is an infinite sketching canvas where every object can be a
