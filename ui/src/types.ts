@@ -32,7 +32,20 @@ export interface Camera {
   zoom: number;
 }
 
+/** A Bézier path node: straight segments have no control points. */
+export interface PathNode {
+  p: [number, number];
+  in?: [number, number];
+  out?: [number, number];
+}
+
+export interface PathData {
+  nodes: PathNode[];
+  closed: boolean;
+}
+
 export type EntityKind =
+  | "Path"
   | "Rect"
   | "Ellipse"
   | "Line"

@@ -21,6 +21,7 @@
  *   unfilled shapes, so thin/hollow shapes remain grabbable.
  */
 
+import { geometryPoints, pathOf } from "./path";
 import type { Entity, Point } from "@/types";
 
 /** World point under the pointer (`screen = (world + pan) * zoom` inverse). */
@@ -82,17 +83,19 @@ export function pointNearPolyline(
   return false;
 }
 
-/** `entity.rs` `Entity::line_points` / `ink_points` (data = [[x,y], …]). */
-export function entityPoints(e: Entity): [number, number][] {
-  if (!Array.isArray(e.data)) return [];
-  const pts: [number, number][] = [];
-  for (const v of e.data as unknown[]) {
-    if (Array.isArray(v) && typeof v[0] === "number" && typeof v[1] === "number") {
-      pts.push([v[0], v[1]]);
-    }
+/** Even-odd test (core `path::inside`). */
+function insidePolygon(p: WorldPoint, polygon: [number, number][]): boolean {
+  let within = false;
+  let [px, py] = polygon[polygon.length - 1];
+  for (const [x, y] of polygon) {
+    if (y > p.y !== py > p.y && p.x < ((px - x) * (p.y - y)) / (py - y) + x) within = !within;
+    [px, py] = [x, y];
   }
-  return pts;
+  return within;
 }
+
+/** The polyline of a line, ink stroke or path. */
+export const entityPoints = geometryPoints;
 
 /** Center of the entity bounds (rotation pivot, matches the renderer). */
 export function entityCenter(e: Entity): WorldPoint {
@@ -149,10 +152,13 @@ export function entityHitTestCore(e: Entity, local: WorldPoint, polylineTol: num
       return dx * dx + dy * dy <= 1 + EPS;
     }
     case "Line":
-    case "Ink": {
+    case "Ink":
+    case "Path": {
       const pts = entityPoints(e);
       if (pts.length === 0) return false;
-      return pointNearPolyline(local, pts, polylineTol);
+      if (pointNearPolyline(local, pts, polylineTol)) return true;
+      // a closed, filled path is also grabbed inside
+      return !!pathOf(e)?.closed && e.style.fill != null && insidePolygon(local, pts);
     }
     default:
       return false;

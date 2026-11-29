@@ -361,6 +361,15 @@ fn prototype_update_schema() -> Value {
 
 // ---------------------------------------------------------------- registry
 
+/// Arguments of `entity.create.path`.
+#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+pub struct PathCreateArgs {
+    /// Nodes `{p: [x, y], in?: [x, y], out?: [x, y]}` in world coordinates.
+    pub nodes: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub closed: bool,
+}
+
 /// Build the full registry. Static first batch (M5.5); more commands are
 /// appended as milestones land. Single source of truth for buttons, palette,
 /// keybindings, MCP and headless invocation.
@@ -463,6 +472,13 @@ pub fn registry() -> &'static [Command] {
                 icon: "ink".into(),
                 category: "Entity".into(),
                 args: shape_args.clone(),
+            },
+            Command {
+                id: "entity.create.path".into(),
+                title: "Create path".into(),
+                icon: "pen".into(),
+                category: "Entity".into(),
+                args: serde_json::to_value(schema_for!(PathCreateArgs)).expect("PathCreateArgs schema"),
             },
             Command {
                 id: "entity.create.text".into(),

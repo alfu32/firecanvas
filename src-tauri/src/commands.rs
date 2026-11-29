@@ -25,8 +25,7 @@ use crate::registry::{
     InstanceAddChildArgs, LibraryImportArgs, InstanceDeleteArgs, InstanceTransformArgs, PathArgs,
     PropertySetArgs, PrototypeCreateArgs, PrototypeEditEnterArgs, PrototypeExplodeArgs,
     PrototypeInstantiateArgs, SelectionSetArgsCompat, InstanceConfigureArgs, LinkCreateArgs,
-    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs,
-};
+    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs, PathCreateArgs};
 use crate::capabilities;
 use crate::history;
 use crate::script::protocol::ChangedTrigger;
@@ -740,6 +739,12 @@ fn dispatch_command(
             )?;
             emit_changed_and_notify(&app, &supervisor, &id);
             Ok(json!({ "id": id_out }))
+        }
+        "entity.create.path" => {
+            let a: PathCreateArgs = from_args(args, &id)?;
+            let created = ops::create_path(state, &a.nodes, a.closed)?;
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(json!({ "id": created }))
         }
         "entity.update" => {
             #[derive(serde::Deserialize)]

@@ -1,4 +1,5 @@
 use crate::{EntityId, Point, Rect, Size};
+use crate::path::PathData;
 use serde::{Deserialize, Serialize};
 
 /// RGBA, 0–255 per channel.
@@ -15,6 +16,8 @@ pub enum EntityKind {
     Table,
     Screenshot,
     Scripted,
+    /// Bézier path (`data`: [`PathData`]).
+    Path,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -131,21 +134,19 @@ impl Entity {
     /// Move and resize the entity. Lines and ink are drawn from their points,
     /// so those follow the box.
     pub fn set_box(&mut self, anchor: Point, size: Size) {
-        if let Some(points) = self.drawn_points() {
+        {
             let scale = |new: f32, old: f32| if old > f32::EPSILON { new / old } else { 1.0 };
             let (sx, sy) = (scale(size.width, self.size.width), scale(size.height, self.size.height));
-            self.data = serde_json::json!(points
-                .iter()
-                .map(|p| [anchor.x + (p.x - self.anchor.x) * sx, anchor.y + (p.y - self.anchor.y) * sy])
-                .collect::<Vec<_>>());
+            let from = self.anchor;
+            self.map_points(|p| Point::new(anchor.x + (p.x - from.x) * sx, anchor.y + (p.y - from.y) * sy));
         }
         self.anchor = anchor;
         self.size = size;
     }
 
-    /// Set the box of a line or ink stroke to the extent of its points.
+    /// Set the box of a line, stroke or path to the extent of its geometry.
     pub fn fit_to_points(&mut self) {
-        let Some(points) = self.drawn_points().filter(|p| !p.is_empty()) else { return };
+        let Some(points) = self.outline().filter(|p| !p.is_empty()) else { return };
         let (mut min, mut max) = (points[0], points[0]);
         for p in &points {
             min = Point::new(min.x.min(p.x), min.y.min(p.y));
@@ -156,9 +157,42 @@ impl Entity {
         self.size = Size::new((max.x - min.x).max(1.0), (max.y - min.y).max(1.0));
     }
 
-    /// The points of an entity whose geometry is its points.
-    fn drawn_points(&self) -> Option<Vec<Point>> {
-        matches!(self.kind, EntityKind::Line | EntityKind::Ink).then(|| self.line_points()).flatten()
+    /// The polyline of an entity whose geometry is its points (lines, ink and
+    /// paths); `None` for box shapes.
+    pub fn outline(&self) -> Option<Vec<Point>> {
+        match self.kind {
+            EntityKind::Line | EntityKind::Ink => self.line_points(),
+            EntityKind::Path => self.path().map(|p| p.outline()),
+            _ => None,
+        }
+    }
+
+    pub fn path(&self) -> Option<PathData> {
+        (self.kind == EntityKind::Path).then(|| serde_json::from_value(self.data.clone()).ok()).flatten()
+    }
+
+    /// Map the geometry of a line, stroke or path; box shapes are untouched.
+    pub fn map_points(&mut self, f: impl Fn(Point) -> Point) {
+        match self.kind {
+            EntityKind::Line | EntityKind::Ink => {
+                if let Some(points) = self.line_points() {
+                    self.data = serde_json::json!(points
+                        .into_iter()
+                        .map(|p| {
+                            let q = f(p);
+                            [q.x, q.y]
+                        })
+                        .collect::<Vec<_>>());
+                }
+            }
+            EntityKind::Path => {
+                if let Some(mut path) = self.path() {
+                    path.map(f);
+                    self.data = serde_json::json!(path);
+                }
+            }
+            _ => {}
+        }
     }
 
     // ---- table payload helpers ----
@@ -236,6 +270,11 @@ impl Entity {
                 }
             }
             EntityKind::Screenshot | EntityKind::Scripted => self.bounds().contains(p),
+            EntityKind::Path => self.path().is_some_and(|path| {
+                let outline = path.outline();
+                point_near_polyline(p, &outline, (self.style.stroke_width / 2.0).max(4.0))
+                    || (path.closed && self.style.fill.is_some() && crate::path::inside(p, &outline))
+            }),
         }
     }
 

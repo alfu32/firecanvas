@@ -11,7 +11,7 @@ import type { AppTheme } from "@/theme";
 import type { SelectionTarget } from "@/types";
 
 /** Canvas tools; "select" is the default (DESIGN.md §4). */
-export type Tool = "select" | "rect" | "ellipse" | "line" | "ink" | "text" | "insert" | "construct";
+export type Tool = "select" | "rect" | "ellipse" | "line" | "ink" | "text" | "path" | "insert" | "construct";
 
 export const DEFAULT_TOOL: Tool = "select";
 
@@ -142,6 +142,7 @@ export function buildActionGroups(ctx: ActionContext) {
       tool(ctx, "ellipse", "Ellipse", "ellipse", "Ellipse: press, drag, release"),
       tool(ctx, "line", "Line", "line", "Line: press, drag, release"),
       tool(ctx, "ink", "Ink", "ink", "Freehand ink"),
+      tool(ctx, "path", "Path", "pen", "Bézier path (pen)"),
       tool(ctx, "text", "Text", "text", "Text box"),
     ],
   };

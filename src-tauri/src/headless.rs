@@ -360,6 +360,20 @@ mod tests {
     }
 
     #[test]
+    fn paths_are_created_and_edited_through_the_commands() {
+        let session = Session::open(None, Duration::from_millis(200)).unwrap();
+        let nodes = json!([{ "p": [0.0, 0.0], "out": [0.0, 40.0] }, { "p": [40.0, 0.0] }]);
+        let id = session.run("entity.create.path", json!({ "nodes": nodes })).unwrap()["id"].clone();
+        session.run("entity.update", json!({ "id": id, "x": 100.0 })).unwrap();
+        assert_eq!(session.document()["entities"][0]["data"]["nodes"][1]["p"], json!([140.0, 0.0]));
+        session.run("entity.update", json!({ "id": id, "nodes": [{ "p": [1.0, 2.0] }, { "p": [3.0, 4.0] }], "closed": true })).unwrap();
+        let entity = session.document()["entities"][0].clone();
+        assert_eq!((entity["anchor"]["x"].clone(), entity["data"]["closed"].clone()), (json!(1.0), json!(true)));
+        assert!(session.run("entity.create.path", json!({ "nodes": [{ "p": [0.0, 0.0] }] })).is_err());
+        assert!(session.run("entity.create.path", json!({ "nodes": [{}, {}] })).is_err());
+    }
+
+    #[test]
     fn mcp_lists_calls_and_refuses_permissions() {
         let session = Session::open(None, Duration::from_millis(200)).unwrap();
         let requests = [

@@ -156,6 +156,17 @@ fn entity_shapes(e: &Entity, out: &mut Vec<Shape>) {
                 });
             }
         }
+        EntityKind::Path => {
+            if let Some(path) = e.path() {
+                push(DrawCmd::Path {
+                    points: path.outline().iter().map(|p| [p.x, p.y]).collect(),
+                    color: s.stroke,
+                    width: s.stroke_width,
+                    close: path.closed,
+                    fill: if path.closed { s.fill } else { None },
+                });
+            }
+        }
         EntityKind::Text => {
             if let Some(t) = &e.text {
                 let color = s.text_color.or(s.stroke).or(Some([31, 41, 55, 255]));

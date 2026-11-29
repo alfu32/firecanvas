@@ -28,6 +28,7 @@
  * the operator transforms + placement applied point-wise.
  */
 
+import { geometryPoints, hasPoints, mapGeometry } from "./path";
 import type { DrawCmd, Entity, HotspotDef, InstanceNode, PrototypeSummary, Rgba } from "@/types";
 
 /** Max nesting depth (core parity: `MAX_TREE_DEPTH`). */
@@ -160,18 +161,12 @@ export function attachedPivot(drawing: Entity[], attached: number[] | undefined)
  * rotation-aware via the rotated corners).
  */
 export function entityLocalBounds(e: Entity): [number, number, number, number] {
-  if ((e.kind === "Line" || e.kind === "Ink") && Array.isArray(e.data)) {
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const v of e.data as unknown[]) {
-      if (Array.isArray(v) && typeof v[0] === "number" && typeof v[1] === "number") {
-        minX = Math.min(minX, v[0]);
-        minY = Math.min(minY, v[1]);
-        maxX = Math.max(maxX, v[0]);
-        maxY = Math.max(maxY, v[1]);
-      }
-    }
-    if (Number.isFinite(minX)) return [minX, minY, maxX, maxY];
-    return [e.anchor.x, e.anchor.y, e.anchor.x + e.size.width, e.anchor.y + e.size.height];
+  if (hasPoints(e)) {
+    const points = geometryPoints(e);
+    if (points.length === 0) return [e.anchor.x, e.anchor.y, e.anchor.x + e.size.width, e.anchor.y + e.size.height];
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   }
   const corners = rectCorners(e);
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -270,13 +265,9 @@ export function applyOperatorPoint(t: OperatorTransform, p: [number, number]): [
 export function applyOperatorToEntity(t: OperatorTransform, e: Entity): Entity {
   if (t.kind === "affine") return transformEntityByPlacement(e, t.placement);
   // stretch
-  if ((e.kind === "Line" || e.kind === "Ink") && Array.isArray(e.data)) {
-    const pts = (e.data as unknown[])
-      .map((v) => (Array.isArray(v) && typeof v[0] === "number" && typeof v[1] === "number" ? ([v[0], v[1]] as [number, number]) : null))
-      .filter((p): p is [number, number] => p != null)
-      .map((p) => applyOperatorPoint(t, p));
-    if (pts.length === 0) return e;
-    return entityFromPoints(e, pts);
+  if (hasPoints(e)) {
+    if (geometryPoints(e).length === 0) return e;
+    return refit(mapGeometry(e, (p) => applyOperatorPoint(t, p)));
   }
   const cx = e.anchor.x + e.size.width / 2;
   if (cx >= t.reference[0]) {
@@ -294,14 +285,8 @@ export function applyOperatorToEntity(t: OperatorTransform, e: Entity): Entity {
  * absolute coordinates; anchor/size re-derived from the point cloud).
  */
 export function transformEntityByPlacement(e: Entity, t: Placement): Entity {
-  if (e.kind === "Line" || e.kind === "Ink") {
-    if (Array.isArray(e.data)) {
-      const pts = (e.data as unknown[])
-        .map((v) => (Array.isArray(v) && typeof v[0] === "number" && typeof v[1] === "number" ? ([v[0], v[1]] as [number, number]) : null))
-        .filter((p): p is [number, number] => p != null)
-        .map((p) => applyPoint(t, p));
-      if (pts.length > 0) return entityFromPoints(e, pts);
-    }
+  if (hasPoints(e)) {
+    if (geometryPoints(e).length > 0) return refit(mapGeometry(e, (p) => applyPoint(t, p)));
     return { ...e, anchor: arrToPt(applyPoint(t, [e.anchor.x, e.anchor.y])) };
   }
 
@@ -328,10 +313,11 @@ export function transformEntityByPlacement(e: Entity, t: Placement): Entity {
   };
 }
 
-/** Rebuild a Line/Ink entity from transformed absolute points. */
-function entityFromPoints(e: Entity, pts: [number, number][]): Entity {
-  const xs = pts.map((p) => p[0]);
-  const ys = pts.map((p) => p[1]);
+/** Box and rotation of a transformed line, stroke or path, from its points. */
+function refit(e: Entity): Entity {
+  const points = geometryPoints(e);
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
   const minX = Math.min(...xs);
   const minY = Math.min(...ys);
   return {
@@ -339,7 +325,6 @@ function entityFromPoints(e: Entity, pts: [number, number][]): Entity {
     anchor: { x: minX, y: minY },
     size: { width: Math.max(0, Math.max(...xs) - minX), height: Math.max(0, Math.max(...ys) - minY) },
     rotation_deg: 0,
-    data: pts,
   };
 }
 

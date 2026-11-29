@@ -61,6 +61,7 @@ export const KEYBINDINGS: KeybindingEntry[] = [
   { id: "tool.ellipse", key: "o", target: { kind: "tool", tool: "ellipse" }, description: "Ellipse tool" },
   { id: "tool.line", key: "l", target: { kind: "tool", tool: "line" }, description: "Line tool" },
   { id: "tool.ink", key: "i", target: { kind: "tool", tool: "ink" }, description: "Ink tool" },
+  { id: "tool.path", key: "p", target: { kind: "tool", tool: "path" }, description: "Path (pen) tool" },
   { id: "tool.text", key: "t", target: { kind: "tool", tool: "text" }, description: "Text tool" },
   { id: "tool.escape", key: "escape", target: { kind: "tool", tool: "select" }, allowInTextField: true, description: "Back to select tool" },
   {

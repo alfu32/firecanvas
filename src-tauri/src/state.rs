@@ -193,4 +193,8 @@ pub struct EntityPatch {
     pub text_color: Option<Option<firecanvas_core::Rgba>>,
     /// Replaces the text content (text entities only).
     pub text: Option<String>,
+    /// Replaces the nodes `{p: [x, y], in?, out?}` (paths only).
+    pub nodes: Option<Vec<serde_json::Value>>,
+    /// Opens or closes a path.
+    pub closed: Option<bool>,
 }

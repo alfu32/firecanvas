@@ -33,7 +33,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::entity::{Entity, EntityKind};
+use crate::entity::Entity;
 use crate::geometry::{Point, Rect, Size};
 use crate::prototype::{HotspotDef, HotspotOperation, Prototype, PrototypeId};
 use crate::{Document, EntityId};
@@ -222,18 +222,10 @@ impl Placement {
 /// bbox of the transformed bounds corners (rotation kept as-is) — documented
 /// simplification, hit only by hand-crafted non-similarity axes.
 pub fn transform_entity_by_placement(entity: &mut Entity, t: &Placement) {
-    if matches!(entity.kind, EntityKind::Line | EntityKind::Ink) {
-        if let Some(points) = entity.line_points() {
-            let mapped: Vec<serde_json::Value> = points
-                .iter()
-                .map(|p| {
-                    let q = t.apply_point([p.x, p.y]);
-                    serde_json::json!([q[0], q[1]])
-                })
-                .collect();
-            entity.data = serde_json::Value::Array(mapped);
-        }
-    }
+    entity.map_points(|p| {
+        let q = t.apply_point([p.x, p.y]);
+        Point::new(q[0], q[1])
+    });
     match t.similarity() {
         Some((scale, rot_deg)) => {
             let a = t.apply_point([entity.anchor.x, entity.anchor.y]);
@@ -428,20 +420,10 @@ pub fn apply_hotspot_operators(
 /// they move or stay as a unit: translated iff their bounds center is on the
 /// +X side of `reference`.
 fn apply_stretch_to_entity(entity: &mut Entity, reference: [f32; 2], delta: [f32; 2]) {
-    if matches!(entity.kind, EntityKind::Line | EntityKind::Ink) {
-        if let Some(points) = entity.line_points() {
-            let mapped: Vec<serde_json::Value> = points
-                .iter()
-                .map(|p| {
-                    if p.x >= reference[0] {
-                        serde_json::json!([p.x + delta[0], p.y + delta[1]])
-                    } else {
-                        serde_json::json!([p.x, p.y])
-                    }
-                })
-                .collect();
-            entity.data = serde_json::Value::Array(mapped);
-        }
+    if entity.outline().is_some() {
+        entity.map_points(|p| {
+            if p.x >= reference[0] { Point::new(p.x + delta[0], p.y + delta[1]) } else { p }
+        });
         return;
     }
     let center = entity.bounds().center();
@@ -462,11 +444,9 @@ fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
 /// Geometric bbox of an entity: the actual point cloud for Line/Ink (their
 /// `anchor`/`size` may lag the recorded points), the bounds otherwise.
 pub fn entity_bbox(entity: &Entity) -> Rect {
-    if matches!(entity.kind, EntityKind::Line | EntityKind::Ink) {
-        if let Some(points) = entity.line_points() {
-            if let Some(rect) = points_bbox(points.iter().map(|p| [p.x, p.y])) {
-                return rect;
-            }
+    if let Some(points) = entity.outline() {
+        if let Some(rect) = points_bbox(points.iter().map(|p| [p.x, p.y])) {
+            return rect;
         }
     }
     entity.bounds()

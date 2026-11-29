@@ -9,6 +9,7 @@ pub mod export;
 pub mod geometry;
 pub mod instance;
 pub mod links;
+pub mod path;
 pub mod persistence;
 pub mod prototype;
 
@@ -18,6 +19,7 @@ pub use draw_list::{DrawCmd, DrawList};
 pub use entity::{Entity, EntityKind, Rgba, ScriptData, Style, TextData};
 pub use geometry::{Point, Rect, Size};
 pub use links::{Link, OutputValues, SlotRef};
+pub use path::{Node, PathData};
 pub use instance::{
     explode_instance, resolve_definition, resolve_instance, resolved_bounds, AddInstanceError,
     DroppedScriptDrawable, ExplodeOutcome, InstanceId, InstanceNode, InstanceOwner,

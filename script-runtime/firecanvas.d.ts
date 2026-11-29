@@ -134,7 +134,7 @@ declare const xml: XmlApi;
 
 interface EntityView {
   id: number;
-  kind: "Rect" | "Ellipse" | "Line" | "Ink" | "Text" | "Image" | "Table" | "Screenshot" | "Scripted";
+  kind: "Rect" | "Ellipse" | "Line" | "Ink" | "Text" | "Image" | "Table" | "Screenshot" | "Scripted" | "Path";
   anchor: { x: number; y: number };
   size: { width: number; height: number };
   rotation: number;

@@ -9,8 +9,7 @@ use serde_json::{json, Value};
 
 use firecanvas_core::{export, 
     load_document, save_document as save_document_file, Camera, Document, Entity, EntityKind, InstanceNode,
-    EntityId, Point, ScriptData, SelectionTarget, Size, Style, TextData,
-};
+    EntityId, Point, ScriptData, SelectionTarget, Size, Style, TextData, Node, PathData};
 
 use crate::state::{AppState, EntityPatch, ViewportSize};
 
@@ -102,6 +101,7 @@ pub fn parse_entity_kind_all(kind: &str) -> Result<EntityKind, String> {
         "table" => Ok(EntityKind::Table),
         "screenshot" => Ok(EntityKind::Screenshot),
         "scripted" => Ok(EntityKind::Scripted),
+        "path" => Ok(EntityKind::Path),
         other => Err(format!("unsupported entity kind: {other}")),
     }
 }
@@ -157,6 +157,26 @@ pub fn create_entity(
 
     let id = commit_new_entity(&mut doc, entity);
     Ok(id)
+}
+
+/// The `data` of a path entity from its wire nodes.
+fn path_data(nodes: &[Value], closed: bool) -> Result<Value, String> {
+    let nodes = nodes
+        .iter()
+        .map(|n| serde_json::from_value::<Node>(n.clone()).map_err(|e| format!("invalid path node: {e}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    if nodes.len() < 2 {
+        return Err("a path needs at least two nodes".into());
+    }
+    Ok(json!(PathData { nodes, closed }))
+}
+
+/// Create a Bézier path from nodes `{p: [x, y], in?, out?}` in world coords.
+pub fn create_path(state: &AppState, nodes: &[Value], closed: bool) -> Result<EntityId, String> {
+    let mut entity = Entity::new(0, EntityKind::Path, Point::default(), Size::default());
+    entity.data = path_data(nodes, closed)?;
+    entity.fit_to_points();
+    Ok(commit_new_entity(&mut state.doc.lock().expect("document mutex poisoned"), entity))
 }
 
 /// Insert a freshly built entity. While an **edit context** is active (M16
@@ -350,6 +370,15 @@ pub fn update_entity(state: &AppState, id: EntityId, patch: &EntityPatch) -> Res
     let mut doc = state.doc.lock().expect("document mutex poisoned");
     let entity = mutable_entity_target(&mut doc, id)?;
 
+    if patch.nodes.is_some() || patch.closed.is_some() {
+        let path = entity.path().ok_or_else(|| format!("entity {id} is not a path"))?;
+        let closed = patch.closed.unwrap_or(path.closed);
+        entity.data = match &patch.nodes {
+            Some(nodes) => path_data(nodes, closed)?,
+            None => json!(PathData { nodes: path.nodes, closed }),
+        };
+        entity.fit_to_points();
+    }
     if patch.x.is_some() || patch.y.is_some() || patch.w.is_some() || patch.h.is_some() {
         let anchor = Point::new(patch.x.unwrap_or(entity.anchor.x), patch.y.unwrap_or(entity.anchor.y));
         let size = Size::new(patch.w.unwrap_or(entity.size.width), patch.h.unwrap_or(entity.size.height));
@@ -465,12 +494,7 @@ pub fn duplicate(state: &AppState, targets: &[SelectionTarget]) -> Vec<Selection
         match *target {
             SelectionTarget::Entity { id } => {
                 let Some(mut e) = doc.get(id).cloned() else { continue };
-                if let Some(points) = e.line_points() {
-                    e.data = json!(points
-                        .iter()
-                        .map(|p| [p.x + DUPLICATE_OFFSET, p.y + DUPLICATE_OFFSET])
-                        .collect::<Vec<_>>());
-                }
+                e.map_points(|p| Point::new(p.x + DUPLICATE_OFFSET, p.y + DUPLICATE_OFFSET));
                 e.anchor = Point::new(e.anchor.x + DUPLICATE_OFFSET, e.anchor.y + DUPLICATE_OFFSET);
                 created.push(SelectionTarget::Entity { id: doc.add(e) });
             }

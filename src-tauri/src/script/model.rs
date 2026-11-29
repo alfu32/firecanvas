@@ -619,7 +619,7 @@ mod tests {
     fn create_supports_kinds_but_never_scripted_with_source() {
         let env = TestEnv::new();
         let n = Notifier::new();
-        for kind in ["Rect", "Ellipse", "Line", "Ink", "Text", "Image", "Table", "Screenshot", "Scripted"] {
+        for kind in ["Rect", "Ellipse", "Line", "Ink", "Text", "Image", "Table", "Screenshot", "Scripted", "Path"] {
             let v = execute(
                 "create",
                 &json!({ "kind": kind, "anchor": { "x": 0.0, "y": 0.0 } }),
@@ -631,7 +631,7 @@ mod tests {
             assert!(v.is_u64());
         }
         let doc = env.state.doc.lock().unwrap();
-        assert_eq!(doc.entities.len(), 9);
+        assert_eq!(doc.entities.len(), 10);
         assert_eq!(doc.entities[8].kind, EntityKind::Scripted);
         // Scripted entities created via model.create carry NO source (§2.7.2).
         assert!(doc.entities[8].script.is_none());

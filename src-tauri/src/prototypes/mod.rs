@@ -337,15 +337,8 @@ pub fn create_from_selection(state: &AppState, name: &str) -> Result<CreateFromS
     for (i, mut e) in picked.into_iter().enumerate() {
         e.id = i as EntityId;
         e.anchor = Point::new(e.anchor.x - origin.x, e.anchor.y - origin.y);
-        // Ink/line payloads carry absolute points — shift them too.
-        if let Some(points) = e.line_points() {
-            e.data = serde_json::json!(
-                points
-                    .iter()
-                    .map(|p| [p.x - origin.x, p.y - origin.y])
-                    .collect::<Vec<_>>()
-            );
-        }
+        // lines, ink and paths carry absolute coordinates — shift them too
+        e.map_points(|p| Point::new(p.x - origin.x, p.y - origin.y));
         drawing.push(e);
     }
 

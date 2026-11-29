@@ -56,6 +56,7 @@ import {
   snapVal,
   screenToWorld as editScreenToWorld,
 } from "./editing";
+import { usePathTools } from "./usePathTools";
 import {
   applyPoint,
   invertPlacement,
@@ -216,6 +217,8 @@ interface Construct {
   applied: Promise<void>;
 }
 
+const NO_ENTITIES: Entity[] = [];
+
 /** Grab radius for hotspot handles (screen px). */
 const HOTSPOT_HIT_PX = 11;
 
@@ -239,7 +242,7 @@ const PICK_TOLERANCE_PX = 6;
 const INK_MIN_POINT_DIST = 2;
 
 /** Default sizes for click-committed entities (world units). */
-const DEFAULT_SIZES: Record<Exclude<Tool, "select" | "insert" | "construct">, { w: number; h: number }> = {
+const DEFAULT_SIZES: Record<Exclude<Tool, "select" | "insert" | "construct" | "path">, { w: number; h: number }> = {
   rect: { w: 120, h: 80 },
   ellipse: { w: 120, h: 80 },
   line: { w: 100, h: 0 },
@@ -269,6 +272,14 @@ export function CanvasView({
     ...instances.map((id) => selectionTarget("instance", id)),
   ];
   const containerRef = useRef<HTMLDivElement>(null);
+  const paths = usePathTools({
+    tool,
+    entities: (editContextId != null
+      ? prototypes.find((p) => p.id === editContextId)?.drawing
+      : snapshot?.document.entities) ?? NO_ENTITIES,
+    onCreated: useCallback((id: number) => onSelect([selectionTarget("entity", id)]), [onSelect]),
+    onCommandRun,
+  });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [viewport, setViewport] = useState({ width: 800, height: 600 });
   const [camera, setCamera] = useState({ pan_x: 0, pan_y: 0, zoom: 1 });
@@ -663,7 +674,7 @@ export function CanvasView({
 
     // ---- the ACTIVE (pickable/selectable) entity set: the edited
     // definition's drawing while editing, the root scene otherwise.
-    const painted = activeEntities.map(applyPreview);
+    const painted = activeEntities.map(applyPreview).map(paths.preview);
     for (const e of painted) {
       // a scripted entity's own frame replaces the placeholder box
       if (e.kind === "Scripted" && snapshot?.script_frames?.some((f) => f.entity_id === e.id && f.draw?.length)) continue;
@@ -737,7 +748,7 @@ export function CanvasView({
     if (!fadeRoot) {
       for (const id of selection) {
         const e = painted.find((en) => en.id === id);
-        if (!e) continue;
+        if (!e || e.id === paths.editingId) continue; // its nodes show instead
         const idx = zIndexOf.get(id) ?? 1;
         drawSelectionOverlay(ctx, e, camera, {
           dashPhase,
@@ -836,6 +847,7 @@ export function CanvasView({
       }
     }
 
+    paths.draw(ctx, camera);
     if (marquee) drawMarquee(ctx, marquee, camera, dashPhase, marquee.crossing);
     if (creation) drawCreationPreview(ctx, creation, tool, camera, dashPhase);
 
@@ -844,7 +856,7 @@ export function CanvasView({
     if (tool === "insert" && insertPrototype && insertCursor) {
       drawInsertPreview(ctx, insertPrototype.drawing ?? [], insertCursor, camera, dashPhase);
     }
-  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag, textEdit, handleBox, surface]);
+  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag, textEdit, handleBox, surface, paths.version]);
 
   // ---- debounced camera sync to backend
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -997,6 +1009,11 @@ export function CanvasView({
         return;
       }
       if (ev.button !== 0) return;
+
+      // ---- pen tool and node editing
+      const raw: [number, number] = [world.x, world.y];
+      const grid = snap ? snapPoint(world) : world;
+      if (paths.pointerDown(raw, [grid.x, grid.y], cam)) return;
 
       // ---- M16 insert placement: press → release commits; the preview
       // already follows the pointer, so release position is the commit point.
@@ -1160,7 +1177,7 @@ export function CanvasView({
       dragRef.current = { kind: "marquee", start: world, current: world, additive: ev.shiftKey };
       setMarquee({ x: world.x, y: world.y, w: 0, h: 0, crossing: false });
     },
-    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onSelect, occurrenceById, ports, constructPrototype, handleBox],
+    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onSelect, occurrenceById, ports, constructPrototype, handleBox, paths],
   );
 
   // ------------------------------------------------------------- move
@@ -1169,6 +1186,12 @@ export function CanvasView({
       const cam = cameraRef.current;
       const drag = dragRef.current;
       const { sx, sy } = screenPos(ev.clientX, ev.clientY);
+
+      if (!drag) {
+        const world = screenToWorld(ev.clientX, ev.clientY, cam);
+        const grid = snap ? snapPoint(world) : world;
+        if (paths.pointerMove([world.x, world.y], [grid.x, grid.y], cam, ev.ctrlKey)) return;
+      }
 
       // ---- hover cursor (no active drag)
       if (!drag) {
@@ -1367,6 +1390,7 @@ export function CanvasView({
   // ------------------------------------------------------------- release
   const onPointerUp = useCallback(
     (ev: React.PointerEvent) => {
+      if (paths.pointerUp()) return;
       const drag = dragRef.current;
       dragRef.current = null;
       if (!drag) return;
@@ -1558,7 +1582,7 @@ export function CanvasView({
         }
       }
     },
-    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, onSelect, ports, constructPrototype, sendHotspot, sendBox],
+    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, onSelect, ports, constructPrototype, sendHotspot, sendBox, paths],
   );
 
   const onPointerCancel = useCallback(() => {
@@ -1581,11 +1605,12 @@ export function CanvasView({
   // the backend command is still landing).
   const onDoubleClick = useCallback(
     (ev: React.MouseEvent) => {
-      if (tool !== "select") return;
       const cam = cameraRef.current;
       const world = screenToWorld(ev.clientX, ev.clientY, cam);
       const tolerance = PICK_TOLERANCE_PX / cam.zoom;
       const hit = pickEntity(activeEntities, world, tolerance);
+      if (paths.doubleClick([world.x, world.y], hit ?? null, cam)) return;
+      if (tool !== "select") return;
       if (hit?.kind === "Text") {
         setTextEdit({ id: hit.id, value: hit.text?.content ?? "" });
         return;
@@ -1593,7 +1618,7 @@ export function CanvasView({
       const occ = pickInstanceOccurrence(world, tolerance);
       if (occ) onEnterEditContext?.(occ.prototypeId);
     },
-    [tool, screenToWorld, activeEntities, pickInstanceOccurrence, onEnterEditContext],
+    [tool, screenToWorld, activeEntities, pickInstanceOccurrence, onEnterEditContext, paths],
   );
 
   /** Save the typed text (unchanged text is not a change). */
@@ -1718,6 +1743,11 @@ export function CanvasView({
           }}
         />
       )}
+      {paths.hint && (
+        <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-muted/90 px-2 py-1 text-[11px] text-muted-foreground">
+          {paths.hint}
+        </div>
+      )}
       {tool === "insert" && !insertPrototype && (
         <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded bg-muted/80 px-2 py-1 text-[11px] text-muted-foreground">
           Insert placement: double-click a prototype in the <span className="font-medium">Prototypes</span> panel first
@@ -1791,7 +1821,7 @@ function commitArgs(
   isClick: boolean,
   snap: boolean,
 ): Record<string, unknown> {
-  if (tool === "select" || tool === "insert" || tool === "construct") return {}; // no commit path here
+  if (tool === "select" || tool === "insert" || tool === "construct" || tool === "path") return {}; // no commit path here
   const s = draft.start;
   const c = draft.current;
   const sn = (p: WorldPoint) => (snap ? snapPoint(p) : p);
@@ -1818,7 +1848,7 @@ function commitArgs(
   }
 
   if (isClick) {
-    const def = DEFAULT_SIZES[tool as Exclude<Tool, "select" | "insert" | "construct" | "line" | "ink">];
+    const def = DEFAULT_SIZES[tool as Exclude<Tool, "select" | "insert" | "construct" | "path" | "line" | "ink">];
     return { x: s.x, y: s.y, w: def.w, h: def.h, text: tool === "text" ? "Text" : undefined };
   }
   // dragged: normalize so w/h are positive regardless of drag direction

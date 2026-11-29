@@ -663,8 +663,13 @@ while the text is still the saved one.
 script writes; not the camera). New and Open ask first, and so does closing the
 window or quitting. The title shows `•`. Headless runs do not ask.
 
-**Strokes.** A line or ink stroke is drawn from its points; moving or resizing
-it (`Entity::set_box`) moves them, and loading a file refits the box to them.
+**Strokes and paths.** Lines, ink and Bézier paths are drawn from their
+geometry; moving or resizing one (`Entity::set_box`) moves it, and loading a
+file refits the box to it. A `Path` entity's `data` is
+`{nodes: [{p, in?, out?}], closed}` (core `path.rs`, mirrored by
+`ui/src/canvas/path.ts`); `entity.create.path` and `entity.update {nodes,
+closed}` edit it. The pen tool and node editor are `canvas/usePathTools.ts`.
+Exports flatten curves.
 
 ### 8.3 Headless: command line and MCP (M13)
 

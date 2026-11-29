@@ -348,7 +348,7 @@ function EntityEditor({
   };
 
   const isText = entity.kind === "Text" || entity.text != null;
-  const geoDisabled = entity.kind === "Line" || entity.kind === "Ink"; // points-driven
+  const geoDisabled = ["Line", "Ink", "Path"].includes(entity.kind); // points-driven
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border bg-card p-3">

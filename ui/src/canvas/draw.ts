@@ -11,6 +11,7 @@
  * styles — only *chosen between* based on the fill underneath.
  */
 
+import { pathOf, tracePath } from "./path";
 import type { DrawCmd, Entity } from "@/types";
 import type { Cam, AnyHandle } from "./editing";
 import { handleScreenPositions, worldToScreen } from "./editing";
@@ -168,6 +169,17 @@ export function drawEntity(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam) {
       if (fill) ctx.fill();
       if (stroke) ctx.stroke();
       break;
+    case "Path": {
+      const path = pathOf(e);
+      if (!path) break;
+      ctx.beginPath();
+      tracePath(ctx, path, ([px, py]) => [(px + cam.pan_x) * cam.zoom, (py + cam.pan_y) * cam.zoom]);
+      if (fill && path.closed) ctx.fill();
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      if (stroke) ctx.stroke();
+      break;
+    }
     case "Line":
     case "Ink": {
       const pts = entityPoints(e);

@@ -1,6 +1,7 @@
 //! Tests for the instance tree (DESIGN §5.4): placement math, hotspot
 //! operators, resolution + cycle guard, tree helpers, explode, wire shapes.
 
+use crate::entity::EntityKind;
 use super::*;
 
 use crate::prototype::{PrototypeProperty, PropKind, PropertyScope};
