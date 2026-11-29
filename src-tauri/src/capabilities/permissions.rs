@@ -21,6 +21,8 @@ pub enum Grant {
     /// Using a connection exactly as it is defined now (`definition` is its
     /// serialized form: editing the connection asks again).
     Database { name: String, definition: String },
+    /// Spending one of the user's AI accounts, at the address it has now.
+    Ai { account: String, endpoint: String },
 }
 
 /// A grant a script asked for and did not have.

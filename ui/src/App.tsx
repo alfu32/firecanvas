@@ -33,6 +33,7 @@ import { ContextMenu, type MenuItem } from "@/components/ContextMenu";
 import { DataDialog } from "@/components/DataDialog";
 import { PermissionBar } from "@/components/PermissionBar";
 import { LeftPanel } from "@/components/LeftPanel";
+import { AiAccountsDialog } from "@/components/AiAccountsDialog";
 import { HomeScreen } from "@/components/HomeScreen";
 import { Ribbon, TitleBar } from "@/components/Ribbon";
 import { forget, loadRecent, remember } from "@/recent";
@@ -279,6 +280,7 @@ export function App() {
   /** Late-bound: the duplicate action is declared with the shared actions. */
   const duplicateRef = useRef<(() => void) | null>(null);
 
+  const [aiOpen, setAiOpen] = useState(false);
   // ---- Home screen (shown at start), recent files and icon style (#111)
   const [home, setHome] = useState(true);
   const [homeError, setHomeError] = useState<string | null>(null);
@@ -536,6 +538,7 @@ export function App() {
         ...(snapshot?.document.instances ?? []).map((n) => selectionTarget("instance", n.id)),
       ],
       dispatch,
+      openAiAccounts: () => setAiOpen(true),
       home,
       toggleHome: () => setHome((open) => !open),
       colouredIcons,
@@ -760,6 +763,7 @@ export function App() {
           placement={placement}
           onCommandRun={reload}
         />
+        <AiAccountsDialog open={aiOpen} onOpenChange={setAiOpen} />
         <PrototypeEditorDialog
           open={editorProtoId !== null}
           onOpenChange={(open) => {

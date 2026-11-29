@@ -24,7 +24,7 @@ export type { XmlElement } from "./xml.ts";
 
 export * from "./declare.ts";
 
-export { http, db, fs, hostCall } from "./bridge.ts";
+export { ai, http, db, fs, hostCall } from "./bridge.ts";
 export type { FetchInit, FetchResponse, DbResult } from "./bridge.ts";
 
 export { model } from "./model.ts";

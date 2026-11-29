@@ -32,7 +32,7 @@ const USAGE: &str = "FireCanvas
 /// Commands an agent may not call: they widen what scripts, or a connection
 /// test, may reach. Only the user grants that.
 fn denied_to_agents(id: &str) -> bool {
-    id.starts_with("permission.") || id.starts_with("connection.")
+    id.starts_with("permission.") || id.starts_with("connection.") || id.starts_with("ai.")
 }
 
 struct Headless {
@@ -66,6 +66,8 @@ impl Session {
         if let Some(config) = dirs::config_dir() {
             state.permissions.lock().expect("permissions mutex poisoned").store =
                 Some(config.join("firecanvas").join("permissions.json"));
+            state.ai.lock().expect("ai mutex poisoned").store =
+                Some(config.join("firecanvas").join("ai-accounts.json"));
         }
         if let Some(path) = path {
             crate::ops::open_document(&state, std::path::Path::new(path))?;
@@ -464,6 +466,80 @@ mod tests {
         let second = shown(&session);
         assert!(second.starts_with("taken ") && second != first, "{second}");
         std::fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn the_ai_box_asks_permission_then_answers_without_revealing_the_key() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        // a stand-in for a provider on this computer
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let (sent, received) = std::sync::mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            use std::io::Read;
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 4096];
+                loop {
+                    let n = stream.read(&mut chunk).unwrap();
+                    request.extend_from_slice(&chunk[..n]);
+                    let text = String::from_utf8_lossy(&request);
+                    let Some(end) = text.find("\r\n\r\n") else { continue };
+                    let length: usize = text
+                        .lines()
+                        .find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap()))
+                        .unwrap_or(0);
+                    if n == 0 || request.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+                sent.send(String::from_utf8_lossy(&request).into_owned()).unwrap();
+                let body = r#"{"model":"stand-in","choices":[{"message":{"content":"A short summary."},"finish_reason":"stop"}]}"#;
+                write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        // never the real user's account file
+        session.state.ai.lock().unwrap().store = None;
+        session
+            .run("ai.account.save", json!({ "name": "test", "provider": "openai-compatible", "baseUrl": address, "key": "sk-test-123" }))
+            .unwrap();
+        let place = |key: &str| {
+            let prototype = session.run("prototype.library.import", json!({ "key": key })).unwrap()["prototypeId"].clone();
+            session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone()
+        };
+        let agent = place("ai-agent");
+        session.run("prototype.property.set", json!({ "instanceId": agent, "key": "model", "value": "stand-in" })).unwrap();
+        session.run("prototype.property.set", json!({ "instanceId": agent, "key": "task", "value": "Summarize." })).unwrap();
+        session.run("prototype.slot.set", json!({ "instanceId": agent, "key": "in", "value": "A long text." })).unwrap();
+        let wait_for = |what: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while !what() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(what(), "{}", session.script_output());
+        };
+        // nothing is sent before the user allows it
+        wait_for(&|| !session.state.permissions.lock().unwrap().list().pending.is_empty());
+        assert!(received.try_recv().is_err());
+        let grant = session.state.permissions.lock().unwrap().list().pending[0].grant.clone();
+        session.run("permission.grant", json!({ "grant": grant })).unwrap();
+        let output = || {
+            let slots = session.state.slots.lock().unwrap();
+            let id = agent.as_u64().unwrap();
+            slots.outputs.get(&id).and_then(|m| m.get("out")).map(|v| v["packets"][0][1].clone())
+        };
+        wait_for(&|| output().is_some());
+        assert_eq!(output().unwrap(), json!("A short summary."));
+        let request = received.try_recv().unwrap();
+        assert!(request.contains("Bearer sk-test-123") && request.contains("Summarize.") && request.contains("A long text."), "{request}");
+        assert!(!session.document().to_string().contains("sk-test"), "the key is not in the document");
+        assert!(!session.script_output().to_string().contains("sk-test"));
+        assert!(!session.run("ai.account.list", json!({})).unwrap().to_string().contains("sk-test"));
     }
 
     #[test]

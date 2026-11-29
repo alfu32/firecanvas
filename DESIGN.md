@@ -699,6 +699,18 @@ on the instance (`captured`), shown on open without running it, and replaced
 only by `instance.recapture` (or when the script changes). Either way an object
 has one run in flight at a time (PROTOCOL).
 
+**AI accounts (D-037).** `args.ai.complete({prompt, system, account, model})`
+is a host call (capability `ai`). Accounts (name, provider `anthropic` /
+`openai` / `openai-compatible`, address, key) live in
+`<config>/firecanvas/ai-accounts.json`, mode 0600, managed by `ai.account.*`
+and never sent to the interface, a script or a document. A document needs the
+user's grant per account and address; requests do not follow redirects, need
+HTTPS except to this computer, and are limited to 30 a minute. Anthropic
+requests use the Messages API (default `claude-opus-5-5`, server-side
+fallbacks where supported); the others use chat completions and require a model.
+The **AI agent** built-in sends each input with its task and emits the reply.
+Because scripts are unsandboxed, one can still read the account file directly.
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

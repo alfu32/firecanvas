@@ -48,7 +48,7 @@ export function resolveHostCall(id: string, ok: boolean, result: unknown, error?
  * typed surface in `src/model.ts`.
  */
 export async function hostCall(
-  capability: "http" | "db" | "fs" | "model",
+  capability: "http" | "db" | "fs" | "ai" | "model",
   method: string,
   params: Record<string, unknown>,
   timeoutMs = 30_000,
@@ -134,6 +134,24 @@ export function exec(connection: string, sql: string, params: unknown[] = []): P
 }
 
 export const db = { query, exec } as const;
+
+// ---------------------------------------------------------------------------
+// ai — the backend holds the user's keys; scripts name an account.
+// ---------------------------------------------------------------------------
+
+export interface AiRequest {
+  prompt: string;
+  /** The task and instructions. */
+  system?: string;
+  /** An account of Data ▸ AI accounts; the only one when omitted. */
+  account?: string;
+  model?: string;
+}
+
+export const ai = {
+  complete: (request: AiRequest) =>
+    hostCall("ai", "complete", { ...request }, 180_000) as Promise<{ text: string; model: string; stopReason: string }>,
+} as const;
 
 // ---------------------------------------------------------------------------
 // fs — jailed to configured workspace roots Rust-side.

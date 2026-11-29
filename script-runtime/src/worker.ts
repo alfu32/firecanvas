@@ -27,7 +27,7 @@
 import { emit, latest, receive, type Cursor } from "./stream.ts";
 import { Fragment } from "./protocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { initBridge, resolveHostCall, http, db, fs, xml } from "./bridge.ts";
+import { initBridge, resolveHostCall, http, db, ai, fs, xml } from "./bridge.ts";
 import {
   declarationGlobals,
   emptyManifest,
@@ -313,6 +313,7 @@ function makeArgs(hook: HookInbound, inst: Instance): Record<string, unknown> {
     // Capability bridges (Rust-side in production).
     http,
     db,
+    ai,
     fs,
     xml,
     // Document model access (DESIGN.md §5.2, D-018) — async, host-bridged.

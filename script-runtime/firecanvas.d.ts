@@ -114,6 +114,14 @@ interface DbApi {
   exec(connection: string, sql: string, params?: unknown[]): Promise<{ affected: number }>;
 }
 
+/**
+ * One request to a language model through an account of Data ▸ AI accounts.
+ * The first use by a document asks the user for permission.
+ */
+interface AiApi {
+  complete(request: { prompt: string; system?: string; account?: string; model?: string }): Promise<{ text: string; model: string; stopReason: string }>;
+}
+
 interface XmlElement {
   name: string;
   attributes: Record<string, string>;
@@ -187,6 +195,7 @@ interface HookArgs {
   http: HttpApi;
   fs: FsApi;
   db: DbApi;
+  ai: AiApi;
   xml: XmlApi;
   model: ModelApi;
   /** Ask for another `onUpdate` pass. */

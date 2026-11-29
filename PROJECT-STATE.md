@@ -11,7 +11,7 @@ first, then the code. Architecture & milestone definitions live in
 
 - **Tasks:** GitHub issues (D-027). Done: M18, M12 (exports), M13 (command
   panel, shortcuts, CLI, MCP), undo/redo, object handles, text editing.
-- **Releases:** semver (D-030). v0.2.0 to v0.7.0 tagged on
+- **Releases:** semver (D-030). v0.2.0 to v0.8.0 tagged on
   2026-11-28 and 29; the release workflow builds Linux, macOS and signed Windows
   (MSI, NSIS, MSIX) packages. The signing key is in the repository secrets,
   with a backup outside the repository on the maintainer's machine; the public
@@ -49,7 +49,11 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
-- Unreleased since v0.7.0: eight household and office samples on Home (#113).
+- #114 AI agent box (v0.8.0): tested against a stand-in server only, never
+  against a real provider.
+- Standing instruction: after each finished task commit, tag, push, release,
+  wait, upload the snap to `edge`.
+- Released in v0.8.0: eight household and office samples on Home (#113).
 - #112: Store listing folder `packaging/store/msstore` is generated; awaiting
   the maintainer's import. Needs a v0.7.0 package to match.
 - Stream operators (#110, #108) are built (released in v0.7.0). #108 limits: at most 4

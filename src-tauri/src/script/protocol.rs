@@ -57,6 +57,7 @@ pub enum Capability {
     Http,
     Db,
     Fs,
+    Ai,
     Model,
 }
 

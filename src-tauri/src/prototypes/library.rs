@@ -168,6 +168,13 @@ function operate(args, w, h, style, title, detail, step, init = () => ({})) {
   return card(w, h, style, title, typeof detail === "function" ? detail(s) : detail, s.last);
 }"##;
 
+/// The AI agent box keeps what it is waiting for and what it was told.
+const AGENT: &str = r##"const agents = new Map();
+const agent = (args) => {
+  if (!agents.has(args.id)) agents.set(args.id, { sentAt: 0, status: "waiting for input", answer: "" });
+  return agents.get(args.id);
+};"##;
+
 const BUILTINS: &[Builtin] = &[
     Builtin {
         key: "rounded-rect",
@@ -1020,6 +1027,64 @@ const BUILTINS: &[Builtin] = &[
     }
   }
   return card(w, h, style, "combineLatest", `newest of ${used.join(", ").toUpperCase()}`, s.last);"##,
+    },
+    Builtin {
+        key: "ai-agent",
+        name: "AI agent",
+        category: DATA,
+        size: (320, 170),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Text("task", "Task (what to do with each input)", "Summarize the input in one sentence."), Prop::Text("account", "AI account (Data ▸ AI accounts)", ""), Prop::Text("model", "Model (blank: the provider's default, Claude only)", ""), Prop::Number("perMinute", "At most requests per minute", 6.0), Prop::Check("enabled", "Enabled", true)],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("out", "Out")],
+        refresh_ms: Some(1000),
+        helpers: AGENT,
+        body: r##"const s = agent(args);
+  // the newest input waits; older ones not yet sent are dropped
+  for (const value of args.receive("in")) s.waiting = { value };
+  const spacing = 60000 / Math.max(1, num("perMinute", 6));
+  const task = String(args.properties.task);
+  if (s.blocked && Date.now() - s.sentAt > 3000) s.blocked = false;
+  if (args.properties.enabled && s.waiting && !s.blocked && !s.busy && Date.now() - s.sentAt >= spacing) {
+    const { value } = s.waiting;
+    s.waiting = null;
+    s.busy = true;
+    s.sentAt = Date.now();
+    try {
+      const reply = await args.ai.complete({
+        account: String(args.properties.account).trim(),
+        model: String(args.properties.model).trim(),
+        system: task,
+        prompt: typeof value === "string" ? value : JSON.stringify(value),
+      });
+      s.answer = reply.text;
+      s.status = "answered by " + reply.model + (reply.stopReason === "max_tokens" ? " (cut off)" : "");
+      s.failed = false;
+      args.emit("out", reply.text);
+    } catch (e) {
+      s.status = String(e.message ?? e);
+      s.failed = true;
+      // waiting for the user's permission: keep the input and try again
+      if (s.status.startsWith("permission required")) {
+        s.waiting ??= { value };
+        s.blocked = true;
+      }
+    } finally {
+      s.busy = false;
+    }
+  }
+  const fit = Math.max(8, Math.floor((w - 24) / 6.4));
+  const lines = (text, count) => String(text).replace(/\s+/g, " ").match(new RegExp(".{1," + fit + "}(\\s|$)|.{1," + fit + "}", "g"))?.slice(0, count) ?? [];
+  const status = !args.properties.enabled ? "disabled" : s.waiting && !s.blocked ? "input waiting" : s.status;
+  return [
+    canvas.rect(0, 0, w, h, { fill: style.fill, stroke: s.failed ? "#dc2626ff" : style.color, strokeWidth: style.width, radius: 10 }),
+    canvas.text(12, 22, "AI agent", { size: 14, color: "#0f172aff", weight: 700 }),
+    ...lines(task, 2).map((line, i) => canvas.text(12, 42 + i * 14, line, { size: 11, color: "#334155ff" })),
+    ...lines(status, 2).map((line, i) => canvas.text(12, 76 + i * 14, line, { size: 10, color: s.failed ? "#b91c1cff" : "#64748bff" })),
+    ...lines(s.answer, Math.max(0, Math.floor((h - 112) / 15))).map((line, i) =>
+      canvas.text(12, 112 + i * 15, line, { size: 12, color: "#0f172aff" })),
+  ];"##,
     },
 ];
 

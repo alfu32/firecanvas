@@ -40,6 +40,8 @@ pub fn run() {
                 let state = app.state::<state::AppState>();
                 let mut permissions = state.permissions.lock().expect("permissions mutex poisoned");
                 permissions.store = Some(config.join("firecanvas").join("permissions.json"));
+                state.ai.lock().expect("ai mutex poisoned").store =
+                    Some(config.join("firecanvas").join("ai-accounts.json"));
             }
             // One document is open from the start (M5 single-document model)
             // → spawn its sidecar now; scripted entities dispatch on `ready`.

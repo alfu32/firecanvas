@@ -25,7 +25,7 @@ use crate::registry::{
     InstanceAddChildArgs, LibraryImportArgs, InstanceDeleteArgs, InstanceTransformArgs, PathArgs,
     PropertySetArgs, PrototypeCreateArgs, PrototypeEditEnterArgs, PrototypeExplodeArgs,
     PrototypeInstantiateArgs, SelectionSetArgsCompat, InstanceConfigureArgs, LinkCreateArgs,
-    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs, PathCreateArgs};
+    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs, PathCreateArgs, AiAccountArgs, AiAccountNameArgs};
 use crate::capabilities;
 use crate::history;
 use crate::script::protocol::ChangedTrigger;
@@ -1111,6 +1111,25 @@ fn dispatch_command(
             }
             let a: ExportArgs = from_args(args, &id)?;
             ops::export_document(&state, std::path::Path::new(&a.path), a.image.as_deref())?;
+            Ok(Value::Null)
+        }
+        "ai.account.list" => Ok(serde_json::to_value(state.ai.lock().expect("ai mutex poisoned").list())
+            .expect("accounts serialize")),
+        "ai.account.save" => {
+            let a: AiAccountArgs = from_args(args, &id)?;
+            let provider = serde_json::from_value(json!(a.provider))
+                .map_err(|_| format!("unknown provider '{}'", a.provider))?;
+            state.ai.lock().expect("ai mutex poisoned").save(
+                &a.name, provider, a.base_url.as_deref().unwrap_or(""), a.key.as_deref(),
+            )?;
+            // boxes waiting for the account try again
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(Value::Null)
+        }
+        "ai.account.delete" => {
+            let a: AiAccountNameArgs = from_args(args, &id)?;
+            state.ai.lock().expect("ai mutex poisoned").delete(&a.name)?;
+            emit_changed(&app, &id);
             Ok(Value::Null)
         }
         "connection.save" => {

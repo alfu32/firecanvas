@@ -11,6 +11,11 @@ import { toneOf } from "@/iconTones";
 
 export type IconName =
   | "home"
+  | "shape-ai-agent"
+  | "ai"
+  | "ai-list"
+  | "ai-save"
+  | "ai-delete"
   | "recapture"
   | "history-clear"
   | "save-as"

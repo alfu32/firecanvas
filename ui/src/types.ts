@@ -133,7 +133,8 @@ export type Grant =
   | { kind: "net"; host: string }
   | { kind: "read"; folder: string }
   | { kind: "write"; folder: string }
-  | { kind: "database"; name: string; definition: string };
+  | { kind: "database"; name: string; definition: string }
+  | { kind: "ai"; account: string; endpoint: string };
 
 export interface PermissionRequest {
   grant: Grant;

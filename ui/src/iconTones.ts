@@ -12,7 +12,7 @@ const NAMES: Record<Exclude<Tone, "shape">, string[]> = {
   edit: ["input", "output", "select-set", "adjust", "configure", "transform", "property", "property-add", "slot-value", "rename", "plus", "duplicate", "copy", "select-all", "to-front", "to-back", "link", "unlink", "drag", "crosshair"],
   remove: ["stop", "delete-prototype", "delete-object", "database-delete", "shield-off", "shield-minus", "trash", "delete", "close", "x", "error"],
   object: ["component-add", "new-prototype", "library", "library-add", "prototype-list", "prototype-save", "tree", "add-child", "edit-exit", "play", "prototype", "prototype-new", "from-selection", "edit-in-place", "explode", "script", "components"],
-  data: ["database-save", "database-test", "database-add", "shield-check", "screenshot", "database", "key", "shield", "refresh", "table", "image"],
+  data: ["database-save", "ai", "ai-list", "ai-save", "ai-delete", "database-test", "database-add", "shield-check", "screenshot", "database", "key", "shield", "refresh", "table", "image"],
   stream: [
     "interval", "switch", "map", "filter", "scan", "take", "skip", "distinct", "pairwise", "buffer",
     "delay", "debounce", "throttle", "duplicate", "log", "merge", "zip", "combine-latest",
@@ -25,7 +25,7 @@ const TONES = new Map<string, Tone>(
 );
 
 /** Built-ins about data, among the shapes. */
-const DATA_SHAPES = /^shape-(stat-card|bar-chart|line-chart|pie-chart|gauge|readout|table|clock|slider|.*source)$/;
+const DATA_SHAPES = /^shape-(stat-card|bar-chart|line-chart|pie-chart|gauge|readout|table|clock|slider|ai-agent|.*source)$/;
 
 export function toneOf(name: string): Tone | undefined {
   const tone = TONES.get(name);

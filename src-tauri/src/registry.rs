@@ -361,6 +361,23 @@ fn prototype_update_schema() -> Value {
 
 // ---------------------------------------------------------------- registry
 
+/// Arguments of `ai.account.save`.
+#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AiAccountArgs {
+    pub name: String,
+    /// `anthropic`, `openai` or `openai-compatible`.
+    pub provider: String,
+    pub base_url: Option<String>,
+    /// The API key; omit to keep the stored one.
+    pub key: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+pub struct AiAccountNameArgs {
+    pub name: String,
+}
+
 /// Arguments of `entity.create.path`.
 #[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
 pub struct PathCreateArgs {
@@ -702,6 +719,27 @@ pub fn registry() -> &'static [Command] {
                     .expect("InstanceConfigureArgs schema"),
             },
             // ---- data access (DESIGN §5.6, D-029) ----------------------------
+            Command {
+                id: "ai.account.list".into(),
+                title: "List AI accounts".into(),
+                icon: "ai-list".into(),
+                category: "Data".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
+                id: "ai.account.save".into(),
+                title: "Save an AI account".into(),
+                icon: "ai-save".into(),
+                category: "Data".into(),
+                args: serde_json::to_value(schema_for!(AiAccountArgs)).expect("AiAccountArgs schema"),
+            },
+            Command {
+                id: "ai.account.delete".into(),
+                title: "Delete an AI account".into(),
+                icon: "ai-delete".into(),
+                category: "Data".into(),
+                args: serde_json::to_value(schema_for!(AiAccountNameArgs)).expect("AiAccountNameArgs schema"),
+            },
             Command {
                 id: "connection.save".into(),
                 title: "Save database connection".into(),

@@ -52,6 +52,8 @@ pub struct AppState {
     pub script_frames: Mutex<HashMap<String, ScriptFrameState>>,
     /// Undo / redo steps of the open document (D-032).
     pub history: Mutex<History>,
+    /// The user's AI accounts (D-037): of this computer, not of a document.
+    pub ai: Mutex<crate::capabilities::ai::Accounts>,
     /// What the open document's scripts are allowed to do (D-029).
     pub permissions: Mutex<Permissions>,
     /// Slot output values (D-028) — runtime state of the open document.
@@ -80,6 +82,7 @@ impl AppState {
             script_frames: Mutex::new(HashMap::new()),
             slots: Mutex::new(SlotState::default()),
             permissions: Mutex::new(Permissions::default()),
+            ai: Default::default(),
             history: Mutex::new(History::default()),
         }
     }

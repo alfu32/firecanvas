@@ -4,6 +4,7 @@
 //! The grants gate these APIs. They do not sandbox the script process: Bun's
 //! own file and process APIs remain reachable from a script.
 
+pub mod ai;
 mod database;
 mod files;
 mod http;
@@ -68,6 +69,7 @@ pub fn execute(env: &dyn HostEnv, capability: &str, method: &str, params: &Value
         "http" if method == "fetch" => http::fetch(env, params),
         "fs" => files::execute(env, method, params),
         "db" => database::execute(env, method, params),
+        "ai" if method == "complete" => ai::complete(env, params),
         _ => Err(format!("unknown call {capability}.{method}")),
     }
 }
