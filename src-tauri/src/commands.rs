@@ -190,11 +190,12 @@ pub fn document_get(state: State<AppState>) -> DocumentSnapshot {
     let document = state.doc.lock().expect("document mutex poisoned").clone();
     let slot_values = prototypes::interface::snapshot_slots(&state, &document);
     let permissions = state.permissions.lock().expect("permissions mutex poisoned").list();
-    let (can_undo, can_redo) = {
+    let (can_undo, can_redo, unsaved) = {
         let history = state.history.lock().expect("history mutex poisoned");
-        (history.can_undo(), history.can_redo())
+        (history.can_undo(), history.can_redo(), history.unsaved())
     };
     DocumentSnapshot {
+        unsaved,
         can_undo,
         can_redo,
         permissions,

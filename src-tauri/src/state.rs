@@ -152,6 +152,8 @@ pub struct DocumentSnapshot {
     /// Per-scripted-entity latest drawables / UI trees / errors, ordered by
     /// entity id for stable diffs on the front-end.
     pub script_frames: Vec<ScriptFrameState>,
+    /// Changed since the document was created, opened or saved.
+    pub unsaved: bool,
     /// Whether there is a step to undo / redo.
     pub can_undo: bool,
     pub can_redo: bool,

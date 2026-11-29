@@ -17,6 +17,7 @@ mod registry;
 mod script;
 mod state;
 mod validate;
+mod unsaved;
 
 use tauri::RunEvent;
 
@@ -77,10 +78,23 @@ pub fn run() {
             commands::prototype_edit_exit,
             commands::prototype_explode,
         ])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                use tauri::Manager;
+                if !unsaved::may_close(window.app_handle()) {
+                    api.prevent_close();
+                }
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while building FireCanvas")
         .run(|app, event| {
-            if let RunEvent::ExitRequested { .. } = event {
+            if let RunEvent::ExitRequested { api, .. } = event {
+                // quitting the application (⌘Q) does not close the window first
+                if !unsaved::may_close(app) {
+                    api.prevent_exit();
+                    return;
+                }
                 // Kill-on-exit: graceful sidecar shutdown (no restart, since
                 // the supervisor is retired first — DESIGN §5 lifecycle).
                 use tauri::Manager;

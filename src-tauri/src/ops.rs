@@ -78,6 +78,7 @@ pub fn save_document(state: &AppState, path: Option<&Path>) -> Result<String, St
     }
     drop(doc);
     *state.file_path.lock().expect("path mutex poisoned") = Some(target.clone());
+    state.history.lock().expect("history mutex poisoned").saved();
     Ok(target.display().to_string())
 }
 

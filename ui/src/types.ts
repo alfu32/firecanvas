@@ -174,6 +174,8 @@ export interface Snapshot {
   /** Granted and requested script permissions. */
   permissions?: { granted: Grant[]; pending: PermissionRequest[] };
   /** Whether there is a step to undo / redo. */
+  /** Changed since the document was created, opened or saved. */
+  unsaved?: boolean;
   can_undo?: boolean;
   can_redo?: boolean;
 }

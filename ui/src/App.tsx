@@ -21,6 +21,7 @@
  *   `prototype.edit.exit` land backend-side (graceful unavailability).
  */
 
+import { ask } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { currentCamera, withCamera, type SentCamera } from "@/canvas/camera";
@@ -80,6 +81,14 @@ function mergeFrame(frames: ScriptFrameState[], next: ScriptFrameState): ScriptF
   out[i] = next;
   return out;
 }
+
+const confirmDiscard = () =>
+  ask("The document has unsaved changes. Discard them?", {
+    title: "Unsaved changes",
+    kind: "warning",
+    okLabel: "Discard changes",
+    cancelLabel: "Cancel",
+  });
 
 export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -344,15 +353,23 @@ export function App() {
     reload();
   }, [protoState.refresh, reload]);
 
+  const unsavedRef = useRef(false);
+  unsavedRef.current = snapshot?.unsaved ?? false;
   const dispatch = useCallback(
     (commandId: string, args?: unknown) => {
-      void runCommand(commandId, args)
+      const replaces = commandId === "document.new" || commandId === "document.open";
+      void (replaces && unsavedRef.current ? confirmDiscard() : Promise.resolve(true))
+        .then(async (go) => {
+          if (go) await run();
+        })
+        .catch((err) => console.error(`command ${commandId} failed:`, err));
+      const run = () =>
+        runCommand(commandId, args)
         .then(() => {
           // a different document: the UI's edit context is stale
           if (commandId === "document.new" || commandId === "document.open") setEditContextId(null);
           refreshAll();
-        })
-        .catch((err) => console.error(`command ${commandId} failed:`, err));
+        });
     },
     [refreshAll],
   );
@@ -594,7 +611,7 @@ export function App() {
   return (
     <TooltipProvider delayDuration={200}>
       <div className="flex h-screen flex-col">
-        <Ribbon groups={groups} title={snapshot?.path ?? "untitled"} />
+        <Ribbon groups={groups} title={`${snapshot?.path ?? "untitled"}${snapshot?.unsaved ? " •" : ""}`} />
         <PermissionBar
           requests={snapshot?.permissions?.pending ?? []}
           onAnswer={(command, request) => dispatch(command, { grant: request.grant })}

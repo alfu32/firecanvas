@@ -284,6 +284,7 @@ fn op_delete(
 
 /// Emit both notifications for one applied mutation.
 fn notify_mutation(reason: &str, origin: &ChangeOrigin, env: &dyn HostEnv, notify: NotifyHost<'_>) {
+    env.with_app_state(&mut |state| state.history.lock().expect("history mutex poisoned").touch());
     env.emit(
         CHANGED_EVENT,
         json!({ "reason": reason, "origin": origin }),

@@ -659,6 +659,10 @@ line also carries the JSX pragma), so error positions are source positions. A
 failing object shows a badge on the canvas; the prototype editor marks the line
 while the text is still the saved one.
 
+**Unsaved changes.** The history marks the document as changed (commands, undo,
+script writes; not the camera). New and Open ask first, and so does closing the
+window or quitting. The title shows `•`. Headless runs do not ask.
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

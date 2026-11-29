@@ -20,6 +20,7 @@ const STALE: Duration = Duration::from_secs(120);
 
 #[derive(Default)]
 pub struct History {
+    unsaved: bool,
     undo: Vec<Document>,
     redo: Vec<Document>,
     /// Open transactions (nested calls count).
@@ -54,6 +55,20 @@ impl History {
         *self = Self::default();
     }
 
+    /// Whether the document changed since it was created, opened or saved.
+    pub fn unsaved(&self) -> bool {
+        self.unsaved
+    }
+
+    pub fn saved(&mut self) {
+        self.unsaved = false;
+    }
+
+    /// Note a change that makes no undo step (a script writing the document).
+    pub fn touch(&mut self) {
+        self.unsaved = true;
+    }
+
     pub fn begin(&mut self) {
         if self.opened.is_some_and(|at| at.elapsed() > STALE) {
             self.depth = 0;
@@ -79,7 +94,11 @@ impl History {
     /// Note that a command turned `before` into `after`.
     pub fn record(&mut self, before: Document, after: &Document) {
         let grouped = self.depth > 0 && self.opened.is_some_and(|at| at.elapsed() <= STALE);
-        if (grouped && self.captured) || content(&before) == content(after) {
+        if content(&before) == content(after) {
+            return;
+        }
+        self.unsaved = true;
+        if grouped && self.captured {
             return;
         }
         self.undo.push(before);
@@ -129,6 +148,7 @@ pub fn step(state: &AppState, redo: bool) -> Option<Vec<DispatchTarget>> {
     let mut history = state.history.lock().expect("history mutex poisoned");
     history.depth = 0;
     let mut next = if redo { history.redo.pop() } else { history.undo.pop() }?;
+    history.unsaved = true;
     let current = doc.clone();
 
     keep_declarations(&mut next, &current);
@@ -180,6 +200,28 @@ mod tests {
     }
     fn count(state: &AppState) -> usize {
         state.doc.lock().unwrap().entities.len()
+    }
+
+    #[test]
+    fn changes_are_unsaved_until_saved_or_replaced() {
+        let state = AppState::new();
+        assert!(!state.history.lock().unwrap().unsaved());
+        let before = state.doc.lock().unwrap().clone();
+        // looking around is not a change
+        state.doc.lock().unwrap().camera.zoom = 2.0;
+        state.history.lock().unwrap().record(before.clone(), &state.doc.lock().unwrap());
+        assert!(!state.history.lock().unwrap().unsaved());
+        crate::ops::create_entity(&state, "rect", 0.0, 0.0, 1.0, 1.0, None, None).unwrap();
+        state.history.lock().unwrap().record(before, &state.doc.lock().unwrap());
+        assert!(state.history.lock().unwrap().unsaved());
+        let path = std::env::temp_dir().join(format!("fc-unsaved-{}.fcx", std::process::id()));
+        crate::ops::save_document(&state, Some(&path)).unwrap();
+        assert!(!state.history.lock().unwrap().unsaved());
+        step(&state, false);
+        assert!(state.history.lock().unwrap().unsaved(), "undo changes the document");
+        crate::ops::new_document(&state);
+        assert!(!state.history.lock().unwrap().unsaved());
+        std::fs::remove_file(path).ok();
     }
 
     #[test]
