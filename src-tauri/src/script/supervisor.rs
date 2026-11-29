@@ -783,6 +783,9 @@ fn store_frame(me: &Supervisor, frame: &StoredFrame) {
         }
         match frame {
             StoredFrame::Draw(m) => {
+                if m.recovered {
+                    entry.error = None;
+                }
                 entry.draw = m.frame.clone();
                 entry.draw_revision = m.revision;
             }

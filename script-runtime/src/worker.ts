@@ -24,6 +24,7 @@
 //! dispatched hook (watchdog → `worker.terminate()`, so even a synchronous
 //! `while(true)` is killed — it cannot block the host).
 
+import { Fragment } from "./protocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { initBridge, resolveHostCall, http, db, fs, xml } from "./bridge.ts";
 import {
@@ -164,33 +165,45 @@ function extractLoaded(mod: Record<string, unknown>): LoadedClass {
   return { ctor: null, fns, placement: placementOf(mod) };
 }
 
+/** The file the loaded script was imported from. */
+let scriptFile = "";
+
+/** Where in the script an error arose, when Bun says. */
+export function locate(error: unknown, file: string): { line: number; column: number } | undefined {
+  const e = error as { errors?: unknown[]; position?: { line?: number; column?: number }; stack?: string };
+  // a syntax error carries its position
+  const position = e?.position ?? (e?.errors?.[0] as typeof e | undefined)?.position;
+  let line = position?.line;
+  let column = position?.column;
+  if (!line && file) {
+    const name = file.slice(file.lastIndexOf("/") + 1);
+    const at = new RegExp(`${name.replace(/[.]/g, "\\.")}:(\\d+):(\\d+)`).exec(e?.stack ?? "");
+    if (at) [line, column] = [Number(at[1]), Number(at[2])];
+  }
+  if (!line) return undefined;
+  // the pragma shares the first line
+  if (line === 1 && column) column = Math.max(1, column - "/** @jsxImportSource firecanvas */ ".length);
+  return { line, column: column || 1 };
+}
+
 /** Import a source string as a fresh module; returns the extracted class. */
 async function loadSource(classKey: string, source: string, workDir: string): Promise<LoadedClass> {
   const hash = String(Bun.hash(source));
   const safeKey = classKey.replace(/[^A-Za-z0-9_-]/g, "_") || "script";
-  // JSX handling (D-011): we pre-transpile here instead of relying on
-  // tsconfig discovery, because Bun keys tsconfig lookup to the process
-  // entry point — a compiled sidecar (or any arbitrary spawn CWD) would
-  // otherwise fall back to the default `react` import source. Bun.Transpiler
-  // (loader tsx) emits dev-runtime calls named `jsxDEV_<hash>` with no
-  // imports; we rewrite the identifier and import our runtime explicitly.
-  // Resulting semantics are identical to the automatic runtime (D-014: nodes
-  // are built by src/jsx-runtime.ts; extra dev args are ignored by it).
-  const transpiled = new Bun.Transpiler({ loader: "tsx" }).transformSync(source);
-  const normalized = transpiled.replace(/jsxDEV_[A-Za-z0-9]+/g, "__fc_jsx");
+  // JSX (D-011): the pragma selects our runtime wherever the file lives (Bun
+  // looks tsconfig up from the process entry point, which a compiled sidecar
+  // cannot rely on). Importing the source itself, with the pragma on its first
+  // line, keeps the line numbers of errors those of the script.
   // Bun quirk (1.4.5): importing a file written microseconds earlier can hit
   // "Cannot find module" — a resolver-vs-fresh-write race under parallel
   // workers. Retry only that failure mode, rewriting the file per attempt;
   // anything else (syntax errors, missing imports) fails immediately.
   let lastError: unknown;
   for (let attempt = 0; attempt < 5; attempt++) {
-    const file = `${workDir}/${safeKey}-${hash}${attempt > 0 ? `-${attempt}` : ""}.js`;
+    const file = `${workDir}/${safeKey}-${hash}${attempt > 0 ? `-${attempt}` : ""}.tsx`;
     try {
-      const wrapped =
-        `import { jsx as __fc_jsx, Fragment } from "firecanvas";\n` +
-        `const jsx = __fc_jsx, jsxs = __fc_jsx;\n` +
-        normalized;
-      await Bun.write(file, wrapped);
+      scriptFile = file;
+      await Bun.write(file, `/** @jsxImportSource firecanvas */ ${source}`);
       // Note: unique file per source version; never a query-param import
       // (that bypasses module resolution caching semantics).
       classManifest = emptyManifest();
@@ -234,7 +247,8 @@ let classManifest: Manifest = emptyManifest();
 let loading: DeclarationSink | null = null;
 
 setSinkProvider(() => context.getStore()?.sink ?? loading);
-Object.assign(globalThis, declarationGlobals);
+// scripts may name Fragment without importing it
+Object.assign(globalThis, declarationGlobals, { Fragment });
 
 /** The full interface of one instance: shared + its own declarations. */
 function manifestOf(inst: Instance): Manifest {
@@ -378,6 +392,7 @@ async function dispatchHook(hook: HookInbound): Promise<void> {
       hook: hook.hook,
       ok: false,
       error: e instanceof Error ? `${e.message}\n${e.stack ?? ""}`.slice(0, 2000) : String(e),
+      location: locate(e, scriptFile),
     });
   }
 }
@@ -395,7 +410,9 @@ export function handleWorkerMessage(msg: Inbound): void {
           self.postMessage({ kind: "loaded", placement: cls.placement });
         })
         .catch((e) => {
-          self.postMessage({ kind: "load_error", error: String(e instanceof Error ? e.message : e) });
+          const first = (e as { errors?: { message?: string }[] })?.errors?.[0]?.message;
+          const error = first ?? String(e instanceof Error ? e.message : e);
+          self.postMessage({ kind: "load_error", error, location: locate(e, scriptFile) });
         });
       break;
     case "hook": {

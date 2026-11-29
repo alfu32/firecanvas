@@ -118,6 +118,12 @@ interface WorkerHandle {
   terminating: boolean;
 }
 
+/** `at line:column` of a worker's error report, if it located one. */
+function where(data: Record<string, unknown>): string | undefined {
+  const at = data.location as { line: number; column: number } | undefined;
+  return at ? `at ${at.line}:${at.column}` : undefined;
+}
+
 interface PendingTick {
   timer: ReturnType<typeof setTimeout> | null;
   instanceId: string;
@@ -147,6 +153,8 @@ export class ScriptHost {
   private readonly workDir: string;
   private readonly workers = new Map<string, WorkerHandle>();
   private readonly instances = new Map<string, ScriptInstance>();
+  /** Scripts whose last run failed. */
+  private readonly failed = new Set<string>();
   private readonly callWaiters = new Map<string, (reply: { ok: boolean; result?: unknown; error?: string }) => void>();
   /**
    * Dispatch seq → cascade depth of that dispatch (DESIGN.md §5.2): when a
@@ -474,10 +482,15 @@ export class ScriptHost {
       }
       case "load_error":
         handle.loadError = String(data.error ?? "unknown load error");
-        this.error({
-          kind: "script",
-          message: `failed to load script class ${handle.classKey}: ${handle.loadError}`,
-        });
+        {
+          const message = `failed to load script class ${handle.classKey}: ${handle.loadError}`;
+          const affected = [...this.instances.values()].filter((i) => i.classKey === handle.classKey);
+          if (affected.length === 0) this.error({ kind: "script", message });
+          for (const i of affected) {
+            this.failed.add(i.scriptId);
+            this.error({ scriptId: i.scriptId, kind: "script", message, detail: where(data) });
+          }
+        }
         this.removeWorker(handle.classKey);
         break;
       case "hook_result":
@@ -496,9 +509,13 @@ export class ScriptHost {
             ui: (data.ui ?? null) as UiNode | null,
           });
         } else {
+          const scriptId = this.instances.get(String(data.instanceId))?.scriptId;
+          if (scriptId !== undefined) this.failed.add(scriptId);
           this.error({
+            scriptId,
             kind: "script",
             message: String(data.error ?? "script hook failed"),
+            detail: where(data),
           });
         }
         break;
@@ -601,10 +618,14 @@ export class ScriptHost {
     const inst = this.instances.get(result.instanceId);
     if (!inst) return; // instance was stopped while the hook ran
     const out: HostMessage[] = [];
-    if (result.draw !== null) {
-      const verdict = diffFrame<DrawCmd[]>(inst.prevDraw ?? undefined, result.draw);
+    // after a failure the next result is sent even if unchanged: it is what
+    // tells the backend the error is over
+    const recovered = this.failed.delete(inst.scriptId);
+    const draw = result.draw ?? (recovered ? (inst.prevDraw ?? null) : null);
+    if (draw !== null) {
+      const verdict = diffFrame<DrawCmd[]>(inst.prevDraw ?? undefined, draw);
       inst.prevDraw = verdict.next;
-      if (verdict.emit) {
+      if (verdict.emit || recovered) {
         inst.drawRevision += 1;
         out.push({
           type: "draw_list_frame",
@@ -612,6 +633,7 @@ export class ScriptHost {
           revision: inst.drawRevision,
           frame: verdict.next,
           changed: verdict.changed,
+          ...(recovered ? { recovered } : {}),
         });
       }
     }

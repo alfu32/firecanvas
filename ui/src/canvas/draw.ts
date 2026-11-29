@@ -437,7 +437,7 @@ export function drawDrawCmds(
  * top-right corner of a scripted entity whose host reported an error. The
  * full message lives in the inspector's script panel.
  */
-export function drawScriptErrorBadge(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam) {
+export function drawScriptErrorBadge(ctx: CanvasRenderingContext2D, e: Pick<Entity, "anchor" | "size">, cam: Cam) {
   const s = worldToScreen({ x: e.anchor.x + e.size.width, y: e.anchor.y }, cam);
   const r = 7;
   ctx.save();

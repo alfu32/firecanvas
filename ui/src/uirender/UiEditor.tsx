@@ -11,7 +11,9 @@ import Editor, { loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor";
 import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
 import TypeScriptWorker from "monaco-editor/esm/vs/language/typescript/ts.worker?worker";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+
+import type { ScriptProblem } from "@/uirender/problem";
 
 // the injected script API, as the script runtime documents it
 import scriptApi from "../../../script-runtime/firecanvas.d.ts?raw";
@@ -57,9 +59,33 @@ export interface UiEditorProps {
   height?: number | string;
   readOnly?: boolean;
   onChange?: (value: string) => void;
+  /** A run-time error to mark on its line. */
+  problem?: ScriptProblem | null;
 }
 
 export function UiEditor(props: UiEditorProps) {
+  const [model, setModel] = useState<monaco.editor.ITextModel | null>(null);
+  useEffect(() => {
+    if (!model || model.isDisposed()) return;
+    const p = props.problem;
+    const line = p ? Math.min(p.line, model.getLineCount()) : 0;
+    monaco.editor.setModelMarkers(
+      model,
+      "script-run",
+      p
+        ? [{
+            severity: monaco.MarkerSeverity.Error,
+            message: p.message,
+            source: "last run",
+            startLineNumber: line,
+            startColumn: Math.min(p.column, model.getLineMaxColumn(line)),
+            endLineNumber: line,
+            endColumn: model.getLineMaxColumn(line),
+          }]
+        : [],
+    );
+  }, [model, props.problem?.line, props.problem?.column, props.problem?.message]);
+
   useEffect(() => {
     // Dark-first app theme (D-015): define once, harmless if repeated.
     monaco.editor.defineTheme("firecanvas-dark", {
@@ -84,6 +110,7 @@ export function UiEditor(props: UiEditorProps) {
         // a .tsx model: component scripts use JSX
         path={props.language && props.language !== "typescript" ? undefined : "file:///object-script.tsx"}
         onMount={(editor) => {
+          setModel(editor.getModel());
           editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () =>
             editor.trigger("keyboard", "editor.action.triggerSuggest", {}),
           );

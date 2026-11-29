@@ -705,6 +705,11 @@ export function CanvasView({
         drawPlacedCmds(ctx, transformDrawCmds(frame.draw, occ.hotspotTransforms, IDENTITY_PLACEMENT), occ.world, camera);
         if (fade) ctx.globalAlpha = 1;
       }
+      if (frame?.error) {
+        // a script that never drew leaves no box: mark the placement point
+        const b = occ.bbox ?? { x: occ.world.origin[0], y: occ.world.origin[1], w: 0, h: 0 };
+        drawScriptErrorBadge(ctx, { anchor: { x: b.x, y: b.y }, size: { width: b.w, height: b.h } }, camera);
+      }
       // §5.4: a cyclic placement surfaces as an error badge — never a hang
       if (occ.broken && occ.bbox) {
         const b = occ.bbox;

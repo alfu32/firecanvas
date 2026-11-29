@@ -570,6 +570,8 @@ export interface DrawListFrameMsg {
   frame: DrawCmd[] | null;
   /** Host-side structural diff verdict (false ⇒ backend may skip repaint). */
   changed: boolean;
+  /** The script failed before and has now run: its error is over. */
+  recovered?: boolean;
 }
 
 /** Host → backend: a component-UI panel update (already diffed by the host). */

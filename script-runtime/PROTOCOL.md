@@ -147,6 +147,9 @@ treated identically (supervision may just kill the process).
 }
 ```
 
+`recovered: true` (omitted otherwise) marks the first result after a failed
+run — sent even when the drawing is unchanged — and ends that script's error.
+
 `frame` is a `DrawList` body: exactly the `DrawCmd` enum from
 `crates/firecanvas-core/src/draw_list.rs`. The backend hands it to the
 front-end for painting anchored to the instance and, when `changed`, marks
@@ -446,7 +449,9 @@ update, D-010).
 
 `kind` ∈ `"script"` (hook threw / class failed to load) | `"timeout"` (per-tick
 budget exceeded) | `"worker_crash"` (worker died) | `"protocol"` (malformed
-line) | `"host"` (internal). `scriptId` is present when attributable. The
+line) | `"host"` (internal). `scriptId` is present when attributable (a failing
+hook, or a module that does not load). `detail` is `at <line>:<column>` when the
+error was located in the script's source. The
 backend maps these to per-entity error badges (M6.9). **The host process
 never dies from script failures** (DESIGN.md §5 failure handling).
 

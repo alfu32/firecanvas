@@ -650,6 +650,11 @@ to the canvas; the snapshot mirrors them (`ui/src/canvas/camera.ts`), so an
 older snapshot never moves the view. The drawing surface is kept in main memory
 and rebuilt when the window regains focus.
 
+**Script errors.** A script is imported as written (a `.tsx` file whose first
+line also carries the JSX pragma), so error positions are source positions. A
+failing object shows a badge on the canvas; the prototype editor marks the line
+while the text is still the saved one.
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

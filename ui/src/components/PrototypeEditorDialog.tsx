@@ -34,6 +34,7 @@ import { Input } from "@/components/ui/input";
 import { updatePrototype } from "@/prototypes/api";
 import type { DrawCmd, Entity, HotspotDef, PrototypeProperty, PrototypeSummary, ScriptFrameState, SlotDef } from "@/types";
 import { parseSlotText } from "@/components/InstanceEditor";
+import { problemOf } from "@/uirender/problem";
 import { UiEditor } from "@/uirender/UiEditor";
 
 export interface PrototypeEditorProps {
@@ -192,7 +193,13 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, frame, on
               <div className="row-span-3 flex min-h-0 min-w-0 flex-col rounded-lg border bg-card p-2">
                 <PanelLabel icon="script">Script</PanelLabel>
                 <div className="min-h-0 flex-1">
-                  <UiEditor value={work.source} height="100%" onChange={(v) => patch({ source: v })} />
+                  <UiEditor
+                    value={work.source}
+                    height="100%"
+                    onChange={(v) => patch({ source: v })}
+                    // the error belongs to the saved source
+                    problem={work.source === prototype?.source ? problemOf(frame?.error) : null}
+                  />
                 </div>
               </div>
 
@@ -206,7 +213,8 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, frame, on
                 </PanelLabel>
                 {frame?.error && (
                   <div role="alert" className="mb-1 max-h-16 overflow-auto font-mono text-[10px] text-destructive">
-                    {frame.error.message}
+                    {frame.error.message.split("\n")[0]}
+                    {problemOf(frame.error) && ` (line ${problemOf(frame.error)!.line})`}
                   </div>
                 )}
                 <PreviewCanvas drawing={work.drawing} hotspots={work.hotspots} cmds={frame?.draw ?? []} />

@@ -305,6 +305,39 @@ describe("e2e: host + workers", () => {
     await host.shutdown();
   });
 
+  test("an error names its script and line, and a later success ends it", async () => {
+    const { host, col } = makeHost();
+    const src = [
+      'import { canvas } from "firecanvas";',
+      "// a comment the line numbers must survive",
+      "export function onCreate() { return [canvas.text(0, 0, \"ok\")]; }",
+      "export function onUpdate(args) {",
+      "  if (args.data.n === 2) throw new Error(\"boom\");",
+      "  return [canvas.text(0, 0, \"ok\")];",
+      "}",
+    ].join("\n");
+    host.handleMessage(runScript({ classKey: "lines", source: src }));
+    await col.waitFor(() => col.frames("e1").length === 1);
+    host.handleMessage(runScript({ classKey: "lines", data: { n: 2 } }));
+    await col.waitFor(() => col.errors().length === 1);
+    expect(col.errors()[0]).toMatchObject({ scriptId: "e1", kind: "script" });
+    expect(col.errors()[0]!.detail!.startsWith("at 5:")).toBe(true);
+    // the same drawing as before is still sent, flagged as the recovery
+    host.handleMessage(runScript({ classKey: "lines", data: { n: 3 } }));
+    await col.waitFor(() => col.frames("e1").length === 2);
+    expect(col.frames("e1")[1]).toMatchObject({ recovered: true });
+    await host.shutdown();
+  });
+
+  test("a syntax error names its script and line", async () => {
+    const { host, col } = makeHost();
+    host.handleMessage(runScript({ classKey: "syntax", source: "export function onCreate() {}\nconst x = (;\n" }));
+    await col.waitFor(() => col.errors().length >= 1);
+    expect(col.errors()[0]).toMatchObject({ scriptId: "e1" });
+    expect(col.errors()[0]!.detail!.startsWith("at 2:")).toBe(true);
+    await host.shutdown();
+  });
+
   test("all seven built-in templates run end-to-end (D-012)", async () => {
     const { host, col } = makeHost();
     for (const tpl of ["blank", "chart", "table", "kpi-card", "data-panel", "hotspot-operator", "nested-composition"]) {

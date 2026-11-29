@@ -295,6 +295,9 @@ pub struct DrawListFrameMsg {
     #[serde(default)]
     pub frame: Option<Vec<DrawCmd>>,
     pub changed: bool,
+    /// The script failed before and has now run: drop its error.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recovered: bool,
 }
 
 /// `ui_frame` (§2.6): component-UI panel update, already diffed by the host.
