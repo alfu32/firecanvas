@@ -169,7 +169,10 @@ by their stroke, shapes by their rotated box, object instances by their bounds.
   normalised only in `ui/src/prototypes/api.ts`.
 
 - **Home screen** (shown at start; Esc returns): New / Open, recent files (kept
-  by the webview) and samples built with ordinary commands (`samples.ts`),
+  by the webview) and samples built with ordinary commands (`ui/src/samples/`:
+  household, office and feature groups; the first two are self-contained object
+  scripts whose entries are text properties, tested by
+  `script-runtime/tests/samples.test.ts`),
   followed by `history.clear` so an untouched sample is not unsaved work.
 - **Icons** are drawn 1.35× their nominal size, tinted by kind
   (`iconTones.ts`, `--tone-*` per theme); View ▸ Icon colours switches to the

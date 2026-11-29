@@ -24,7 +24,7 @@ first, then the code. Architecture & milestone definitions live in
 - Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (117)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
 - UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (44 tests)
-- Script host: `cd script-runtime && bun test` (125)
+- Script host: `cd script-runtime && bun test` (134)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
   with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
   CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (a full debug build
@@ -49,6 +49,7 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- Unreleased since v0.7.0: eight household and office samples on Home (#113).
 - #112: Store listing folder `packaging/store/msstore` is generated; awaiting
   the maintainer's import. Needs a v0.7.0 package to match.
 - Stream operators (#110, #108) are built (released in v0.7.0). #108 limits: at most 4

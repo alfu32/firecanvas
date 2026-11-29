@@ -6,7 +6,7 @@
 import type { UiAction } from "@/actions";
 import { Icon } from "@/components/Icon";
 import { age, type RecentFile } from "@/recent";
-import type { Sample } from "@/samples";
+import { SAMPLE_GROUPS, type Sample } from "@/samples";
 
 function Card({ icon, title, detail, onClick }: { icon: UiAction["icon"]; title: string; detail: string; onClick: () => void }) {
   return (
@@ -96,12 +96,19 @@ export function HomeScreen({
             ))}
           </div>
         )}
-        <h2 className="mt-8 mb-3 text-sm font-semibold">Samples</h2>
-        <div className="flex flex-wrap gap-3">
-          {samples.map((s) => (
-            <Card key={s.id} icon={s.icon} title={s.name} detail={s.description} onClick={() => onSample(s)} />
-          ))}
-        </div>
+        <h2 className="mt-8 mb-1 text-sm font-semibold">Samples</h2>
+        {SAMPLE_GROUPS.map((group) => (
+          <section key={group}>
+            <h3 className="mt-3 mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group}</h3>
+            <div className="flex flex-wrap gap-3">
+              {samples
+                .filter((s) => s.group === group)
+                .map((s) => (
+                  <Card key={s.id} icon={s.icon} title={s.name} detail={s.description} onClick={() => onSample(s)} />
+                ))}
+            </div>
+          </section>
+        ))}
       </main>
     </div>
   );
