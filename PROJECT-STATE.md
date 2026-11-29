@@ -11,7 +11,7 @@ first, then the code. Architecture & milestone definitions live in
 
 - **Tasks:** GitHub issues (D-027). Done: M18, M12 (exports), M13 (command
   panel, shortcuts, CLI, MCP), undo/redo, object handles, text editing.
-- **Releases:** semver (D-030). v0.2.0 to v0.6.0 tagged on
+- **Releases:** semver (D-030). v0.2.0 to v0.7.0 tagged on
   2026-11-28 and 29; the release workflow builds Linux, macOS and signed Windows
   (MSI, NSIS, MSIX) packages. The signing key is in the repository secrets,
   with a backup outside the repository on the maintainer's machine; the public
@@ -51,12 +51,12 @@ first, then the code. Architecture & milestone definitions live in
 
 - #112: Store listing folder `packaging/store/msstore` is generated; awaiting
   the maintainer's import. Needs a v0.7.0 package to match.
-- Stream operators (#110, #108) are built (unreleased). #108 limits: at most 4
+- Stream operators (#110, #108) are built (released in v0.7.0). #108 limits: at most 4
   ports or switches; switches are toggled in Properties.
-- #109 is done (flicker, one run at a time, snapshot objects), unreleased.
+- #109 is done (flicker, one run at a time, snapshot objects), released in v0.7.0.
   Undeclared scripts stay live (assumed; question 2 unanswered).
-- #111 (home screen, title bar, coloured larger icons) is done, unreleased.
-- #109: the flicker is fixed (unreleased). The application model it asks about
+- #111 (home screen, title bar, coloured larger icons) is done, released in v0.7.0.
+- #109: the flicker is fixed (released in v0.7.0). The application model it asks about
   (static vs live objects, asynchronous runs, packets) is proposed in the
   issue and awaits the maintainer's answers; #108 (data boxes) depends on it.
 
@@ -68,7 +68,7 @@ first, then the code. Architecture & milestone definitions live in
   WebKitGTK 2.52.6): the fix in v0.5.0 was never reproduced here — waiting for
   confirmation. If it persists, try `WEBKIT_DISABLE_DMABUF_RENDERER=1`; if that
   cures it, set it in `main.rs` on Linux.
-- Released in v0.6.0: script error markers (#31), go-to-definition (#30), per-object completion (#32), font weight editing (#11), unsaved-changes prompts (#106). Unreleased since v0.6.0: lines and ink move and resize (#107), Bézier paths with a pen tool and node
+- Released in v0.6.0: script error markers (#31), go-to-definition (#30), per-object completion (#32), font weight editing (#11), unsaved-changes prompts (#106). Released in v0.7.0: lines and ink move and resize (#107), Bézier paths with a pen tool and node
 editor (#89, connectors still missing; not checked: editing a rotated path, a
 path inside a prototype drawing, exporting one).
 

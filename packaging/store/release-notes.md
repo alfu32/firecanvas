@@ -9,16 +9,22 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.6.0)
+## In this release (v0.7.0)
 
-- FireCanvas now asks before unsaved changes are discarded (New, Open, closing
-  the window, quitting) and marks a changed document with `•` in the title.
-- Script errors: a failing object shows a badge and the script editor marks the
-  line. Errors thrown while a script ran were previously only logged.
-- Script editor: go to definition (F12) and find references (Shift+F12), and
-  completion of each object's declared properties, hotspots and slots.
-- The font weight of text can be edited.
-- Snap: menu entry and icon.
+- Home screen at start: new, open, recent files and three samples. File actions
+  and undo / redo are on the title bar.
+- Icons are larger and coloured by kind; View ▸ Icon colours restores the
+  single-colour set.
+- Stream operators modelled on ReactiveX, under a new Streams ribbon tab:
+  interval, switches, map, filter, scan, take, skip, distinct, pairwise,
+  buffer, delay, debounce, throttle, duplicate, log, merge, zip and combine
+  latest. At most four ports or switches per box.
+- Bézier paths: a pen tool (P) and a node editor (double-click a path).
+- Snapshot objects: `$SNAPSHOT()` makes an object run once and keep its result
+  in the file until Capture again. Each object now has one script run at a time.
+- Fixed: dragging or resizing a line or ink stroke moved only its selection box.
+- Fixed: the canvas flickered and kept a processor core busy while idle
+  (checked on a virtual display, not yet on real graphics hardware).
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs` and `db` APIs only; a script can reach the runtime's own
