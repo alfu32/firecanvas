@@ -1,0 +1,2 @@
+# Partner Center imports and exports CSV with a BOM and CRLF line ends
+packaging/store/**/*.csv -text

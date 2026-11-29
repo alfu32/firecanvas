@@ -62,3 +62,17 @@ app (1360×860, scripted KPI card + data table + inspector). When M11 window
 picking and more demo documents land, add richer captures (prototype editor,
 dark theme, script editor with Monaco) and reference them in the metainfo +
 store listings.
+
+## Microsoft Store listing (import by folder)
+
+1. `python3 -I packaging/store/msstore_artwork.py` (logos, needs inkscape) and
+   `python3 -I packaging/store/msstore_listing.py` (writes
+   `msstore/listing.csv` from `msstore-export.csv`; texts for en-us, af, ar,
+   fr, de, hu, ro, es live in the script).
+2. Partner Center ▸ the submission ▸ Store listings ▸ **Import listings** ▸
+   upload the `packaging/store/msstore` folder.
+3. Submit the `.msix` of a release that has what the listing and screenshots
+   show (v0.7.0 or later: Home screen, stream operators).
+
+The translations are machine-written and unreviewed. Screenshots (1600×900)
+were taken on Linux from the build after v0.6.0.

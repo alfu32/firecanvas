@@ -49,6 +49,8 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- #112: Store listing folder `packaging/store/msstore` is generated; awaiting
+  the maintainer's import. Needs a v0.7.0 package to match.
 - Stream operators (#110, #108) are built (unreleased). #108 limits: at most 4
   ports or switches; switches are toggled in Properties.
 - #109 next: snapshot objects that store their result in the file, and one run
