@@ -657,7 +657,8 @@ and rebuilt when the window regains focus.
 `list_commands`, `run_command`, `get_document`, `get_script_output`) go through
 `commands::run_command`, the UI's own path, with scripts running in the usual
 host and the user's stored permissions. MCP clients cannot call `permission.*`
-or `connection.*`. Raster export needs the window (`pdf` and `html` work
+or `connection.*` — which is not a security boundary while scripts are
+unsandboxed: a client that writes a script can run any code as the user. Raster export needs the window (`pdf` and `html` work
 headless). Release builds on Windows have no console: use pipes.
 
 ### 8.2 Export (M12)
