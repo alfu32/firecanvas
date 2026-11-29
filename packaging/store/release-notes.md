@@ -9,14 +9,14 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.9.0)
+## In this release (v0.9.1)
 
-- **Email box** (Data): reads one mail folder over IMAP with filters (sender,
-  subject, text, unread, age) and emits the matching messages as a set. Set up
-  the account under Objects ▸ Mail accounts. Nothing in the mailbox is changed.
-  Password or app password only (no OAuth, so Microsoft 365 does not work).
-  Tested against a stand-in server, not yet a real one.
-- The Snap package carries its Store description and links.
+- License and copyright: © 2026 alfu32 / K3D0, all rights reserved. Proprietary;
+  no right to repackage or redistribute (`LICENSE`). This replaces the
+  `MIT OR Apache-2.0` that the database crate declared in earlier versions.
+- Privacy notice: `PRIVACY.md`.
+
+Otherwise the same as v0.9.0.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `db`, `ai` and `mail` APIs only; a script can reach the
