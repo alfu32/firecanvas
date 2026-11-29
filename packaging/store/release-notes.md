@@ -9,14 +9,12 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.9.1)
+## In this release (v0.10.0)
 
-- License and copyright: © 2026 alfu32 / K3D0, all rights reserved. Proprietary;
-  no right to repackage or redistribute (`LICENSE`). This replaces the
-  `MIT OR Apache-2.0` that the database crate declared in earlier versions.
-- Privacy notice: `PRIVACY.md`.
-
-Otherwise the same as v0.9.0.
+- **Multi-line fields:** lists, rows, queries and AI tasks are edited in a text
+  area, one entry per line. Scripts declare them with `$TEXTAREA`.
+- New application icon.
+- A user guide in the repository's `README.md`.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `db`, `ai` and `mail` APIs only; a script can reach the
