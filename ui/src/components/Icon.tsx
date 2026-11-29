@@ -7,7 +7,13 @@
  * `<symbol id="icon-<name>">` on a 24px grid, stroked with `currentColor`.
  */
 
+import { toneOf } from "@/iconTones";
+
 export type IconName =
+  | "home"
+  | "history-clear"
+  | "save-as"
+  | "palette"
   | "cursor"
   | "rect"
   | "ellipse"
@@ -143,12 +149,15 @@ export interface IconProps {
 }
 
 export function Icon({ name, size = 16, className }: IconProps) {
+  // `size` is the nominal size; icons are drawn larger throughout (#111)
+  const px = Math.round(size * 1.35);
   return (
     <svg
-      width={size}
-      height={size}
+      width={px}
+      height={px}
       viewBox="0 0 24 24"
-      className={className}
+      className={className ? `fc-icon ${className}` : "fc-icon"}
+      data-tone={toneOf(name)}
       aria-hidden="true"
       focusable="false"
     >

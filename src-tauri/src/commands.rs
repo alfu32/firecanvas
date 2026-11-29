@@ -712,6 +712,11 @@ fn dispatch_command(
             }
             Ok(Value::Null)
         }
+        "history.clear" => {
+            state.history.lock().expect("history mutex poisoned").clear();
+            emit_changed(&app, &id);
+            Ok(Value::Null)
+        }
         "history.begin" => {
             state.history.lock().expect("history mutex poisoned").begin();
             Ok(Value::Null)

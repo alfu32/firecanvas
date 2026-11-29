@@ -420,6 +420,13 @@ pub fn registry() -> &'static [Command] {
                 args: serde_json::json!({}),
             },
             Command {
+                id: "history.clear".into(),
+                title: "Forget the undo steps and unsaved mark".into(),
+                icon: "history-clear".into(),
+                category: "Edit".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
                 id: "history.begin".into(),
                 title: "Begin undo group".into(),
                 icon: "history-begin".into(),

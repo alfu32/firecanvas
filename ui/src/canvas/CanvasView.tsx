@@ -636,6 +636,8 @@ export function CanvasView({
     // assigning a size clears the canvas, so only on a real change; a scaled
     // display gives fractions, which the canvas would never equal
     const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
+    // hidden (behind Home) there is nothing to paint, and nothing to copy
+    if (pw === 0 || ph === 0) return;
     for (const surface of [canvas, buffer]) {
       if (surface.width !== pw || surface.height !== ph) {
         surface.width = pw;

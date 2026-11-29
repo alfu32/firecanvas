@@ -143,8 +143,10 @@ by their stroke, shapes by their rotated box, object instances by their bounds.
 
 ### 4.1.1 Workspace layout, context menu and built-ins (M17, D-026)
 
-- **Layout** (ArtCraft style): title row (file actions, document path, theme,
-  command panel) → **ribbon** (Home / Insert / Objects / View, one
+- **Layout** (ArtCraft style, #111): **title bar** (logo, Home, New, Open,
+  Save, Save as, Export | Undo, Redo, document, command panel, theme; only
+  Home toggle and the last two on Home) → **ribbon** (Home / Insert / Streams /
+  Objects / View, one
   horizontally scrolling strip) → **left tool panel** (search + collapsible
   sections, hideable) | canvas | **inspector** (Properties, Prototypes).
 - **One action list** (`ui/src/actions.ts`) feeds the ribbon, the tool panel
@@ -165,6 +167,13 @@ by their stroke, shapes by their rotated box, object instances by their bounds.
   declared-property table, base drawing.
 - Property wire shape (`kind: {kind}`, lowercase scope/hotspot mode) is
   normalised only in `ui/src/prototypes/api.ts`.
+
+- **Home screen** (shown at start; Esc returns): New / Open, recent files (kept
+  by the webview) and samples built with ordinary commands (`samples.ts`),
+  followed by `history.clear` so an untouched sample is not unsaved work.
+- **Icons** are drawn 1.35× their nominal size, tinted by kind
+  (`iconTones.ts`, `--tone-*` per theme); View ▸ Icon colours switches to the
+  single-colour set.
 
 ### 4.3 Undo / redo (D-032)
 

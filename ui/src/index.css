@@ -128,3 +128,40 @@
     @apply font-sans;
     }
 }
+/* Icons (#111): sober tones by kind in the coloured style; `data-icons="mono"`
+   keeps the single-colour set. */
+:root {
+  --tone-file: #2f6fb5;
+  --tone-draw: #3d63a8;
+  --tone-edit: #7a6a4f;
+  --tone-remove: #b0463f;
+  --tone-object: #75579e;
+  --tone-data: #2f7d55;
+  --tone-stream: #1f7a86;
+  --tone-shape: #4a6f93;
+  --tone-view: #61707f;
+}
+.dark {
+  --tone-file: #7db3ea;
+  --tone-draw: #8fb0ec;
+  --tone-edit: #d3bd8f;
+  --tone-remove: #e58d85;
+  --tone-object: #b99fe0;
+  --tone-data: #79c79c;
+  --tone-stream: #6cc5d0;
+  --tone-shape: #96bbdd;
+  --tone-view: #a9b6c3;
+}
+:root:not([data-icons="mono"]) {
+  .fc-icon[data-tone="file"] { color: var(--tone-file); }
+  .fc-icon[data-tone="draw"] { color: var(--tone-draw); }
+  .fc-icon[data-tone="edit"] { color: var(--tone-edit); }
+  .fc-icon[data-tone="remove"] { color: var(--tone-remove); }
+  .fc-icon[data-tone="object"] { color: var(--tone-object); }
+  .fc-icon[data-tone="data"] { color: var(--tone-data); }
+  .fc-icon[data-tone="stream"] { color: var(--tone-stream); }
+  .fc-icon[data-tone="shape"] { color: var(--tone-shape); }
+  .fc-icon[data-tone="view"] { color: var(--tone-view); }
+  /* on a filled button the label colour keeps the contrast */
+  [data-slot="button"][data-variant="default"] .fc-icon { color: inherit; }
+}

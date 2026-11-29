@@ -33,7 +33,10 @@ import { ContextMenu, type MenuItem } from "@/components/ContextMenu";
 import { DataDialog } from "@/components/DataDialog";
 import { PermissionBar } from "@/components/PermissionBar";
 import { LeftPanel } from "@/components/LeftPanel";
-import { Ribbon } from "@/components/Ribbon";
+import { HomeScreen } from "@/components/HomeScreen";
+import { Ribbon, TitleBar } from "@/components/Ribbon";
+import { forget, loadRecent, remember } from "@/recent";
+import { SAMPLES } from "@/samples";
 import { EditContextBar } from "@/components/EditContextBar";
 import { Inspector } from "@/components/Inspector";
 import { PrototypeEditorDialog } from "@/components/PrototypeEditorDialog";
@@ -81,6 +84,8 @@ function mergeFrame(frames: ScriptFrameState[], next: ScriptFrameState): ScriptF
   out[i] = next;
   return out;
 }
+
+const ICONS_KEY = "firecanvas-icons";
 
 const confirmDiscard = () =>
   ask("The document has unsaved changes. Discard them?", {
@@ -274,9 +279,28 @@ export function App() {
   /** Late-bound: the duplicate action is declared with the shared actions. */
   const duplicateRef = useRef<(() => void) | null>(null);
 
+  // ---- Home screen (shown at start), recent files and icon style (#111)
+  const [home, setHome] = useState(true);
+  const [homeError, setHomeError] = useState<string | null>(null);
+  const [recent, setRecent] = useState(loadRecent);
+  const openedPath = snapshot?.path;
+  useEffect(() => {
+    if (openedPath) setRecent((list) => remember(list, openedPath));
+  }, [openedPath]);
+  const [colouredIcons, setColouredIcons] = useState(() => localStorage.getItem(ICONS_KEY) !== "mono");
+  useEffect(() => {
+    document.documentElement.dataset.icons = colouredIcons ? "colour" : "mono";
+    localStorage.setItem(ICONS_KEY, colouredIcons ? "colour" : "mono");
+  }, [colouredIcons]);
+
   // ---- the ONE key handler: dispatch over the keybinding table (5.11)
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
+      // on Home the hidden drawing takes no keys; Escape returns to it
+      if (home && !(ev.ctrlKey && ev.shiftKey)) {
+        if (ev.key === "Escape" && !ev.defaultPrevented) setHome(false);
+        return;
+      }
       const el = ev.target as HTMLElement | null;
       const inTextField =
         !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
@@ -306,7 +330,7 @@ export function App() {
       window.removeEventListener("keydown", onKeyDown);
       stopListening();
     };
-  }, [snapshot, reload, tool, editContextId, closeEditContext, selectedInstances]);
+  }, [snapshot, reload, tool, editContextId, closeEditContext, selectedInstances, home]);
 
   // ---- world point at the viewport center (placement for created entities)
   const placement = useMemo(() => {
@@ -358,18 +382,27 @@ export function App() {
   const dispatch = useCallback(
     (commandId: string, args?: unknown) => {
       const replaces = commandId === "document.new" || commandId === "document.open";
-      void (replaces && unsavedRef.current ? confirmDiscard() : Promise.resolve(true))
-        .then(async (go) => {
-          if (go) await run();
-        })
-        .catch((err) => console.error(`command ${commandId} failed:`, err));
+      setHomeError(null);
       const run = () =>
         runCommand(commandId, args)
         .then(() => {
           // a different document: the UI's edit context is stale
           if (commandId === "document.new" || commandId === "document.open") setEditContextId(null);
           refreshAll();
+          // a new or opened document is what one wants to see
+          if (replaces) setHome(false);
         });
+      const done = (replaces && unsavedRef.current ? confirmDiscard() : Promise.resolve(true))
+        .then(async (go) => {
+          if (go) await run();
+          return go;
+        })
+        .catch((err) => {
+          console.error(`command ${commandId} failed:`, err);
+          setHomeError(String(err));
+          return false;
+        });
+      return done;
     },
     [refreshAll],
   );
@@ -503,6 +536,10 @@ export function App() {
         ...(snapshot?.document.instances ?? []).map((n) => selectionTarget("instance", n.id)),
       ],
       dispatch,
+      home,
+      toggleHome: () => setHome((open) => !open),
+      colouredIcons,
+      toggleIconStyle: () => setColouredIcons((on) => !on),
       select,
       duplicate: () => duplicate(targets),
       deleteSelection: () => deleteTargets(targets),
@@ -611,7 +648,35 @@ export function App() {
   return (
     <TooltipProvider delayDuration={200}>
       <div className="flex h-screen flex-col">
-        <Ribbon groups={groups} title={`${snapshot?.path ?? "untitled"}${snapshot?.unsaved ? " •" : ""}`} />
+        <TitleBar groups={groups} home={home} title={`${snapshot?.path ?? "untitled"}${snapshot?.unsaved ? " •" : ""}`} />
+        {home && (
+          <HomeScreen
+            documentName={snapshot?.path?.split(/[\\/]/).pop() ?? "untitled"}
+            actions={groups.file.actions}
+            recent={recent}
+            samples={SAMPLES}
+            error={homeError}
+            onBack={() => setHome(false)}
+            onOpenRecent={(path) =>
+              void dispatch("document.open", { path }).then((opened) => {
+                // a file that no longer opens leaves the list
+                if (!opened) setRecent((list) => forget(list, path));
+              })
+            }
+            onSample={(sample) =>
+              void dispatch("document.new").then(async (go) => {
+                if (!go) return;
+                await sample.build();
+                // an example as built is not unsaved work
+                await runCommand("history.clear");
+                refreshAll();
+              })
+            }
+          />
+        )}
+        {/* the workspace stays mounted behind Home */}
+        <div className={home ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
+        <Ribbon groups={groups} />
         <PermissionBar
           requests={snapshot?.permissions?.pending ?? []}
           onAnswer={(command, request) => dispatch(command, { grant: request.grant })}
@@ -674,6 +739,7 @@ export function App() {
           </ResizablePanelGroup>
         </div>
         <StatusBar snapshot={snapshot} selected={selectionTargets.length} prototypes={prototypes.length} />
+        </div>
         {menu && <ContextMenu x={menu.x} y={menu.y} sections={menuSections(menu)} onClose={closeMenu} />}
         <CommandPanelDialog
           openState={paletteOpen}

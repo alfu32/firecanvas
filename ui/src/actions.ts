@@ -82,6 +82,10 @@ export interface ActionContext {
   nextTheme: () => void;
   leftPanel: boolean;
   toggleLeftPanel: () => void;
+  home: boolean;
+  toggleHome: () => void;
+  colouredIcons: boolean;
+  toggleIconStyle: () => void;
 }
 
 /** A built-in shape's own icon (`shape-<library key>` in the sprite). */
@@ -104,6 +108,7 @@ export function buildActionGroups(ctx: ActionContext) {
     id: "file",
     label: "File",
     actions: [
+      { id: "file.home", label: "Home", icon: "home", title: "Home screen", active: ctx.home, run: ctx.toggleHome },
       { id: "document.new", label: "New", icon: "new", title: "New document", run: () => ctx.dispatch("document.new") },
       {
         id: "document.open",
@@ -126,6 +131,16 @@ export function buildActionGroups(ctx: ActionContext) {
             if (path) ctx.dispatch("document.save", { path });
           });
         },
+      },
+      {
+        id: "document.saveAs",
+        label: "Save as",
+        icon: "save-as",
+        title: "Save under another name",
+        run: () =>
+          void saveFileDialog({ filters: FILTERS, defaultPath: ctx.path ?? "untitled.fcx" }).then((path) => {
+            if (path) ctx.dispatch("document.save", { path });
+          }),
       },
       { id: "document.export", label: "Export", icon: "export", title: "Export as PNG, JPEG, GIF, PDF or HTML", run: ctx.exportDocument },
       { id: "document.undo", label: "Undo", icon: "undo", title: "Undo (Ctrl+Z)", disabled: !ctx.canUndo, run: () => ctx.dispatch("document.undo") },
@@ -270,6 +285,14 @@ export function buildActionGroups(ctx: ActionContext) {
         icon: ctx.theme === "dark" ? "moon" : ctx.theme === "light" ? "sun" : "monitor",
         title: `App theme: ${ctx.theme} (click to cycle; the canvas stays white)`,
         run: ctx.nextTheme,
+      },
+      {
+        id: "view.iconStyle",
+        label: "Icon colours",
+        icon: "palette",
+        title: "Coloured or single-colour icons",
+        active: ctx.colouredIcons,
+        run: ctx.toggleIconStyle,
       },
       { id: "ui.commandPanel", label: "Commands", icon: "command", title: "Command panel (Ctrl+Shift+P)", run: ctx.openCommands },
     ],

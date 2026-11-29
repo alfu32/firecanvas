@@ -7,6 +7,7 @@
 import { useState } from "react";
 
 import type { ActionGroup, buildActionGroups, UiAction } from "@/actions";
+import logo from "@/assets/logo.png";
 import { Icon } from "@/components/Icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -37,22 +38,41 @@ function pick(group: ActionGroup, ...ids: string[]): UiAction[] {
   return group.actions.filter((a) => ids.includes(a.id));
 }
 
-export function Ribbon({ groups, title }: { groups: Groups; title: string }) {
+/**
+ * The title bar: logo and Home, then (away from Home) the file actions and
+ * undo / redo, the document name, and the command search and theme.
+ */
+export function TitleBar({ groups, title, home }: { groups: Groups; title: string; home: boolean }) {
+  const buttons = (...ids: string[]) =>
+    pick(groups.file, ...ids).map((a) => <IconButton key={a.id} action={a} />);
+  return (
+    <div className="flex h-11 shrink-0 items-center gap-1 border-b bg-background px-2">
+      <img src={logo} alt="FireCanvas" className="mr-1 size-7" />
+      {buttons("file.home")}
+      {!home && (
+        <>
+          <Divider />
+          {buttons("document.new", "document.open", "document.save", "document.saveAs", "document.export")}
+          <Divider />
+          {buttons("document.undo", "document.redo")}
+        </>
+      )}
+      <span className="min-w-0 flex-1 truncate px-3 text-center font-mono text-[11px] text-muted-foreground">
+        {title}
+      </span>
+      {pick(groups.view, "ui.commandPanel", "view.theme").map((a) => (
+        <IconButton key={a.id} action={a} />
+      ))}
+    </div>
+  );
+}
+
+const Divider = () => <span className="mx-1 h-5 border-l" />;
+
+export function Ribbon({ groups }: { groups: Groups }) {
   const [tab, setTab] = useState<Tab>("Home");
   return (
     <header className="shrink-0 border-b bg-background">
-      <div className="flex h-9 items-center gap-1 border-b px-2">
-        <span className="mr-2 text-xs font-semibold">FireCanvas</span>
-        {groups.file.actions.map((a) => (
-          <IconButton key={a.id} action={a} />
-        ))}
-        <span className="min-w-0 flex-1 truncate px-3 text-center font-mono text-[11px] text-muted-foreground">
-          {title}
-        </span>
-        {pick(groups.view, "view.theme", "ui.commandPanel").map((a) => (
-          <IconButton key={a.id} action={a} />
-        ))}
-      </div>
       <nav className="flex gap-0.5 px-2 pt-1" role="tablist">
         {TABS.map((t) => (
           <button
@@ -71,7 +91,7 @@ export function Ribbon({ groups, title }: { groups: Groups; title: string }) {
         ))}
       </nav>
       <div
-        className="flex h-[84px] items-stretch overflow-x-auto overflow-y-hidden bg-muted/40 px-1 [scrollbar-width:thin]"
+        className="flex h-[96px] items-stretch overflow-x-auto overflow-y-hidden bg-muted/40 px-1 [scrollbar-width:thin]"
         // long strips scroll horizontally with the ordinary mouse wheel
         onWheel={(ev) => (ev.currentTarget.scrollLeft += ev.deltaY)}
       >
@@ -101,7 +121,7 @@ function RibbonButton({ action }: { action: UiAction }) {
           aria-disabled={action.disabled}
           onClick={() => !action.disabled && action.run()}
           className={cn(
-            "flex h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-md px-1.5",
+            "flex h-14 min-w-16 flex-col items-center justify-center gap-0.5 rounded-md px-1.5",
             action.disabled ? "opacity-40" : "hover:bg-accent",
             action.active && "bg-accent ring-1 ring-ring/60",
           )}
@@ -123,8 +143,9 @@ function IconButton({ action }: { action: UiAction }) {
           type="button"
           aria-label={action.label}
           aria-disabled={action.disabled}
+          aria-pressed={action.active}
           onClick={() => !action.disabled && action.run()}
-          className={cn("rounded-md p-1.5", action.disabled ? "opacity-40" : "hover:bg-accent")}
+          className={cn("rounded-md p-1.5", action.disabled ? "opacity-40" : "hover:bg-accent", action.active && "bg-accent")}
         >
           <Icon name={action.icon} size={15} />
         </button>
