@@ -21,15 +21,15 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      showgrid="false"
-     inkscape:zoom="0.32593203"
-     inkscape:cx="782.37171"
-     inkscape:cy="602.88643"
-     inkscape:window-width="1880"
-     inkscape:window-height="1043"
-     inkscape:window-x="0"
-     inkscape:window-y="0"
-     inkscape:window-maximized="1"
-     inkscape:current-layer="g95" />
+     inkscape:zoom="0.11523437"
+     inkscape:cx="169.22034"
+     inkscape:cy="347.11865"
+     inkscape:window-width="1759"
+     inkscape:window-height="878"
+     inkscape:window-x="50"
+     inkscape:window-y="50"
+     inkscape:window-maximized="0"
+     inkscape:current-layer="g87" />
   <defs
      id="defs27">
     <linearGradient
@@ -49,12 +49,12 @@
          offset="0.5"
          stop-color="#ff6a13"
          id="stop4"
-         style="stop-color:#4d13ff;stop-opacity:0.8253963;" />
+         style="stop-color:#4d13ff;stop-opacity:1;" />
       <stop
          offset="1"
          stop-color="#ffc21a"
          id="stop6"
-         style="stop-color:#1af4ff;stop-opacity:0.39850938;" />
+         style="stop-color:#1af4ff;stop-opacity:1;" />
     </linearGradient>
     <linearGradient
        id="core"
@@ -68,19 +68,21 @@
          offset="0"
          stop-color="#ffb000"
          id="stop9"
-         style="stop-color:#f6ff00;stop-opacity:0.62972283;" />
+         style="stop-color:#353800;stop-opacity:1;" />
       <stop
          offset="1"
          stop-color="#fff3a6"
          id="stop11"
-         style="stop-color:#aeffa6;stop-opacity:0.64763635;" />
+         style="stop-color:#000000;stop-opacity:1;" />
     </linearGradient>
     <linearGradient
        id="night"
-       x1="0"
-       y1="0"
-       x2="0"
-       y2="1">
+       x1="64"
+       y1="64"
+       x2="64"
+       y2="960"
+       gradientUnits="userSpaceOnUse"
+       gradientTransform="matrix(0.8434847,0,0,0.8434847,10.016979,150.25469)">
       <stop
          offset="0"
          stop-color="#2a3042"
@@ -119,205 +121,15 @@
   </defs>
   <rect
      x="64"
-     y="64"
-     width="896"
-     height="896"
-     rx="200"
+     y="204.23772"
+     width="755.76227"
+     height="755.76227"
+     rx="168.69695"
      fill="url(#night)"
-     id="rect29" />
+     id="rect29"
+     style="fill:url(#night);stroke-width:0.843485" />
   <g
-     clip-path="url(#card)"
-     id="g79"
-     transform="translate(14.800102,-60.452057)">
-    <path
-       id="rect31"
-       style="fill:#fbf7ef"
-       d="M 512,410 H 874 V 880 H 512 Z"
-       sodipodi:nodetypes="ccccc" />
-    <rect
-       x="512"
-       y="410"
-       width="362"
-       height="112"
-       fill="#334155"
-       id="rect43" />
-    <path
-       d="M 512,612 H 874"
-       stroke="#94a3b8"
-       stroke-width="12"
-       id="path45" />
-    <path
-       d="M 512,702 H 874"
-       stroke="#94a3b8"
-       stroke-width="12"
-       id="path47" />
-    <path
-       d="M 512,792 H 874"
-       stroke="#94a3b8"
-       stroke-width="12"
-       id="path49" />
-    <path
-       d="M 632,522 V 880 M 754,522 v 358"
-       stroke="#94a3b8"
-       stroke-width="12"
-       id="path51" />
-    <rect
-       x="540"
-       y="550"
-       width="62"
-       height="26"
-       rx="13"
-       fill="#475569"
-       id="rect53" />
-    <rect
-       x="662"
-       y="550"
-       width="50"
-       height="26"
-       rx="13"
-       fill="#475569"
-       id="rect55" />
-    <rect
-       x="782"
-       y="550"
-       width="58"
-       height="26"
-       rx="13"
-       fill="#475569"
-       id="rect57" />
-    <rect
-       x="540"
-       y="640"
-       width="62"
-       height="26"
-       rx="13"
-       fill="#475569"
-       id="rect59" />
-    <rect
-       x="662"
-       y="640"
-       width="50"
-       height="26"
-       rx="13"
-       fill="#475569"
-       id="rect61" />
-    <rect
-       x="782"
-       y="640"
-       width="58"
-       height="26"
-       rx="13"
-       fill="#475569"
-       id="rect63" />
-    <rect
-       x="540"
-       y="730"
-       width="62"
-       height="26"
-       rx="13"
-       fill="#475569"
-       id="rect65" />
-    <rect
-       x="662"
-       y="730"
-       width="50"
-       height="26"
-       rx="13"
-       fill="#475569"
-       id="rect67" />
-    <rect
-       x="782"
-       y="730"
-       width="58"
-       height="26"
-       rx="13"
-       fill="#475569"
-       id="rect69" />
-    <rect
-       x="540"
-       y="820"
-       width="62"
-       height="26"
-       rx="13"
-       fill="#475569"
-       id="rect71" />
-    <rect
-       x="662"
-       y="820"
-       width="50"
-       height="26"
-       rx="13"
-       fill="#475569"
-       id="rect73" />
-    <rect
-       x="782"
-       y="820"
-       width="58"
-       height="26"
-       rx="13"
-       fill="#475569"
-       id="rect75" />
-    <path
-       d="M 512,410 V 880"
-       stroke="#1e293b"
-       stroke-width="12"
-       id="path77" />
-  </g>
-  <g
-     clip-path="url(#card)"
-     id="g453"
-     transform="translate(14.800102,-238.45206)">
-    <path
-       id="rect405"
-       style="fill:#fbf7ef"
-       d="M 150,410 H 512 V 880 H 150 Z"
-       sodipodi:nodetypes="ccccc" />
-    <rect
-       x="196"
-       y="700"
-       width="64"
-       height="130"
-       rx="10"
-       fill="#60a5fa"
-       id="rect407" />
-    <rect
-       x="284"
-       y="600"
-       width="64"
-       height="230"
-       rx="10"
-       fill="#3b82f6"
-       id="rect409" />
-    <rect
-       x="372"
-       y="650"
-       width="64"
-       height="180"
-       rx="10"
-       fill="#60a5fa"
-       id="rect411" />
-    <path
-       d="m 200,640 100,-120 82,46 86,-98"
-       fill="none"
-       stroke="#1e3a8a"
-       stroke-width="22"
-       stroke-linecap="round"
-       stroke-linejoin="round"
-       id="path413" />
-    <path
-       d="M 188,836 H 478"
-       stroke="#1e293b"
-       stroke-width="12"
-       stroke-linecap="round"
-       id="path415" />
-    <path
-       d="M 512,410 V 880"
-       stroke="#1e293b"
-       stroke-width="12"
-       id="path451" />
-  </g>
-  <g
-     transform="matrix(-0.9074847,-0.87634779,0.87634779,-0.9074847,301.30759,815.60936)"
+     transform="matrix(-0.9074847,-0.87634779,0.87634779,-0.9074847,301.44485,706.70386)"
      id="g95">
     <g
        transform="matrix(0.48,0,0,0.48,-152.64,0)"
@@ -334,7 +146,12 @@
          style="fill:url(#core)" />
     </g>
     <path
-       d="M -86,334.96 H 86 l -16,112 H -70 Z"
+       d="M -62,446.96 H 62 l -28,214 a 34,34 0 0 1 -68,0 z"
+       fill="#c2410c"
+       id="path93"
+       style="fill:#000a8d;fill-opacity:1;stroke:#aaaaaa;stroke-opacity:1;stroke-width:15.85348601;stroke-dasharray:none" />
+    <path
+       d="M -86.000004,334.96 H 86 l -16,112 H -70.000001 Z"
        fill="#d6dbe6"
        id="path89" />
     <path
@@ -342,10 +159,5 @@
        stroke="#8b95a9"
        stroke-width="12"
        id="path91" />
-    <path
-       d="M -62,446.96 H 62 l -28,214 a 34,34 0 0 1 -68,0 z"
-       fill="#c2410c"
-       id="path93"
-       style="fill:#f60072;fill-opacity:1" />
   </g>
 </svg>
