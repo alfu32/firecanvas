@@ -196,6 +196,7 @@ export function PrototypeEditorDialog({ open, onOpenChange, prototype, frame, on
                   <UiEditor
                     value={work.source}
                     height="100%"
+                    declares={work}
                     onChange={(v) => patch({ source: v })}
                     // the error belongs to the saved source
                     problem={work.source === prototype?.source ? problemOf(frame?.error) : null}

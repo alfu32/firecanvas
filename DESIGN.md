@@ -650,6 +650,10 @@ to the canvas; the snapshot mirrors them (`ui/src/canvas/camera.ts`), so an
 older snapshot never moves the view. The drawing surface is kept in main memory
 and rebuilt when the window regains focus.
 
+**Script editor.** Monaco completes from `firecanvas.d.ts` plus declarations
+generated from the open object's interface (`ui/src/uirender/scriptTypes.ts`);
+F12 peeks API declarations.
+
 **Script errors.** A script is imported as written (a `.tsx` file whose first
 line also carries the JSX pragma), so error positions are source positions. A
 failing object shows a badge on the canvas; the prototype editor marks the line

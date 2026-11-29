@@ -9,10 +9,13 @@ import { db, fs, http, xml } from "../../script-runtime/src/bridge";
 import { declarationGlobals } from "../../script-runtime/src/declare";
 import { graph } from "../../script-runtime/src/graph";
 import { model } from "../../script-runtime/src/model";
+import { scriptTypes } from "../src/uirender/scriptTypes";
 
 const root = new URL("../../script-runtime/", import.meta.url).pathname;
 
-function diagnose(source: string): string[] {
+function diagnose(source: string, lib = ""): string[] {
+  // the editor adds an object's interface as a second, global declaration file
+  const files: Record<string, string> = { "/sample.ts": source, "/object.d.ts": lib };
   const options: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.ESNext,
@@ -24,10 +27,10 @@ function diagnose(source: string): string[] {
   const host = ts.createCompilerHost(options);
   const read = host.getSourceFile.bind(host);
   host.getSourceFile = (name, version, ...rest) =>
-    name === "/sample.ts" ? ts.createSourceFile(name, source, version) : read(name, version, ...rest);
+    name in files ? ts.createSourceFile(name, files[name], version) : read(name, version, ...rest);
   const exists = host.fileExists.bind(host);
-  host.fileExists = (name) => name === "/sample.ts" || exists(name);
-  const program = ts.createProgram([`${root}firecanvas.d.ts`, "/sample.ts"], options, host);
+  host.fileExists = (name) => name in files || exists(name);
+  const program = ts.createProgram([`${root}firecanvas.d.ts`, ...Object.keys(files)], options, host);
   return ts
     .getPreEmitDiagnostics(program)
     .map((d) => `${d.file?.fileName.split("/").pop()}: ${ts.flattenDiagnosticMessageText(d.messageText, "\n")}`);
@@ -50,6 +53,20 @@ describe("firecanvas.d.ts", () => {
     const fields = [...body.matchAll(/^ {4}([a-z]+)(?::|,)/gm)].map((m) => m[1]);
     expect(fields.length).toBeGreaterThan(18);
     expect(diagnose(`export const use = (args: HookArgs) => [${fields.map((f) => `args.${f}`)}, args.changed, args.ui];`)).toEqual([]);
+  });
+
+  test("an object's declared names are typed", () => {
+    const declared = scriptTypes({
+      properties: [
+        { key: "width", label: "Width */ x", kind: "number", default: 1, scope: "Instance" },
+        { key: "mode", label: "Mode", kind: "enum", default: "a", scope: "Instance", options: ["a", "b"] },
+      ],
+      hotspots: [{ key: "tail", label: "Tail", reference: [0, 0], mode: "Instance" }],
+      slots: [{ key: "total", label: "Total", direction: "output", scope: "Instance", default: null }],
+    });
+    const use = (body: string) => diagnose(`export const f = (args: HookArgs) => { ${body} };`, declared);
+    expect(use("const n: number = args.properties.width; args.outputs.total = n; args.hotspots.tail.current; args.properties.other;")).toEqual([]);
+    expect(use('args.properties.mode === "c";').join()).toContain("no overlap");
   });
 
   test("a typical object script type-checks, and mistakes are reported", () => {

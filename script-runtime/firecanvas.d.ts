@@ -164,6 +164,20 @@ interface HotspotValue {
   operation?: "move" | "scale" | "rotate" | "stretch" | null;
 }
 
+/** The object's declared names; the editor fills these in per object. */
+interface ScriptProperties {
+  [id: string]: any;
+}
+interface ScriptHotspots {
+  [id: string]: HotspotValue;
+}
+interface ScriptInputs {
+  [id: string]: any;
+}
+interface ScriptOutputs {
+  [id: string]: any;
+}
+
 /** What every hook receives. */
 interface HookArgs {
   /** This instance's id. */
@@ -184,13 +198,13 @@ interface HookArgs {
   self: any;
   prototype: { id: string; name: string } | null;
   /** Declared property values, by id. */
-  properties: Record<string, any>;
+  properties: ScriptProperties;
   /** Declared hotspots, by id. */
-  hotspots: Record<string, HotspotValue>;
+  hotspots: ScriptHotspots;
   /** Input slot values: the linked output, else the value set by hand. */
-  inputs: Record<string, any>;
+  inputs: ScriptInputs;
   /** Assign here to publish output slot values. */
-  outputs: Record<string, any>;
+  outputs: ScriptOutputs;
   /** Why this `onUpdate` runs, when a property, hotspot or input changed. */
   changed?: { property?: string; hotspot?: string; slot?: string; key?: string; value?: unknown };
   /** Component panel state (`onUiChanged`). */

@@ -14,6 +14,7 @@ import TypeScriptWorker from "monaco-editor/esm/vs/language/typescript/ts.worker
 import { useEffect, useState } from "react";
 
 import type { ScriptProblem } from "@/uirender/problem";
+import { scriptTypes, type ScriptInterface } from "@/uirender/scriptTypes";
 
 // the injected script API, as the script runtime documents it
 import scriptApi from "../../../script-runtime/firecanvas.d.ts?raw";
@@ -72,12 +73,20 @@ export interface UiEditorProps {
   height?: number | string;
   readOnly?: boolean;
   onChange?: (value: string) => void;
+  /** The object's declared interface, for completion. */
+  declares?: ScriptInterface;
   /** A run-time error to mark on its line. */
   problem?: ScriptProblem | null;
 }
 
 export function UiEditor(props: UiEditorProps) {
   const [model, setModel] = useState<monaco.editor.ITextModel | null>(null);
+  const declared = props.declares ? scriptTypes(props.declares) : "";
+  useEffect(() => {
+    if (!declared) return;
+    const lib = monaco.languages.typescript.typescriptDefaults.addExtraLib(declared, "file:///object-interface.d.ts");
+    return () => lib.dispose();
+  }, [declared]);
   useEffect(() => {
     if (!model || model.isDisposed()) return;
     const p = props.problem;
