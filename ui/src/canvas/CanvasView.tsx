@@ -281,6 +281,7 @@ export function CanvasView({
     onCommandRun,
   });
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const bufferRef = useRef<HTMLCanvasElement | null>(null);
   const [viewport, setViewport] = useState({ width: 800, height: 600 });
   const [camera, setCamera] = useState({ pan_x: 0, pan_y: 0, zoom: 1 });
   const [dashPhase, setDashPhase] = useState(0);
@@ -438,16 +439,16 @@ export function CanvasView({
     };
   }, []);
 
-  // ---- animated dash for selection outlines & creation previews
+  // ---- animated dash for selection outlines & creation previews. The canvas
+  // is repainted only while something dashed is on it: otherwise only changes
+  // of what it shows repaint it (#109).
+  const animating =
+    (snapshot?.selection.length ?? 0) > 0 || (selectedInstances?.length ?? 0) > 0 || !!marquee || !!creation || !!insertCursor;
   useEffect(() => {
-    let raf = 0;
-    const tick = () => {
-      setDashPhase((p) => (p + 0.35) % 1000);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, []);
+    if (!animating) return;
+    const timer = setInterval(() => setDashPhase((p) => (p + 1.7) % 1000), 80);
+    return () => clearInterval(timer);
+  }, [animating]);
 
   // ---- apply the live editing preview to an entity (draw-time only)
   const applyPreview = useCallback(
@@ -622,15 +623,24 @@ export function CanvasView({
     if (!canvas) return;
     // kept in main memory: a GPU-backed canvas can turn black in WebKitGTK
     // after the window loses focus, and then ignores further drawing (#104)
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return;
+    const screen = canvas.getContext("2d", { willReadFrequently: true });
+    // everything is drawn off screen and copied in one go, so that a frame is
+    // never shown half painted (#109)
+    const buffer = (bufferRef.current ??= document.createElement("canvas"));
+    const ctx = buffer.getContext("2d", { willReadFrequently: true });
+    if (!screen || !ctx) return;
 
     const dpr = window.devicePixelRatio || 1;
     const w = viewport.width;
     const h = viewport.height;
-    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
+    // assigning a size clears the canvas, so only on a real change; a scaled
+    // display gives fractions, which the canvas would never equal
+    const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
+    for (const surface of [canvas, buffer]) {
+      if (surface.width !== pw || surface.height !== ph) {
+        surface.width = pw;
+        surface.height = ph;
+      }
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
@@ -856,6 +866,8 @@ export function CanvasView({
     if (tool === "insert" && insertPrototype && insertCursor) {
       drawInsertPreview(ctx, insertPrototype.drawing ?? [], insertCursor, camera, dashPhase);
     }
+    screen.setTransform(1, 0, 0, 1, 0, 0);
+    screen.drawImage(buffer, 0, 0);
   }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag, textEdit, handleBox, surface, paths.version]);
 
   // ---- debounced camera sync to backend

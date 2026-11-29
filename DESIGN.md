@@ -648,7 +648,9 @@ user in the webview's storage, refusing a combination already in use.
 point* (ring with cross hairs, dashed line to the handle). Pan and zoom belong
 to the canvas; the snapshot mirrors them (`ui/src/canvas/camera.ts`), so an
 older snapshot never moves the view. The drawing surface is kept in main memory
-and rebuilt when the window regains focus.
+and rebuilt when the window regains focus. Frames are drawn off screen and
+copied in one go, and the canvas repaints only when what it shows changes (a
+timer animates selection outlines while there are any).
 
 **Script editor.** Monaco completes from `firecanvas.d.ts` plus declarations
 generated from the open object's interface (`ui/src/uirender/scriptTypes.ts`);

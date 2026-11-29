@@ -49,6 +49,10 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- #109: the flicker is fixed (unreleased). The application model it asks about
+  (static vs live objects, asynchronous runs, packets) is proposed in the
+  issue and awaits the maintainer's answers; #108 (data boxes) depends on it.
+
 - v0.5.0 is released. Its snap is revision 1 on the `edge` channel of the
   private `firecanvas` snap (#72); it has never been installed or run. After
   testing, release it to `stable`. It has no menu entry or icon: `snap/gui/`
