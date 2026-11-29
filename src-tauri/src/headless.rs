@@ -32,7 +32,7 @@ const USAGE: &str = "FireCanvas
 /// Commands an agent may not call: they widen what scripts, or a connection
 /// test, may reach. Only the user grants that.
 fn denied_to_agents(id: &str) -> bool {
-    id.starts_with("permission.") || id.starts_with("connection.") || id.starts_with("ai.")
+    id.starts_with("permission.") || id.starts_with("connection.") || id.starts_with("ai.") || id.starts_with("mail.")
 }
 
 struct Headless {
@@ -68,6 +68,8 @@ impl Session {
                 Some(config.join("firecanvas").join("permissions.json"));
             state.ai.lock().expect("ai mutex poisoned").store =
                 Some(config.join("firecanvas").join("ai-accounts.json"));
+            state.mail.lock().expect("mail mutex poisoned").store =
+                Some(config.join("firecanvas").join("mail-accounts.json"));
         }
         if let Some(path) = path {
             crate::ops::open_document(&state, std::path::Path::new(path))?;
@@ -540,6 +542,95 @@ mod tests {
         assert!(!session.document().to_string().contains("sk-test"), "the key is not in the document");
         assert!(!session.script_output().to_string().contains("sk-test"));
         assert!(!session.run("ai.account.list", json!({})).unwrap().to_string().contains("sk-test"));
+    }
+
+    /// A tiny IMAP server for one mailbox with one message.
+    fn stand_in_mailbox() -> (u16, std::sync::mpsc::Receiver<String>) {
+        use std::io::{BufRead, BufReader, Read};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (sent, received) = std::sync::mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut write = stream.unwrap();
+                let mut read = BufReader::new(write.try_clone().unwrap());
+                write.write_all(b"* OK stand-in ready\r\n").unwrap();
+                let mut command = String::new();
+                loop {
+                    let mut line = String::new();
+                    if read.read_line(&mut line).unwrap_or(0) == 0 {
+                        break;
+                    }
+                    let literal = line.trim_end().strip_suffix('}').and_then(|l| l.rsplit_once('{')).and_then(|(_, n)| n.parse::<usize>().ok());
+                    command.push_str(&line);
+                    if let Some(n) = literal {
+                        write.write_all(b"+ go on\r\n").unwrap();
+                        let mut data = vec![0; n];
+                        read.read_exact(&mut data).unwrap();
+                        command.push_str(&String::from_utf8_lossy(&data));
+                        continue;
+                    }
+                    let tag = command.split(' ').next().unwrap().to_string();
+                    sent.send(command.clone()).ok();
+                    if command.contains("UID SEARCH") {
+                        write.write_all(b"* SEARCH 7\r\n").unwrap();
+                    } else if command.contains("UID FETCH") {
+                        let mail = "From: Ana <ana@example.com>\r\nSubject: Quarterly figures\r\n\r\nThe figures are ready.\r\n";
+                        write!(write, "* 1 FETCH (UID 7 FLAGS () BODY[]<0> {{{}}}\r\n{mail})\r\n", mail.len()).unwrap();
+                    }
+                    write!(write, "{tag} OK done\r\n").unwrap();
+                    command.clear();
+                }
+            }
+        });
+        (port, received)
+    }
+
+    #[test]
+    fn the_email_box_asks_permission_then_emits_the_matching_set() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let (port, received) = stand_in_mailbox();
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        // never the real user's account file
+        session.state.mail.lock().unwrap().store = None;
+        session
+            .run("mail.account.save", json!({ "name": "test", "host": "127.0.0.1", "port": port, "user": "me", "password": "pw-secret" }))
+            .unwrap();
+        let prototype = session.run("prototype.library.import", json!({ "key": "email" })).unwrap()["prototypeId"].clone();
+        let mailbox = session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone();
+        session.run("prototype.property.set", json!({ "instanceId": mailbox, "key": "subject", "value": "figures" })).unwrap();
+        let wait_for = |what: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !what() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(what(), "{}", session.script_output());
+        };
+        wait_for(&|| !session.state.permissions.lock().unwrap().list().pending.is_empty());
+        assert!(received.try_recv().is_err(), "nothing is read before the user allows it");
+        let grant = session.state.permissions.lock().unwrap().list().pending[0].grant.clone();
+        session.run("permission.grant", json!({ "grant": grant })).unwrap();
+        let set = || {
+            let slots = session.state.slots.lock().unwrap();
+            let id = mailbox.as_u64().unwrap();
+            let packets = slots.outputs.get(&id).and_then(|m| m.get("messages")).and_then(|v| v["packets"].as_array());
+            packets.and_then(|p| p.last()).map(|p| p[1].clone())
+        };
+        wait_for(&|| set().is_some_and(|s| s.as_array().is_some_and(|a| !a.is_empty())));
+        let messages = set().unwrap();
+        assert_eq!(messages[0]["subject"], "Quarterly figures");
+        assert_eq!(messages[0]["text"], "The figures are ready.");
+        assert_eq!(messages[0]["unread"], true);
+        let commands: String = received.try_iter().collect();
+        for expected in ["LOGIN {2}", "pw-secret", "EXAMINE", "SUBJECT {7}", "figures", "UNSEEN", "SINCE ", "BODY.PEEK[]"] {
+            assert!(commands.contains(expected), "{expected} in {commands}");
+        }
+        assert!(!commands.contains("SELECT") && !commands.contains("STORE"), "read only");
+        assert!(!session.document().to_string().contains("pw-secret"));
+        assert!(!session.script_output().to_string().contains("pw-secret"));
     }
 
     #[test]

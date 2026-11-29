@@ -48,7 +48,7 @@ export function resolveHostCall(id: string, ok: boolean, result: unknown, error?
  * typed surface in `src/model.ts`.
  */
 export async function hostCall(
-  capability: "http" | "db" | "fs" | "ai" | "model",
+  capability: "http" | "db" | "fs" | "ai" | "mail" | "model",
   method: string,
   params: Record<string, unknown>,
   timeoutMs = 30_000,
@@ -134,6 +134,40 @@ export function exec(connection: string, sql: string, params: unknown[] = []): P
 }
 
 export const db = { query, exec } as const;
+
+// ---------------------------------------------------------------------------
+// mail — read only; the backend holds the passwords.
+// ---------------------------------------------------------------------------
+
+export interface MailFilter {
+  /** An account of Objects ▸ Mail accounts; the only one when omitted. */
+  account?: string;
+  folder?: string;
+  from?: string;
+  subject?: string;
+  /** Words in the text. */
+  contains?: string;
+  unread?: boolean;
+  /** Received in the last this many days. */
+  days?: number;
+  limit?: number;
+}
+
+export interface MailMessage {
+  uid: number;
+  from: string;
+  to: string;
+  subject: string;
+  date: string | null;
+  unread: boolean;
+  text: string;
+}
+
+export const mail = {
+  /** Matching messages, newest first. */
+  search: (filter: MailFilter = {}) =>
+    hostCall("mail", "search", { ...filter }, 90_000) as Promise<{ messages: MailMessage[] }>,
+} as const;
 
 // ---------------------------------------------------------------------------
 // ai — the backend holds the user's keys; scripts name an account.

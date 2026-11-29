@@ -23,6 +23,8 @@ pub enum Grant {
     Database { name: String, definition: String },
     /// Spending one of the user's AI accounts, at the address it has now.
     Ai { account: String, endpoint: String },
+    /// Reading one of the user's mailboxes, as it is set up now.
+    Mail { account: String, server: String },
 }
 
 /// A grant a script asked for and did not have.

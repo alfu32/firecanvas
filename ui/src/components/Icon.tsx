@@ -11,6 +11,11 @@ import { toneOf } from "@/iconTones";
 
 export type IconName =
   | "home"
+  | "shape-email"
+  | "mail"
+  | "mail-list"
+  | "mail-save"
+  | "mail-delete"
   | "shape-ai-agent"
   | "ai"
   | "ai-list"

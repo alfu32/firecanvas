@@ -378,6 +378,18 @@ pub struct AiAccountNameArgs {
     pub name: String,
 }
 
+/// Arguments of `mail.account.save`.
+#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+pub struct MailAccountArgs {
+    pub name: String,
+    /// The IMAP server (TLS).
+    pub host: String,
+    pub port: Option<u16>,
+    pub user: String,
+    /// Password or app password; omit to keep the stored one.
+    pub password: Option<String>,
+}
+
 /// Arguments of `entity.create.path`.
 #[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
 pub struct PathCreateArgs {
@@ -737,6 +749,27 @@ pub fn registry() -> &'static [Command] {
                 id: "ai.account.delete".into(),
                 title: "Delete an AI account".into(),
                 icon: "ai-delete".into(),
+                category: "Data".into(),
+                args: serde_json::to_value(schema_for!(AiAccountNameArgs)).expect("AiAccountNameArgs schema"),
+            },
+            Command {
+                id: "mail.account.list".into(),
+                title: "List mail accounts".into(),
+                icon: "mail-list".into(),
+                category: "Data".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
+                id: "mail.account.save".into(),
+                title: "Save a mail account".into(),
+                icon: "mail-save".into(),
+                category: "Data".into(),
+                args: serde_json::to_value(schema_for!(MailAccountArgs)).expect("MailAccountArgs schema"),
+            },
+            Command {
+                id: "mail.account.delete".into(),
+                title: "Delete a mail account".into(),
+                icon: "mail-delete".into(),
                 category: "Data".into(),
                 args: serde_json::to_value(schema_for!(AiAccountNameArgs)).expect("AiAccountNameArgs schema"),
             },

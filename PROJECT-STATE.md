@@ -49,6 +49,8 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- #115 Email box (v0.9.0): tested against a stand-in IMAP server only; the TLS
+  path has never connected to a real server. No OAuth.
 - #114 AI agent box (v0.8.0): tested against a stand-in server only, never
   against a real provider.
 - Standing instruction: after each finished task commit, tag, push, release,

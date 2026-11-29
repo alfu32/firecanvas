@@ -35,6 +35,7 @@ import { PermissionBar } from "@/components/PermissionBar";
 import { LeftPanel } from "@/components/LeftPanel";
 import { AiAccountsDialog } from "@/components/AiAccountsDialog";
 import { HomeScreen } from "@/components/HomeScreen";
+import { MailAccountsDialog } from "@/components/MailAccountsDialog";
 import { Ribbon, TitleBar } from "@/components/Ribbon";
 import { forget, loadRecent, remember } from "@/recent";
 import { SAMPLES } from "@/samples";
@@ -281,6 +282,7 @@ export function App() {
   const duplicateRef = useRef<(() => void) | null>(null);
 
   const [aiOpen, setAiOpen] = useState(false);
+  const [mailOpen, setMailOpen] = useState(false);
   // ---- Home screen (shown at start), recent files and icon style (#111)
   const [home, setHome] = useState(true);
   const [homeError, setHomeError] = useState<string | null>(null);
@@ -539,6 +541,7 @@ export function App() {
       ],
       dispatch,
       openAiAccounts: () => setAiOpen(true),
+      openMailAccounts: () => setMailOpen(true),
       home,
       toggleHome: () => setHome((open) => !open),
       colouredIcons,
@@ -764,6 +767,7 @@ export function App() {
           onCommandRun={reload}
         />
         <AiAccountsDialog open={aiOpen} onOpenChange={setAiOpen} />
+        <MailAccountsDialog open={mailOpen} onOpenChange={setMailOpen} />
         <PrototypeEditorDialog
           open={editorProtoId !== null}
           onOpenChange={(open) => {

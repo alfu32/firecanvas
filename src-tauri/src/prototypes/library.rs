@@ -175,6 +175,13 @@ const agent = (args) => {
   return agents.get(args.id);
 };"##;
 
+/// The email box keeps the last set it read.
+const MAILBOX: &str = r##"const boxes = new Map();
+const mailbox = (args) => {
+  if (!boxes.has(args.id)) boxes.set(args.id, { at: 0, messages: [], status: "not checked yet" });
+  return boxes.get(args.id);
+};"##;
+
 const BUILTINS: &[Builtin] = &[
     Builtin {
         key: "rounded-rect",
@@ -1084,6 +1091,69 @@ const BUILTINS: &[Builtin] = &[
     ...lines(status, 2).map((line, i) => canvas.text(12, 76 + i * 14, line, { size: 10, color: s.failed ? "#b91c1cff" : "#64748bff" })),
     ...lines(s.answer, Math.max(0, Math.floor((h - 112) / 15))).map((line, i) =>
       canvas.text(12, 112 + i * 15, line, { size: 12, color: "#0f172aff" })),
+  ];"##,
+    },
+    Builtin {
+        key: "email",
+        name: "Email",
+        category: DATA,
+        size: (360, 190),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Text("account", "Mail account (Objects ▸ Mail accounts)", ""), Prop::Text("folder", "Folder", "INBOX"), Prop::Text("from", "From contains", ""), Prop::Text("subject", "Subject contains", ""), Prop::Text("contains", "Text contains", ""), Prop::Check("unread", "Unread only", true), Prop::Number("days", "Of the last days (0: all)", 7.0), Prop::Number("limit", "At most messages (1-50)", 10.0), Prop::Number("minutes", "Check every (minutes)", 5.0)],
+        hotspot: None,
+        inputs: &[],
+        outputs: &[("messages", "Messages")],
+        refresh_ms: Some(2000),
+        helpers: MAILBOX,
+        body: r##"const s = mailbox(args);
+  const filter = {
+    account: String(args.properties.account).trim(),
+    folder: String(args.properties.folder).trim(),
+    from: String(args.properties.from).trim(),
+    subject: String(args.properties.subject).trim(),
+    contains: String(args.properties.contains).trim(),
+    unread: !!args.properties.unread,
+    days: Math.max(0, Math.round(num("days", 7))),
+    limit: Math.max(1, Math.min(50, Math.round(num("limit", 10)))),
+  };
+  const key = JSON.stringify(filter);
+  const every = Math.max(1, num("minutes", 5)) * 60000;
+  // after an error wait, except for the user's permission
+  const wait = s.blocked ? 3000 : every;
+  if (!s.busy && (key !== s.key || Date.now() - s.at >= wait)) {
+    s.busy = true;
+    s.key = key;
+    s.at = Date.now();
+    try {
+      const { messages } = await args.mail.search(filter);
+      const set = JSON.stringify([key, messages.map((m) => [m.uid, m.unread])]);
+      // the whole set goes out when it differs from the last one
+      if (set !== s.set) {
+        s.set = set;
+        args.emit("messages", messages);
+      }
+      s.messages = messages;
+      s.status = messages.length + (messages.length === 1 ? " message" : " messages") + " · checked " + new Date().toLocaleTimeString();
+      s.failed = false;
+      s.blocked = false;
+    } catch (e) {
+      s.status = String(e.message ?? e);
+      s.failed = true;
+      s.blocked = s.status.startsWith("permission required");
+    } finally {
+      s.busy = false;
+    }
+  }
+  const fit = Math.max(8, Math.floor((w - 24) / 6.4));
+  const short = (t, n) => (String(t).length > n ? String(t).slice(0, n - 1) + "…" : String(t));
+  return [
+    canvas.rect(0, 0, w, h, { fill: style.fill, stroke: s.failed ? "#dc2626ff" : style.color, strokeWidth: style.width, radius: 10 }),
+    canvas.text(12, 22, "Email", { size: 14, color: "#0f172aff", weight: 700 }),
+    canvas.text(12, 40, short(s.status, fit), { size: 10, color: s.failed ? "#b91c1cff" : "#475569ff" }),
+    ...s.messages.slice(0, Math.max(0, Math.floor((h - 52) / 30))).flatMap((m, i) => [
+      canvas.text(12, 62 + i * 30, short(m.subject || "(no subject)", fit), { size: 12, color: "#0f172aff", weight: m.unread ? 700 : 400 }),
+      canvas.text(12, 75 + i * 30, short(m.from, fit), { size: 10, color: "#64748bff" }),
+    ]),
   ];"##,
     },
 ];

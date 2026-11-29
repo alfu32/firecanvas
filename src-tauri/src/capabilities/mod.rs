@@ -7,6 +7,7 @@
 pub mod ai;
 mod database;
 mod files;
+pub mod mail;
 mod http;
 pub mod permissions;
 
@@ -70,6 +71,7 @@ pub fn execute(env: &dyn HostEnv, capability: &str, method: &str, params: &Value
         "fs" => files::execute(env, method, params),
         "db" => database::execute(env, method, params),
         "ai" if method == "complete" => ai::complete(env, params),
+        "mail" if method == "search" => mail::search(env, params),
         _ => Err(format!("unknown call {capability}.{method}")),
     }
 }

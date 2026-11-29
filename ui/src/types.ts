@@ -134,7 +134,8 @@ export type Grant =
   | { kind: "read"; folder: string }
   | { kind: "write"; folder: string }
   | { kind: "database"; name: string; definition: string }
-  | { kind: "ai"; account: string; endpoint: string };
+  | { kind: "ai"; account: string; endpoint: string }
+  | { kind: "mail"; account: string; server: string };
 
 export interface PermissionRequest {
   grant: Grant;

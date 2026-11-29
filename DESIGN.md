@@ -711,6 +711,15 @@ fallbacks where supported); the others use chat completions and require a model.
 The **AI agent** built-in sends each input with its task and emits the reply.
 Because scripts are unsandboxed, one can still read the account file directly.
 
+**Mail accounts (D-038).** `args.mail.search(filter)` (capability `mail`) reads
+one IMAP folder over TLS through an account kept like the AI ones
+(`mail-accounts.json`, `mail.account.*`). Read only: `EXAMINE` and
+`BODY.PEEK`; at most 50 messages, 256 KiB fetched and 4000 characters of text
+each; filter strings travel as IMAP literals. Plain connections only to a
+server on this computer. A document needs the user's grant per account and
+server. The **Email** built-in polls and emits the whole set when it changes.
+Password sign-in only (no OAuth).
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

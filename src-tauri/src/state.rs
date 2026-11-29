@@ -54,6 +54,8 @@ pub struct AppState {
     pub history: Mutex<History>,
     /// The user's AI accounts (D-037): of this computer, not of a document.
     pub ai: Mutex<crate::capabilities::ai::Accounts>,
+    /// The user's mail accounts (D-038), likewise of this computer.
+    pub mail: Mutex<crate::capabilities::mail::Accounts>,
     /// What the open document's scripts are allowed to do (D-029).
     pub permissions: Mutex<Permissions>,
     /// Slot output values (D-028) — runtime state of the open document.
@@ -83,6 +85,7 @@ impl AppState {
             slots: Mutex::new(SlotState::default()),
             permissions: Mutex::new(Permissions::default()),
             ai: Default::default(),
+            mail: Default::default(),
             history: Mutex::new(History::default()),
         }
     }

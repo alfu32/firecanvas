@@ -174,7 +174,7 @@ fn check_url(url: &str) -> Result<(), String> {
 }
 
 /// Write a file that only its owner can read.
-fn write_private(path: &PathBuf, text: &str) -> std::io::Result<()> {
+pub(super) fn write_private(path: &PathBuf, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;

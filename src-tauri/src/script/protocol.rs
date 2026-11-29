@@ -58,6 +58,7 @@ pub enum Capability {
     Db,
     Fs,
     Ai,
+    Mail,
     Model,
 }
 

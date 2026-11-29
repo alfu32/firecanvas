@@ -1062,6 +1062,7 @@ fn capability_name(c: Capability) -> &'static str {
         Capability::Db => "db",
         Capability::Fs => "fs",
         Capability::Ai => "ai",
+        Capability::Mail => "mail",
         Capability::Model => "model",
     }
 }

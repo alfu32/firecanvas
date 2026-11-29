@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import ts from "typescript";
 
 import { canvas } from "../../script-runtime/src/canvas";
-import { ai, db, fs, http, xml } from "../../script-runtime/src/bridge";
+import { ai, mail, db, fs, http, xml } from "../../script-runtime/src/bridge";
 import { declarationGlobals } from "../../script-runtime/src/declare";
 import { graph } from "../../script-runtime/src/graph";
 import { model } from "../../script-runtime/src/model";
@@ -38,7 +38,7 @@ function diagnose(source: string, lib = ""): string[] {
 
 describe("firecanvas.d.ts", () => {
   test("declares every injected global and member", () => {
-    const members = { ai, canvas, graph, db, fs, http, xml, model };
+    const members = { ai, mail, canvas, graph, db, fs, http, xml, model };
     const uses = [
       ...Object.keys(declarationGlobals).map((name) => `void ${name};`),
       ...Object.entries(members).flatMap(([api, value]) => Object.keys(value).map((key) => `void args.${api}.${key};`)),

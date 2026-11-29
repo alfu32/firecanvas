@@ -25,7 +25,7 @@ use crate::registry::{
     InstanceAddChildArgs, LibraryImportArgs, InstanceDeleteArgs, InstanceTransformArgs, PathArgs,
     PropertySetArgs, PrototypeCreateArgs, PrototypeEditEnterArgs, PrototypeExplodeArgs,
     PrototypeInstantiateArgs, SelectionSetArgsCompat, InstanceConfigureArgs, LinkCreateArgs,
-    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs, PathCreateArgs, AiAccountArgs, AiAccountNameArgs};
+    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs, PathCreateArgs, AiAccountArgs, AiAccountNameArgs, MailAccountArgs};
 use crate::capabilities;
 use crate::history;
 use crate::script::protocol::ChangedTrigger;
@@ -1129,6 +1129,22 @@ fn dispatch_command(
         "ai.account.delete" => {
             let a: AiAccountNameArgs = from_args(args, &id)?;
             state.ai.lock().expect("ai mutex poisoned").delete(&a.name)?;
+            emit_changed(&app, &id);
+            Ok(Value::Null)
+        }
+        "mail.account.list" => Ok(serde_json::to_value(state.mail.lock().expect("mail mutex poisoned").list())
+            .expect("accounts serialize")),
+        "mail.account.save" => {
+            let a: MailAccountArgs = from_args(args, &id)?;
+            state.mail.lock().expect("mail mutex poisoned").save(
+                &a.name, &a.host, a.port, &a.user, a.password.as_deref(),
+            )?;
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(Value::Null)
+        }
+        "mail.account.delete" => {
+            let a: AiAccountNameArgs = from_args(args, &id)?;
+            state.mail.lock().expect("mail mutex poisoned").delete(&a.name)?;
             emit_changed(&app, &id);
             Ok(Value::Null)
         }

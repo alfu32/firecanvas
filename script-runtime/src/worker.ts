@@ -27,7 +27,7 @@
 import { emit, latest, receive, type Cursor } from "./stream.ts";
 import { Fragment } from "./protocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { initBridge, resolveHostCall, http, db, ai, fs, xml } from "./bridge.ts";
+import { initBridge, resolveHostCall, http, db, ai, mail, fs, xml } from "./bridge.ts";
 import {
   declarationGlobals,
   emptyManifest,
@@ -314,6 +314,7 @@ function makeArgs(hook: HookInbound, inst: Instance): Record<string, unknown> {
     http,
     db,
     ai,
+    mail,
     fs,
     xml,
     // Document model access (DESIGN.md §5.2, D-018) — async, host-bridged.

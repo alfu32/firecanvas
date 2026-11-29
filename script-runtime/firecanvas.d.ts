@@ -122,6 +122,24 @@ interface AiApi {
   complete(request: { prompt: string; system?: string; account?: string; model?: string }): Promise<{ text: string; model: string; stopReason: string }>;
 }
 
+interface MailMessage {
+  uid: number;
+  from: string;
+  to: string;
+  subject: string;
+  date: string | null;
+  unread: boolean;
+  text: string;
+}
+
+/**
+ * Read mail through an account of Objects ▸ Mail accounts (IMAP, nothing is
+ * changed). The first use by a document asks the user for permission.
+ */
+interface MailApi {
+  search(filter?: { account?: string; folder?: string; from?: string; subject?: string; contains?: string; unread?: boolean; days?: number; limit?: number }): Promise<{ messages: MailMessage[] }>;
+}
+
 interface XmlElement {
   name: string;
   attributes: Record<string, string>;
@@ -196,6 +214,7 @@ interface HookArgs {
   fs: FsApi;
   db: DbApi;
   ai: AiApi;
+  mail: MailApi;
   xml: XmlApi;
   model: ModelApi;
   /** Ask for another `onUpdate` pass. */
