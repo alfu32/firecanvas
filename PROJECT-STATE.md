@@ -53,7 +53,9 @@ first, then the code. Architecture & milestone definitions live in
 WebKitGTK 2.52.6): a fix is committed but the fault was never reproduced here —
 waiting for the maintainer to confirm. If it persists, try
 `WEBKIT_DISABLE_DMABUF_RENDERER=1`; if that cures it, set it in `main.rs` on
-Linux. Unreleased since v0.4.0: #102–#104.
+Linux. Unreleased since v0.4.0: #102–#105. #105 (new icon, source `packaging/icon/firecanvas.svg`,
+regenerate with `ui/node_modules/.bin/tauri icon <1024px png> -o src-tauri/icons`) awaits the
+maintainer's approval.
 
 Otherwise nothing mid-flight. Open issues: M5 verification (#9–#11), editor follow-ups
 (#28, #30–#32), keyring (#35), demo charts (#47), screen capture (#48–#50),
