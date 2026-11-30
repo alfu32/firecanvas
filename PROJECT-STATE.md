@@ -78,10 +78,9 @@ first, then the code. Architecture & milestone definitions live in
   AI server, so neither the prompts nor web search have met the real API; v0.14.0
   fuel prices (#125, D-043), tried only against a stand-in: Google's real
   answers and its price coverage in the maintainer's area are unverified.
-- Snap Store (2026-11-30): `edge` has v0.16.0; v0.15.0 was uploaded too (both
-  were first missed: the release was published before the snap build ended;
-  fixed in the workflow). v0.9.1 was never uploaded. The maintainer promotes
-  to `stable`.
+- Snap Store (2026-11-30): `edge` has v0.20.0 (revision 15); every release
+  since v0.10.0 was uploaded; `stable` was at v0.18.0 (the maintainer
+  promotes).
 - v0.11.0: tables (#120, D-040, DESIGN §5.6.1). Fixtures in
   `src-tauri/src/capabilities/table/fixtures` were written by LibreOffice; no
   file saved by Microsoft Excel has been tried.
