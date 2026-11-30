@@ -9,26 +9,25 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.13.0)
+## In this release (v0.14.0)
 
-- Two samples: **Healthy family menu** (weekly menu, then a shopping list for
-  shops near you) and **Weekend ideas**. Both use your AI account.
-- **AI agent:** ask again every N days or with *Run now*; the last answer is
-  saved in the document and not asked for again on reopening; optional web
-  search (Claude accounts, billed extra), with sources listed. Schedules run
-  only while the document is open.
-- **Text panel** object for long text.
-- Scripts: `$BUTTON` and `args.memory`.
-- The new samples and web search were tested against a stand-in server, not the
-  real AI service.
+- New sample **Fuel prices near you**: stations around a place you pick, in a
+  table and a bar chart with the median. Needs your own Google Places API key
+  (Data ▸ API keys); Google may bill the requests. No price history is saved,
+  because Google's terms do not allow storing the results.
+- **API keys:** a key is stored on your computer with the one host it is for and
+  added by the application to requests there.
+- **Bar chart:** names on bars and a median line. **Table** and **Bar chart**
+  take a source note.
+- The fuel box was tested against a stand-in server, not Google's service.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
 reach the runtime's own file and process APIs, including the files that hold
-your AI keys and mail passwords. Open only documents whose scripts you trust.
-This applies to `firecanvas run` and `--mcp` too: an agent connected over MCP
-can write and run scripts, so it can run any code as you. Connect only agents
-you trust with your account.
+your AI keys, API keys and mail passwords. Open only documents whose scripts you
+trust. This applies to `firecanvas run` and `--mcp` too: an agent connected over
+MCP can write and run scripts, so it can run any code as you. Connect only
+agents you trust with your account.
 
 **Not available yet:** screen capture.
 
