@@ -9,17 +9,20 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.14.0)
+## In this release (v0.15.0)
 
-- New sample **Fuel prices near you**: stations around a place you pick, in a
-  table and a bar chart with the median. Needs your own Google Places API key
-  (Data ▸ API keys); Google may bill the requests. No price history is saved,
-  because Google's terms do not allow storing the results.
-- **API keys:** a key is stored on your computer with the one host it is for and
-  added by the application to requests there.
-- **Bar chart:** names on bars and a median line. **Table** and **Bar chart**
-  take a source note.
-- The fuel box was tested against a stand-in server, not Google's service.
+- **Family menu:** shown as a compact table, one row per day, with daily needs
+  per person. It can be **emailed with a calendar file** (`menu.ics`), and the
+  shopping list emailed too.
+- **Send email** box: sends text and calendar events through your mail
+  account when you press Send now, or on each change if you choose. A document
+  asks before sending to new recipients.
+- **Lines** have a handle on each end.
+- **Table** can wrap long text.
+- **macOS:** the app is signed with the publisher certificate (self-signed, not
+  notarized: allow it once under Privacy & Security).
+- Open the samples anew: saved documents keep their old objects.
+- Sending and the menu tables were tested against stand-in servers.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
