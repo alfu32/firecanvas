@@ -58,7 +58,8 @@ first, then the code. Architecture & milestone definitions live in
 - 2026-11-30: line end handles (#9) and macOS signing (#74) committed; signing
   is being verified by a workflow test run. Next: refresh the store listing
   with the newest features (#112), then release v0.14.1.
-- Issue triage 2026-11-30: closed #10 and #47; `upcoming` #9 (line resize does
+- Issue triage 2026-11-30 (since then #9, #74, #112 closed; #129, #130 await a
+  real sign-in): closed #10 and #47; `upcoming` #9 (line resize does
   not work) and #108; `planned` #35, #48-#50, #89; `awaiting-maintainer` #72,
   #74, #104, #109, #112. Nothing is in progress.
 - Maintainer's samples request: v0.12.0 location picker (#123, D-041); v0.13.0
@@ -66,9 +67,10 @@ first, then the code. Architecture & milestone definitions live in
   AI server, so neither the prompts nor web search have met the real API; v0.14.0
   fuel prices (#125, D-043), tried only against a stand-in: Google's real
   answers and its price coverage in the maintainer's area are unverified.
-- Snap Store (2026-11-30): `edge` has v0.14.0 (revision 9; v0.13.0 was
-  revision 8); v0.9.1 was never uploaded; `stable` is at v0.8.0 (the
-  maintainer promotes).
+- Snap Store (2026-11-30): `edge` has v0.16.0; v0.15.0 was uploaded too (both
+  were first missed: the release was published before the snap build ended;
+  fixed in the workflow). v0.9.1 was never uploaded. The maintainer promotes
+  to `stable`.
 - v0.11.0: tables (#120, D-040, DESIGN §5.6.1). Fixtures in
   `src-tauri/src/capabilities/table/fixtures` were written by LibreOffice; no
   file saved by Microsoft Excel has been tried.
