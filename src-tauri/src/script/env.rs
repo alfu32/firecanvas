@@ -22,6 +22,11 @@ pub trait HostEnv: Send + Sync {
 
     /// Emit a front-end event (`document-changed`, `script-frames`, …).
     fn emit(&self, event: &str, payload: Value);
+
+    /// Whether a window is there to answer events.
+    fn has_window(&self) -> bool {
+        false
+    }
 }
 
 /// Tauri-backed environment (production).
@@ -38,6 +43,10 @@ impl HostEnv for TauriEnv {
     fn emit(&self, event: &str, payload: Value) {
         use tauri::Emitter;
         let _ = self.app.emit(event, payload);
+    }
+
+    fn has_window(&self) -> bool {
+        true
     }
 }
 

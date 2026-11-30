@@ -148,7 +148,8 @@ interface OutgoingMail {
   to: string | string[];
   subject: string;
   text: string;
-  attachments?: Array<{ name: string; type?: string; content: string }>;
+  /** `content` for text, `base64` for other files. */
+  attachments?: Array<{ name: string; type?: string; content?: string; base64?: string }>;
 }
 
 /** Calendar files that calendar applications import. */
@@ -206,6 +207,18 @@ interface MemoryApi {
   load<T = any>(): Promise<T | null>;
   /** Keep a JSON value (at most 1 MB); `null` forgets. */
   save(value: unknown): Promise<void>;
+}
+
+/** A file a script can attach or send on. */
+interface FileValue {
+  name: string;
+  type: string;
+  base64: string;
+}
+/** Reports, drawn by the application window. */
+interface ReportApi {
+  /** A report of the objects linked into this one (the whole drawing when none). */
+  make(request?: { format?: "pdf" | "png" | "md"; title?: string; upstream?: boolean }): Promise<FileValue>;
 }
 
 interface XmlElement {
@@ -283,6 +296,7 @@ interface HookArgs {
   table: TableApi;
   calendar: CalendarApi;
   memory: MemoryApi;
+  report: ReportApi;
   db: DbApi;
   ai: AiApi;
   mail: MailApi;

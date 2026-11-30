@@ -1515,6 +1515,70 @@ const BUILTINS: &[Builtin] = &[
   return card(w, h, style, "combineLatest", `newest of ${used.join(", ").toUpperCase()}`, s.last);"##,
     },
     Builtin {
+        key: "report",
+        name: "Report",
+        category: DATA,
+        size: (300, 130),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Report"), Prop::Choice("format", "Format", &["pdf", "png", "md"]), Prop::Button("run", "Make report"), Prop::Check("auto", "Make again when the linked objects change", true), Prop::Check("upstream", "Include what feeds the linked objects", true)],
+        hotspot: None,
+        inputs: &[("a", "Part 1"), ("b", "Part 2"), ("c", "Part 3"), ("d", "Part 4")],
+        outputs: &[("file", "Report file")],
+        refresh_ms: Some(1000),
+        helpers: OUTBOX,
+        body: r##"const s = outbox(args);
+  if (!s.loaded) {
+    s.loaded = true;
+    s.memory = await args.memory.load();
+  }
+  const parts = ["a", "b", "c", "d"].map((k) => args.inputs[k]).filter((v) => v !== undefined && v !== null);
+  const title = String(args.properties.title);
+  const format = args.properties.format;
+  const upstream = !!args.properties.upstream;
+  const key = parts.length ? fingerprint(JSON.stringify([title, format, upstream, parts])) : "";
+  if (key !== s.content) {
+    s.content = key;
+    s.since = Date.now();
+  }
+  const pressed = Number(args.properties.run) || 0;
+  if (pressed > (s.pressed ?? s.memory?.run ?? 0)) {
+    s.pressed = pressed;
+    s.wanted = true;
+  }
+  // by itself only once the linked objects have settled
+  const due = args.properties.auto && key && key !== s.memory?.key && key !== s.failed && Date.now() - s.since >= 4000;
+  if (!s.busy && (s.wanted || due)) {
+    s.busy = true;
+    s.wanted = false;
+    const run = s.pressed ?? s.memory?.run ?? 0;
+    try {
+      const file = await args.report.make({ format, title, upstream });
+      args.outputs.file = file;
+      s.memory = { key, run, at: Date.now(), name: file.name, size: Math.round((file.base64.length * 3) / 4 / 1024) };
+      await args.memory.save(s.memory);
+      s.error = "";
+    } catch (e) {
+      s.error = String(e.message ?? e);
+      s.failed = key;
+    } finally {
+      s.busy = false;
+    }
+  }
+  const status = s.busy ? "making the report…"
+    : s.error ? s.error
+    : s.memory?.name ? s.memory.name + " · " + s.memory.size + " KB · " + new Date(s.memory.at).toLocaleString()
+    : parts.length ? "about to make it"
+    : "link objects to its inputs, or press Make report for the whole drawing";
+  const fit = Math.max(8, Math.floor((w - 24) / 6.4));
+  const lines = status.match(new RegExp(".{1," + fit + "}(\\s|$)|.{1," + fit + "}", "g"))?.slice(0, 4) ?? [];
+  return [
+    canvas.rect(0, 0, w, h, { fill: style.fill, stroke: s.error ? "#dc2626ff" : style.color, strokeWidth: style.width, radius: 10 }),
+    canvas.text(12, 22, title.slice(0, fit), { size: 14, color: "#0f172aff", weight: 700 }),
+    canvas.text(12, 40, "Report · " + format.toUpperCase(), { size: 10, color: "#475569ff" }),
+    ...lines.map((line, i) => canvas.text(12, 60 + i * 14, line, { size: 11, color: s.error ? "#b91c1cff" : "#334155ff" })),
+  ];"##,
+    },
+    Builtin {
         key: "send-email",
         name: "Send email",
         category: DATA,
@@ -1522,7 +1586,7 @@ const BUILTINS: &[Builtin] = &[
         base: ConstructionBase::Box,
         properties: &[Prop::Text("to", "To (addresses, separated by commas)", ""), Prop::Text("subject", "Subject", "From FireCanvas"), Prop::Button("run", "Send now"), Prop::Check("auto", "Send by itself when the content changes", false), Prop::Text("account", "Mail account (Objects ▸ Mail accounts)", ""), Prop::Text("file", "Calendar file name", "calendar.ics")],
         hotspot: None,
-        inputs: &[("text", "Text"), ("events", "Calendar events")],
+        inputs: &[("text", "Text"), ("events", "Calendar events"), ("files", "Attachments")],
         outputs: &[],
         refresh_ms: Some(1000),
         helpers: OUTBOX,
@@ -1539,7 +1603,11 @@ const BUILTINS: &[Builtin] = &[
   const events = listed ? args.table.rows(listed) : [];
   const to = String(args.properties.to).trim();
   const subject = String(args.properties.subject);
-  const content = text || events.length ? fingerprint(JSON.stringify([to, subject, text, events])) : "";
+  // files, such as a report: one or a list
+  const files = [newest(args.inputs.files)].flat().filter((f) => f && typeof f.base64 === "string" && f.name);
+  const content = text || events.length || files.length
+    ? fingerprint(JSON.stringify([to, subject, text, events, files.map((f) => [f.name, fingerprint(f.base64)])]))
+    : "";
   if (content !== s.content) {
     s.content = content;
     s.since = Date.now();
@@ -1560,14 +1628,15 @@ const BUILTINS: &[Builtin] = &[
     s.at = Date.now();
     const run = s.pressed ?? s.memory?.run ?? 0;
     try {
-      const attachments = events.length
-        ? [{ name: String(args.properties.file).trim() || "calendar.ics", type: "text/calendar; charset=utf-8", content: args.calendar.ics(events) }]
-        : [];
+      const attachments = [
+        ...(events.length ? [{ name: String(args.properties.file).trim() || "calendar.ics", type: "text/calendar; charset=utf-8", content: args.calendar.ics(events) }] : []),
+        ...files.map((f) => ({ name: f.name, type: f.type, base64: f.base64 })),
+      ];
       const sent = await args.mail.send({
         account: String(args.properties.account).trim(),
         to,
         subject,
-        text: text || events.length + " calendar entries are attached.",
+        text: text || (attachments.length === 1 ? attachments[0].name + " is attached." : attachments.length + " files are attached."),
         attachments,
       });
       s.memory = { content, run, at: Date.now(), to: sent.to };
@@ -1598,7 +1667,7 @@ const BUILTINS: &[Builtin] = &[
   return [
     canvas.rect(0, 0, w, h, { fill: style.fill, stroke: s.error ? "#dc2626ff" : style.color, strokeWidth: style.width, radius: 10 }),
     canvas.text(12, 22, "Send email", { size: 14, color: "#0f172aff", weight: 700 }),
-    canvas.text(12, 40, (subject + (events.length ? " · " + events.length + " calendar entries" : "")).slice(0, fit), { size: 11, color: "#334155ff" }),
+    canvas.text(12, 40, (subject + (events.length ? " · " + events.length + " calendar entries" : "") + (files.length ? " · " + files.map((f) => f.name).join(", ") : "")).slice(0, fit), { size: 11, color: "#334155ff" }),
     ...lines.map((line, i) => canvas.text(12, 60 + i * 14, line, { size: 11, color: s.error ? "#b91c1cff" : "#475569ff" })),
   ];"##,
     },

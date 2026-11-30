@@ -59,6 +59,7 @@ pub enum Capability {
     Fs,
     Table,
     Memory,
+    Report,
     Ai,
     Mail,
     Model,

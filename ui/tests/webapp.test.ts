@@ -81,6 +81,21 @@ describe("web app engine", () => {
     engine.stop();
   });
 
+  test("a report object gets a file of what is linked into it", async () => {
+    const d = data();
+    d.prototypes = [source, proto(2, `export async function onCreate(args) { return []; }
+      export async function onUpdate(args) { return []; }`, { slots: [slot("in", "input")] }),
+      proto(3, `export async function onCreate(args) { args.outputs.file = await args.report.make({ upstream: true }); return []; }`, { slots: [slot("in", "input"), slot("file", "output")] })];
+    d.instances.push({ id: 12, prototype: 3 });
+    d.links.push({ id: 2, from: { instance: 11, slot: "in" }, to: { instance: 12, slot: "in" } });
+    const asked: unknown[] = [];
+    const engine = new Engine(d, { ...fake(), report: async (asker, objects) => (asked.push([asker, objects.sort()]), { name: "r.pdf" }) });
+    engine.start();
+    await until(() => engine.outputs(12).file !== undefined);
+    expect(asked[0]).toEqual([12, [10, 11]]);
+    engine.stop();
+  });
+
   test("shows saved snapshots and reports mistakes", async () => {
     const d = data();
     d.prototypes = [proto(1, "this is not code {"), { ...sink, snapshot: true }];

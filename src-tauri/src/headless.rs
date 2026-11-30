@@ -440,6 +440,23 @@ mod tests {
     }
 
     #[test]
+    fn a_report_object_needs_the_window_to_draw() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        let prototype = session.run("prototype.library.import", json!({ "key": "report" })).unwrap()["prototypeId"].clone();
+        let report = session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone();
+        session.run("prototype.property.set", json!({ "instanceId": report, "key": "run", "value": 1000 })).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !session.script_output().to_string().contains("drawn by the") && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(session.script_output().to_string().contains("drawn by the"), "{}", session.script_output());
+    }
+
+    #[test]
     fn a_report_is_written_only_as_what_its_name_says() {
         use base64::{engine::general_purpose::STANDARD, Engine};
         let session = Session::open(None, Duration::from_millis(200)).unwrap();
@@ -999,6 +1016,8 @@ mod tests {
         set("subject", json!("Menu"));
         slot("text", json!("The menu of the week"));
         slot("events", json!([{ "start": "2026-12-07T08:00", "title": "Breakfast: porridge" }]));
+        // a file, as a report object puts it out ("%PDF-1.4 x")
+        slot("files", json!({ "name": "week.pdf", "type": "application/pdf", "base64": "JVBERi0xLjQgeA==" }));
         // nothing leaves by itself unless that is chosen
         wait_for(&|| session.script_output().to_string().contains("press Send now"));
         std::thread::sleep(Duration::from_millis(4500));
@@ -1011,7 +1030,7 @@ mod tests {
         session.run("permission.grant", json!({ "grant": grant })).unwrap();
         wait_for(&|| session.script_output().to_string().contains("sent to ana@example.com"));
         let message = received.try_recv().unwrap();
-        for part in ["RCPT TO:<ana@example.com>", "RCPT TO:<ben@example.com>", "Subject: Menu", "The menu of the week", "text/calendar", "SUMMARY:Breakfast: porridge"] {
+        for part in ["RCPT TO:<ana@example.com>", "RCPT TO:<ben@example.com>", "Subject: Menu", "The menu of the week", "text/calendar", "SUMMARY:Breakfast: porridge", "week.pdf", "application/pdf", "%PDF-1.4 x"] {
             assert!(message.to_lowercase().contains(&part.to_lowercase()), "{part} in {message}");
         }
         std::thread::sleep(Duration::from_millis(2500));

@@ -48,7 +48,7 @@ export function resolveHostCall(id: string, ok: boolean, result: unknown, error?
  * typed surface in `src/model.ts`.
  */
 export async function hostCall(
-  capability: "http" | "db" | "fs" | "table" | "memory" | "ai" | "mail" | "model",
+  capability: "http" | "db" | "fs" | "table" | "memory" | "report" | "ai" | "mail" | "model",
   method: string,
   params: Record<string, unknown>,
   timeoutMs = 30_000,
@@ -174,7 +174,7 @@ export interface OutgoingMail {
   to: string | string[];
   subject: string;
   text: string;
-  attachments?: Array<{ name: string; type?: string; content: string }>;
+  attachments?: Array<{ name: string; type?: string; content?: string; base64?: string }>;
 }
 
 export const mail = {
@@ -214,6 +214,23 @@ export const memory = {
   load: <T = unknown>() => hostCall("memory", "load", {}) as Promise<T | null>,
   /** Keep a JSON value (at most 1 MB) with this object; `null` forgets. */
   save: (value: unknown) => hostCall("memory", "save", { value }) as Promise<void>,
+} as const;
+
+// ---------------------------------------------------------------------------
+// report — drawn by the application window.
+// ---------------------------------------------------------------------------
+
+/** A file a script can attach or send on. */
+export interface FileValue {
+  name: string;
+  type: string;
+  base64: string;
+}
+
+export const report = {
+  /** A report of the objects linked into this one (the whole drawing when none). */
+  make: (request: { format?: "pdf" | "png" | "md"; title?: string; upstream?: boolean } = {}) =>
+    hostCall("report", "make", { ...request }, 70_000) as Promise<FileValue>,
 } as const;
 
 // ---------------------------------------------------------------------------

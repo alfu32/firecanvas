@@ -25,7 +25,7 @@ const TONES = new Map<string, Tone>(
 );
 
 /** Built-ins about data, among the shapes. */
-const DATA_SHAPES = /^shape-(stat-card|bar-chart|line-chart|pie-chart|gauge|readout|table(-.*)?|text-panel|location|fuel-prices|clock|slider|ai-agent|email|send-email|.*source)$/;
+const DATA_SHAPES = /^shape-(stat-card|bar-chart|line-chart|pie-chart|gauge|readout|table(-.*)?|text-panel|location|fuel-prices|clock|slider|ai-agent|email|send-email|report|.*source)$/;
 
 export function toneOf(name: string): Tone | undefined {
   const tone = TONES.get(name);

@@ -93,6 +93,7 @@ pub fn run() {
             capture::capture_system,
             map::map_tile,
             commands::open_sign_in,
+            capabilities::report::report_answer,
             map::map_search,
             map::map_reverse,
         ])

@@ -37,6 +37,8 @@ import { AiAccountsDialog } from "@/components/AiAccountsDialog";
 import { ApiKeysDialog } from "@/components/ApiKeysDialog";
 import { CaptureDialog } from "@/components/CaptureDialog";
 import { ReportDialog } from "@/components/ReportDialog";
+import { askedFor, asFile, buildReport } from "@/report/render";
+import { reportSource } from "@/report/source";
 import { HomeScreen } from "@/components/HomeScreen";
 import { MailAccountsDialog } from "@/components/MailAccountsDialog";
 import { Ribbon, TitleBar } from "@/components/Ribbon";
@@ -48,11 +50,12 @@ import { PrototypeEditorDialog } from "@/components/PrototypeEditorDialog";
 import { TemplateGalleryDialog } from "@/components/TemplateGalleryDialog";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { fetchSnapshot, onDocumentChanged, onPermissionsChanged, onScriptFrames, onSlotValues, runCommand, undoGroup } from "@/ipc";
+import { answerReport, fetchSnapshot, onDocumentChanged, onPermissionsChanged, onReportRequest, onScriptFrames, onSlotValues, runCommand, undoGroup } from "@/ipc";
 import {
   enterEditContext as enterEditContextApi,
   exitEditContext,
   instantiatePrototype,
+  listPrototypes,
   prototypesFromSnapshot,
   usePrototypes,
 } from "@/prototypes/api";
@@ -211,6 +214,21 @@ export function App() {
 
   // live script frames (M6.12): merge each `script-frames` payload into the
   // snapshot state so drawables/UI/errors repaint immediately.
+  // a report object asks the window to draw (D-052)
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void onReportRequest(async ({ request, format, title, objects, asker }) => {
+      try {
+        const [now, found] = await Promise.all([fetchSnapshot(), listPrototypes()]);
+        const source = askedFor(reportSource(now, found, []), objects, asker, title);
+        await answerReport(request, asFile(source, buildReport(source, format)));
+      } catch (e) {
+        await answerReport(request, null, String((e as Error).message ?? e));
+      }
+    }).then((u) => (unlisten = u));
+    return () => unlisten?.();
+  }, []);
+
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     void onScriptFrames((frame) => {
@@ -785,21 +803,7 @@ export function App() {
         <ReportDialog
           open={reportOpen}
           onOpenChange={setReportOpen}
-          source={() => {
-            if (!snapshot) return null;
-            const frames = snapshot.script_frames ?? [];
-            return {
-              title: (snapshot.path?.split(/[\\/]/).pop() ?? "drawing").replace(/\.fcx$/i, ""),
-              entities: snapshot.document.entities,
-              instances: snapshot.document.instances ?? [],
-              prototypes,
-              links: snapshot.document.links ?? [],
-              frames: new Map(frames.flatMap((f) => (f.entity_id == null && f.draw ? [[Number(f.script_id), f.draw] as const] : []))),
-              entityFrames: new Map(frames.flatMap((f) => (f.entity_id != null && f.draw ? [[f.entity_id, f.draw] as const] : []))),
-              values: (id) => snapshot.slot_values?.[String(id)] ?? {},
-              selected: selectionTargets.map((t) => ({ kind: t.type === "instance" ? ("object" as const) : ("drawing" as const), id: t.id })),
-            };
-          }}
+          source={() => (snapshot ? reportSource(snapshot, prototypes, selectionTargets) : null)}
         />
         <CaptureDialog
           open={captureOpen}

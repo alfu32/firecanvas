@@ -886,6 +886,17 @@ produced something since opening, or the user changed what it works from
 (appearance properties excluded). Undo does not roll results back. Web apps
 carry the results and follow the same rule.
 
+**Report objects (D-052).** `args.report.make({format, title, upstream})`
+(capability `report`, `capabilities/report.rs`) finds the objects linked into
+the caller (with `upstream`, what feeds them) and asks the window
+(`report-request` event, `report_answer` command, 60 s) to draw the same report
+as the manual one; none linked means the whole drawing but the caller. Without a
+window (CLI, MCP) it fails. In web apps the page draws it. The result is a file
+value `{name, type, base64}`. The **Report** built-in (Data; four inputs)
+remakes it when the linked values settle, or on **Make report**, and outputs
+`file`. **Send email** takes files on `files`; attachments may be `base64`
+(five, 10 MB together).
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

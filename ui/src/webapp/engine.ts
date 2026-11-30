@@ -40,6 +40,8 @@ export interface Services {
   fetch(url: string, init?: Record<string, unknown>): Promise<unknown>;
   ai(request: Record<string, unknown>): Promise<unknown>;
   parseTable(data: unknown, options?: Record<string, unknown>): Promise<unknown>;
+  /** A report of these objects (all but the asker when none), as a file. */
+  report?(asker: number, objects: number[], request: Record<string, unknown>): Promise<unknown>;
   /** Kept between visits; `undefined` when nothing was kept. */
   load(key: string): unknown;
   save(key: string, value: unknown): void;
@@ -305,6 +307,23 @@ export class Engine {
         rows, columns, select, filter, join,
         parse: (data: unknown, options?: Record<string, unknown>) => this.services.parseTable(data, options),
         read: unavailable("reading files"),
+      },
+      report: {
+        make: async (request: Record<string, unknown> = {}) => {
+          if (!this.services.report) throw new Error("reports are not available here");
+          const objects = new Set<number>();
+          const open = [node.id];
+          while (open.length) {
+            const target = open.pop();
+            for (const link of this.data.links) {
+              const from = link.from.instance;
+              if (link.to.instance !== target || from === node.id || objects.has(from)) continue;
+              objects.add(from);
+              if (request.upstream) open.push(from);
+            }
+          }
+          return this.services.report(node.id, [...objects], request);
+        },
       },
       memory: {
         load: async () => {

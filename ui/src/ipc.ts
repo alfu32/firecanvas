@@ -119,3 +119,21 @@ export function scriptUiEvent(
     ui: null,
   });
 }
+
+/** A report object's request, answered with `answerReport`. */
+export interface ReportRequest {
+  request: number;
+  format: "pdf" | "png" | "md";
+  title: string;
+  objects: number[];
+  asker: number;
+}
+
+export async function onReportRequest(cb: (request: ReportRequest) => void): Promise<() => void> {
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<ReportRequest>("report-request", (event) => cb(event.payload));
+}
+
+export function answerReport(request: number, file: object | null, error?: string): Promise<void> {
+  return invoke("report_answer", { request, file, error: error ?? null });
+}

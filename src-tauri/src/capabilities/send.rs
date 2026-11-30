@@ -20,7 +20,7 @@ use crate::script::env::HostEnv;
 const TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_RECIPIENTS: usize = 10;
 const MAX_TEXT: usize = 500 * 1024;
-const MAX_ATTACHED: usize = 2 * 1024 * 1024;
+const MAX_ATTACHED: usize = 10 * 1024 * 1024;
 /// Messages allowed per hour: a runaway pipeline must not flood anyone.
 pub const PER_HOUR: usize = 20;
 
@@ -42,6 +42,18 @@ struct Attached {
     /// The content type, e.g. `text/calendar`.
     r#type: String,
     content: String,
+    /// The content as bytes, for files that are not text.
+    base64: String,
+}
+
+impl Attached {
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        if self.base64.is_empty() {
+            return Ok(self.content.clone().into_bytes());
+        }
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        STANDARD.decode(&self.base64).map_err(|e| format!("attachment '{}' is not base64: {e}", self.name))
+    }
 }
 
 fn recipients(to: &Value) -> Result<Vec<Mailbox>, String> {
@@ -69,8 +81,9 @@ fn compose(from: Mailbox, to: &[Mailbox], request: &Request) -> Result<Message, 
     if request.text.len() > MAX_TEXT {
         return Err("the message is longer than 500 KB".into());
     }
-    if request.attachments.iter().map(|a| a.content.len()).sum::<usize>() > MAX_ATTACHED || request.attachments.len() > 5 {
-        return Err("at most five attachments of 2 MB together".into());
+    // base64 is about a third larger than what it holds
+    if request.attachments.iter().map(|a| a.content.len() + a.base64.len() / 4 * 3).sum::<usize>() > MAX_ATTACHED || request.attachments.len() > 5 {
+        return Err("at most five attachments of 10 MB together".into());
     }
     let mut builder = Message::builder().from(from).subject(request.subject.clone());
     for mailbox in to {
@@ -87,7 +100,7 @@ fn compose(from: Mailbox, to: &[Mailbox], request: &Request) -> Result<Message, 
             }
             let kind = ContentType::parse(if a.r#type.is_empty() { "text/plain; charset=utf-8" } else { &a.r#type })
                 .map_err(|_| format!("'{}' is not a content type", a.r#type))?;
-            parts = parts.singlepart(Attachment::new(a.name.clone()).body(a.content.clone(), kind));
+            parts = parts.singlepart(Attachment::new(a.name.clone()).body(a.bytes()?, kind));
         }
         builder.multipart(parts)
     };
@@ -169,8 +182,8 @@ pub fn send(env: &dyn HostEnv, params: &Value) -> Result<Value, String> {
         let attachments = request
             .attachments
             .iter()
-            .map(|a| (a.name.as_str(), if a.r#type.is_empty() { "text/plain; charset=utf-8" } else { a.r#type.as_str() }, a.content.as_str()))
-            .collect();
+            .map(|a| Ok((a.name.as_str(), if a.r#type.is_empty() { "text/plain; charset=utf-8" } else { a.r#type.as_str() }, a.bytes()?)))
+            .collect::<Result<Vec<_>, String>>()?;
         let outgoing = super::cloud_mail::Outgoing { to: &addresses, subject: &request.subject, text: &request.text, attachments, mime: message.formatted() };
         super::cloud_mail::send(&account, &api, &token, &outgoing)?;
     }
@@ -194,7 +207,7 @@ mod tests {
         request.subject = "Menu".into();
         request.attachments = vec![Attached { name: "../x".into(), ..Default::default() }];
         assert!(compose(from.clone(), &to, &request).is_err());
-        request.attachments = vec![Attached { name: "menu.ics".into(), r#type: "text/calendar; charset=utf-8".into(), content: "BEGIN:VCALENDAR".into() }];
+        request.attachments = vec![Attached { name: "menu.ics".into(), r#type: "text/calendar; charset=utf-8".into(), content: "BEGIN:VCALENDAR".into(), ..Default::default() }];
         let written = String::from_utf8(compose(from, &to, &request).unwrap().formatted()).unwrap();
         assert!(written.contains("filename=\"menu.ics\"") && written.contains("text/calendar"), "{written}");
     }

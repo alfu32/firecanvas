@@ -259,3 +259,26 @@ export async function printReport(source: ReportSource, now = new Date()): Promi
   await Promise.all(pictures.map((i) => i.decode().catch(() => undefined)));
   window.print();
 }
+
+/**
+ * The part of a drawing a report object asks for: the objects linked into it
+ * (`objects`), or everything but itself. Told along the links, indented.
+ */
+export function askedFor(source: ReportSource, objects: number[], asker: number, title: string): ReportSource {
+  const wanted = (n: InstanceNode) => (objects.length ? objects.includes(n.id) : n.id !== asker);
+  return {
+    ...source,
+    title: title || source.title,
+    entities: objects.length ? [] : source.entities,
+    instances: source.instances.filter(wanted),
+    selected: [],
+  };
+}
+
+/** The file as scripts pass it on. */
+export function asFile(source: ReportSource, report: Report) {
+  let text = "";
+  for (let i = 0; i < report.data.length; i += 0x8000) text += String.fromCharCode(...report.data.subarray(i, i + 0x8000));
+  const name = source.title.replace(/[\\/:*?"<>|\r\n]+/g, " ").trim().slice(0, 80) || "report";
+  return { name: `${name}.${report.extension}`, type: report.type, base64: btoa(text) };
+}

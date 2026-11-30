@@ -1015,6 +1015,8 @@ fn execute_host_call(me: &Supervisor, m: &HostCallMsg) {
                     }
                     value
                 })
+            } else if m.capability == Capability::Report {
+                capabilities::report::execute(me.env().as_ref(), &m.script_id, &m.method, &m.params)
             } else {
                 capabilities::execute(me.env().as_ref(), name, &m.method, &m.params)
             };
@@ -1078,6 +1080,7 @@ fn capability_name(c: Capability) -> &'static str {
         Capability::Mail => "mail",
         Capability::Table => "table",
         Capability::Memory => "memory",
+        Capability::Report => "report",
         Capability::Model => "model",
     }
 }

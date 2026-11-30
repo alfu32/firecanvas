@@ -18,7 +18,7 @@ import {
   type BBox,
   type ResolvedOccurrence,
 } from "../canvas/instances";
-import { buildReport, printReport, type Format, type ReportSource } from "../report/render";
+import { askedFor, asFile, buildReport, printReport, type Format, type ReportSource } from "../report/render";
 import type { DrawCmd, PrototypeProperty } from "../types";
 import { Engine, type AppData } from "./engine";
 import { NO_CREDENTIALS, services, type Credentials } from "./services";
@@ -91,7 +91,14 @@ const redraw = () => {
   });
 };
 
-let engine = new Engine(data, services(data.id, () => credentials, allow), () => {
+const world_ = () => ({
+  ...services(data.id, () => credentials, allow),
+  report: async (asker: number, objects: number[], request: Record<string, unknown>) => {
+    const source = askedFor(reportSource(), objects, asker, String(request.title ?? ""));
+    return asFile(source, buildReport(source, (request.format as Format) || "pdf"));
+  },
+});
+let engine: Engine = new Engine(data, world_(), () => {
   redraw();
   showState();
 });
@@ -388,7 +395,7 @@ keysButton.onclick = () => {
     keepKeys();
     allowed.clear();
     engine.stop();
-    engine = new Engine(data, services(data.id, () => credentials, allow), () => {
+    engine = new Engine(data, world_(), () => {
       redraw();
       showState();
     });

@@ -228,7 +228,7 @@ pub struct Outgoing<'a> {
     pub subject: &'a str,
     pub text: &'a str,
     /// Name, content type, content.
-    pub attachments: Vec<(&'a str, &'a str, &'a str)>,
+    pub attachments: Vec<(&'a str, &'a str, Vec<u8>)>,
     /// The whole message as MIME, for Gmail.
     pub mime: Vec<u8>,
 }

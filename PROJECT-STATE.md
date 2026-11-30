@@ -11,7 +11,7 @@ first, then the code. Architecture & milestone definitions live in
 
 - **Tasks:** GitHub issues (D-027). Done: M18, M12 (exports), M13 (command
   panel, shortcuts, CLI, MCP), undo/redo, object handles, text editing.
-- **Releases:** semver (D-030). v0.2.0 to v0.19.0 tagged on
+- **Releases:** semver (D-030). v0.2.0 to v0.20.0 tagged on
   2026-11-28 to 30; the release workflow builds Linux, macOS and signed Windows
   (MSI, NSIS, MSIX) packages. The signing key is in the repository secrets,
   with a backup outside the repository on the maintainer's machine; the public
@@ -49,6 +49,7 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- v0.20.0: Report object and file attachments (#133). Next: #128 stage two.
 - v0.19.0: reports (#131) and kept results (#132). Next: #128 stage two
   (sign-in and mail in web apps, spreadsheets).
 - v0.18.0: web app export, first stage (#128 stays open: browser sign-in and

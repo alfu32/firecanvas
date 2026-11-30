@@ -56,6 +56,8 @@ pub struct AppState {
     pub ai: Mutex<crate::capabilities::ai::Accounts>,
     /// The user's mail accounts (D-038), likewise of this computer.
     pub mail: std::sync::Arc<Mutex<crate::capabilities::mail::Accounts>>,
+    /// Reports asked of the window (D-052).
+    pub reports: crate::capabilities::report::Waiting,
     /// Messages sent lately (D-046).
     pub sent: crate::capabilities::send::Sent,
     /// API keys for web requests (D-043).
@@ -98,6 +100,7 @@ impl AppState {
             mail: Default::default(),
             keys: Default::default(),
             sent: Default::default(),
+            reports: Default::default(),
             history: Mutex::new(History::default()),
         }
     }

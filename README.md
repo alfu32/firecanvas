@@ -224,6 +224,10 @@ handles, and reuse them across the drawing. No other software is needed.
 
 Exported web apps have the same **Report** button (Shift+click selects there).
 
+The **Report** object (Insert ▸ Data) makes a report of whatever you link into
+it, again when that changes. Link its **Report file** to **Send email ▸
+Attachments** to mail it. It needs the application window open.
+
 ## Results are kept
 
 Saving a document also saves what each object last produced, so tables, answers

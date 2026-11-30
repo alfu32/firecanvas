@@ -14,6 +14,7 @@ mod http;
 pub mod permissions;
 mod table;
 pub mod send;
+pub mod report;
 mod cloud_mail;
 pub mod oauth;
 
