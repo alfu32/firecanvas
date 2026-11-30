@@ -422,6 +422,15 @@ pub struct MailAccountArgs {
     pub address: Option<String>,
 }
 
+/// Arguments of `webapp.export`.
+#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+pub struct WebAppArgs {
+    /// Where to write; ends in `.html`.
+    pub path: String,
+    /// The page, as the window builds it.
+    pub html: String,
+}
+
 /// Arguments of `capture.insert`.
 #[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
 pub struct PictureArgs {
@@ -561,6 +570,13 @@ pub fn registry() -> &'static [Command] {
                 icon: "pen".into(),
                 category: "Entity".into(),
                 args: serde_json::to_value(schema_for!(PathCreateArgs)).expect("PathCreateArgs schema"),
+            },
+            Command {
+                id: "webapp.export".into(),
+                title: "Export as a web app".into(),
+                icon: "web-app".into(),
+                category: "Document".into(),
+                args: serde_json::to_value(schema_for!(WebAppArgs)).expect("WebAppArgs schema"),
             },
             Command {
                 id: "capture.insert".into(),

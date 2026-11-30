@@ -87,6 +87,7 @@ export interface ActionContext {
   openAiAccounts: () => void;
   openApiKeys: () => void;
   openCapture: () => void;
+  exportWebApp: () => void;
   openMailAccounts: () => void;
   colouredIcons: boolean;
   toggleIconStyle: () => void;
@@ -147,6 +148,7 @@ export function buildActionGroups(ctx: ActionContext) {
           }),
       },
       { id: "document.export", label: "Export", icon: "export", title: "Export as PNG, JPEG, GIF, PDF or HTML", run: ctx.exportDocument },
+      { id: "document.exportApp", label: "Web app", icon: "web-app", title: "Export a working web app (one HTML file)", run: ctx.exportWebApp },
       { id: "document.undo", label: "Undo", icon: "undo", title: "Undo (Ctrl+Z)", disabled: !ctx.canUndo, run: () => ctx.dispatch("document.undo") },
       { id: "document.redo", label: "Redo", icon: "redo", title: "Redo (Ctrl+Shift+Z or Ctrl+Y)", disabled: !ctx.canRedo, run: () => ctx.dispatch("document.redo") },
     ],

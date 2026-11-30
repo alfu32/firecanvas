@@ -7,7 +7,7 @@
 //! `DrawCmd[]` the hook returns (directly, or spread into a larger frame).
 
 import { canvas, parseColor, type ColorInput, type Point } from "./canvas.ts";
-import type { DrawCmd, Rgba } from "./protocol.ts";
+import type { DrawCmd } from "./protocol.ts";
 
 /** Default categorical palette (hex #rrggbbaa; parsed by canvas builders). */
 export const DEFAULT_PALETTE = [
@@ -219,7 +219,7 @@ function legend(f: Frame, o: GraphOpts, labels: string[], x: number, y: number):
   });
 }
 
-function paletteAt(o: GraphOpts, i: number): string {
+function paletteAt(_o: GraphOpts, i: number): string {
   return DEFAULT_PALETTE[i % DEFAULT_PALETTE.length] as string;
 }
 
@@ -418,7 +418,7 @@ export function scatter(rows: Row[], opts: ScatterOpts): DrawCmd[] {
     return 3 + t * 9;
   };
 
-  xs.forEach((p, i) => {
+  xs.forEach((p) => {
     const y = num(rows[p.row]?.[opts.yKey]);
     if (y === null) return;
     f.push(canvas.circle(

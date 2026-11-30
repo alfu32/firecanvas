@@ -214,6 +214,20 @@ handles, and reuse them across the drawing. No other software is needed.
 
 ![The script editor with completion](packaging/store/msstore/screenshots/5-script.png)
 
+## Share a working web app
+
+**Web app** (next to Export) writes your drawing and its objects to a single
+HTML file that opens in a browser by double-clicking, with no server. Boxes run,
+links carry values, properties and handles can be changed, and tables read CSV
+and HTML. Whoever opens it types their own AI or service keys under **Keys**;
+yours are never in the file.
+
+The file does contain what is in your document, including property values such
+as addresses and places, and saved AI answers: check before you share it, and
+open only files you trust. Not available in the browser yet: mail and Google or
+Microsoft sign-in, spreadsheet files, reading local files and databases. Some web
+services refuse requests from a page.
+
 ## Share and automate
 
 - Export to PNG, JPEG, GIF, vector PDF or a self-contained web page.

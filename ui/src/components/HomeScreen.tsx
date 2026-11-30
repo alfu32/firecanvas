@@ -53,7 +53,7 @@ export function HomeScreen({
           <span className="text-xs text-muted-foreground">Esc</span>
         </button>
         <div className="my-1 border-t" />
-        {["document.new", "document.open", "document.save", "document.saveAs", "document.export"].map((id) => {
+        {["document.new", "document.open", "document.save", "document.saveAs", "document.export", "document.exportApp"].map((id) => {
           const action = byId(id);
           return (
             <button key={id} type="button" onClick={action.run} className="flex items-center gap-3 rounded-md px-3 py-2 text-sm hover:bg-accent">

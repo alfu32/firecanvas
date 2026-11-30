@@ -4,3 +4,5 @@
 *.pfx
 *.pem
 *.key
+# the engine put into exported web apps (bun run webapp)
+ui/src/webapp/runtime.gen.js

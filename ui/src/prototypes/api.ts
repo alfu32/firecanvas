@@ -151,7 +151,11 @@ function normalizeProto(raw: unknown): PrototypeSummary | null {
  * once proto-core serializes it) via [`prototypesFromSnapshot`].
  */
 export async function listPrototypes(): Promise<PrototypeSummary[]> {
-  const payload = await runTolerant("prototype.list", {});
+  return normalizePrototypes(await runTolerant("prototype.list", {}));
+}
+
+/** The `prototype.list` answer in the shape the canvas reads. */
+export function normalizePrototypes(payload: unknown): PrototypeSummary[] {
   return items(payload)
     .map(normalizeProto)
     .filter((p): p is PrototypeSummary => p != null);

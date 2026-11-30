@@ -6,8 +6,9 @@
   "type": "module",
   "description": "FireCanvas webview front-end (React + TypeScript + Vite, shadcn/ui)",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "dev": "bun run webapp && vite",
+    "webapp": "bun build src/webapp/main.ts --outfile src/webapp/runtime.gen.js --target=browser --format=iife --minify",
+    "build": "bun run webapp && tsc -b && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
     "check": "tsc -b"
@@ -28,6 +29,7 @@
     "react-dom": "^19.0.0",
     "react-resizable-panels": "^2",
     "shadcn": "^4.23.1",
+    "sucrase": "3",
     "tailwind-merge": "^3.0.0"
   },
   "devDependencies": {

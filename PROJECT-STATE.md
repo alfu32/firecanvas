@@ -49,6 +49,9 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- v0.18.0: web app export, first stage (#128 stays open: browser sign-in and
+  mail, spreadsheet files). Checked in headless Chrome; the AI path and other
+  browsers untried. Next: reports (print/PDF/PNG/Markdown, app and web app).
 - v0.17.0: window picker (#49, with the window list of #48). Tried on the
   virtual X display only: Wayland portal, Windows, macOS and a real desktop are
   untried. Next: #128 single-file web export.

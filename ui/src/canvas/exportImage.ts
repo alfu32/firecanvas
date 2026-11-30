@@ -9,6 +9,7 @@ import { save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import { runCommand } from "@/ipc";
 import type { PrototypeSummary, Snapshot } from "@/types";
 
+import { appData, buildPage } from "@/webapp/page";
 import { CANVAS_BG, drawEntity, drawPlacedCmds, drawDrawCmds } from "./draw";
 import { entitiesBBox, IDENTITY_PLACEMENT, resolveInstances, transformDrawCmds, unionBBox, drawCmdsBBox, type BBox } from "./instances";
 
@@ -75,6 +76,16 @@ export function renderDocument(snapshot: Snapshot, prototypes: PrototypeSummary[
     if (frame) drawPlacedCmds(ctx, transformDrawCmds(frame, occ.hotspotTransforms, IDENTITY_PLACEMENT), occ.world, cam);
   }
   return canvas;
+}
+
+/** Ask for a file and write the document there as a working web app. */
+export async function exportWebApp(snapshot: Snapshot, prototypes: PrototypeSummary[]): Promise<void> {
+  const name = (snapshot.path?.split(/[\\/]/).pop() ?? "drawing").replace(/\.fcx$/i, "");
+  const path = await saveFileDialog({ filters: [{ name: "Web app", extensions: ["html"] }], defaultPath: `${name}.app.html` });
+  if (!path) return;
+  // loaded when wanted: it is as large as a library
+  const { default: runtime } = await import("@/webapp/runtime.gen.js?raw");
+  await runCommand("webapp.export", { path, html: buildPage(appData(snapshot, prototypes, name), runtime) });
 }
 
 /** Ask for a file and write the document there. */

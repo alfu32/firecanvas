@@ -31,6 +31,13 @@ to list them and show previews. A picture you choose is stored in the document,
 so check it before you share the file. Scripts, the command line and the MCP
 server cannot take screenshots.
 
+## Exported web apps
+
+A web app file holds your document's drawing, objects, property values and saved
+results (not your keys, passwords or database connections). Opened in a browser
+it sends data only where its objects do, with the keys typed there; keys stay in
+that browser tab, or in the browser's storage if "remember" is chosen.
+
 ## When data is sent elsewhere
 
 When you use the location map, and when an object in a document sends data.

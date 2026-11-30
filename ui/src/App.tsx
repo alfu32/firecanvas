@@ -26,7 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { currentCamera, withCamera, type SentCamera } from "@/canvas/camera";
 import { CanvasView, type ContextMenuRequest } from "@/canvas/CanvasView";
-import { exportDocument } from "@/canvas/exportImage";
+import { exportDocument, exportWebApp } from "@/canvas/exportImage";
 import { CommandPanelDialog, listenForCommandPanel } from "@/components/CommandPanelDialog";
 import { buildActionGroups, DEFAULT_TOOL, shapeIcon, type LibraryEntry, type SelectedInstance, type Tool } from "@/actions";
 import { ContextMenu, type MenuItem } from "@/components/ContextMenu";
@@ -568,6 +568,10 @@ export function App() {
       exportDocument: () => {
         if (!snapshot) return;
         void exportDocument(snapshot, prototypes).catch((err) => console.error("export failed:", err));
+      },
+      exportWebApp: () => {
+        if (!snapshot) return;
+        void exportWebApp(snapshot, prototypes).catch((err) => console.error("web app export failed:", err));
       },
       snap,
       toggleSnap,

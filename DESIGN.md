@@ -851,6 +851,21 @@ command `capture.insert {name, b64, x, y}` puts a PNG (at most 18 MB) on the
 canvas as a `Screenshot` entity, at most 800 wide, keeping all pixels. Area
 capture (rectangle, circle, freeform) is not built (#50).
 
+**Exported web apps (D-049), first stage.** *Web app* writes one HTML file:
+the drawing, root and nested objects, prototypes and links as JSON (no
+database connections; saved results and property values included), and an
+engine bundled from `ui/src/webapp/` (`bun run webapp`, TypeScript
+transpiled in the browser by sucrase) that reuses the canvas renderer and the
+runtime's declaration, stream, canvas, graph, calendar and table code. The page
+runs objects, follows links, edits properties and inputs, drags handles, keeps
+changes and memory in browser storage, and reads CSV/HTML tables. Web requests
+obey the browser's rules; AI and service keys are typed by the visitor (kept
+for the tab, or the browser if chosen), sent only to their host after a
+confirmation. Not available yet: mail and provider sign-in, spreadsheet files,
+file and database access, scripted entities and component UI. Scripts run in
+the page itself without isolation. `webapp.export` writes only `.html` pages
+and is closed to MCP.
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

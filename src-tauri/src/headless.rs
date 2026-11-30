@@ -32,7 +32,7 @@ const USAGE: &str = "FireCanvas
 /// Commands an agent may not call: they widen what scripts, or a connection
 /// test, may reach. Only the user grants that.
 fn denied_to_agents(id: &str) -> bool {
-    id.starts_with("permission.") || id.starts_with("connection.") || id.starts_with("ai.") || id.starts_with("mail.") || id.starts_with("apikey.")
+    id.starts_with("permission.") || id.starts_with("connection.") || id.starts_with("ai.") || id.starts_with("mail.") || id.starts_with("apikey.") || id.starts_with("webapp.")
 }
 
 struct Headless {
@@ -376,6 +376,21 @@ mod tests {
         assert_eq!(entity["anchor"], json!({ "x": 9.5, "y": 19.5 }));
         assert_eq!(entity["data"]["b64"], png);
         assert!(session.run("capture.insert", json!({ "b64": "aGVsbG8=" })).is_err());
+    }
+
+    #[test]
+    fn a_web_app_export_writes_only_such_a_page() {
+        let session = Session::open(None, Duration::from_millis(200)).unwrap();
+        let folder = std::env::temp_dir().join(format!("fc-webapp-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let page = folder.join("a.app.html");
+        session.run("webapp.export", json!({ "path": page.display().to_string(), "html": "<!doctype html><p>x" })).unwrap();
+        assert!(std::fs::read_to_string(&page).unwrap().ends_with("<p>x"));
+        let other = folder.join("a.sh").display().to_string();
+        assert!(session.run("webapp.export", json!({ "path": other, "html": "<!doctype html>" })).is_err());
+        assert!(session.run("webapp.export", json!({ "path": page.display().to_string(), "html": "#!/bin/sh" })).is_err());
+        assert!(denied_to_agents("webapp.export"));
+        std::fs::remove_dir_all(folder).ok();
     }
 
     #[test]

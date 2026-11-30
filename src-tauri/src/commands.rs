@@ -25,7 +25,7 @@ use crate::registry::{
     InstanceAddChildArgs, LibraryImportArgs, InstanceDeleteArgs, InstanceTransformArgs, PathArgs,
     PropertySetArgs, PrototypeCreateArgs, PrototypeEditEnterArgs, PrototypeExplodeArgs,
     PrototypeInstantiateArgs, SelectionSetArgsCompat, InstanceConfigureArgs, LinkCreateArgs,
-    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs, PathCreateArgs, AiAccountArgs, AiAccountNameArgs, MailAccountArgs, ApiKeyArgs, PictureArgs};
+    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs, PathCreateArgs, AiAccountArgs, AiAccountNameArgs, MailAccountArgs, ApiKeyArgs, PictureArgs, WebAppArgs};
 use crate::capabilities;
 use crate::history;
 use crate::script::protocol::ChangedTrigger;
@@ -726,6 +726,15 @@ fn dispatch_command(
             state.history.lock().expect("history mutex poisoned").end(&doc);
             drop(doc);
             emit_changed(&app, &id);
+            Ok(Value::Null)
+        }
+        "webapp.export" => {
+            let a: WebAppArgs = from_args(args, &id)?;
+            // writes this one kind of file, nothing else
+            if !a.path.to_ascii_lowercase().ends_with(".html") || !a.html.starts_with("<!doctype html>") {
+                return Err("a web app is an .html page".into());
+            }
+            std::fs::write(&a.path, a.html).map_err(|e| format!("cannot write {}: {e}", a.path))?;
             Ok(Value::Null)
         }
         "capture.insert" => {
