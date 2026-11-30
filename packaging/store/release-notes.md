@@ -9,15 +9,16 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.18.0)
+## In this release (v0.19.0)
 
-- **Web app export:** *Web app* (next to Export) saves your drawing and its
-  objects as one HTML file that runs in a browser, without a server. Visitors
-  type their own keys. The file contains your document's data: check it before
-  sharing.
-- Not in the web app yet: mail, Google or Microsoft sign-in, spreadsheet files,
-  local files and databases. Tried in Chrome; AI requests from the page and
-  other browsers are untried.
+- **Results are saved in the document:** saving keeps what each object last
+  produced, shown again on opening, also before you allow access or while
+  offline. A saved file can therefore contain email messages, query results and
+  AI answers: check it before sharing. Fuel prices are not kept.
+- **Report** (next to Export): print, or save as PDF, PNG or Markdown. Selected
+  elements from top to bottom; otherwise the whole drawing along its links, with
+  indentation. Also in exported web apps.
+- Add new objects, or open a sample anew, to get the current object versions.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
