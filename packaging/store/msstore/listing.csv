@@ -6,6 +6,9 @@ Description,2,Text,,"FireCanvas is an infinite canvas where drawings come alive.
 • Connect them: link outputs to inputs and build live dashboards or stream pipelines with operators modelled on ReactiveX.
 • Bring data: scripts can read web addresses, files and databases, and ask your permission first.
 • Share: export to PNG, JPEG, GIF, vector PDF or a self-contained web page. Documents are .fcx files.
+• Work with tables: read CSV, Excel, OpenDocument and HTML files, then choose columns, filter and join them.
+• Ask and look up: an AI agent and an email box that use your own accounts, places picked on a map, and fuel prices with your own Google key. These services may charge you.
+• Start quickly: samples for the household and the office, from a weekly family menu to a project timeline.
 
 Scripts are not sandboxed: they can act with your user rights. Open only documents whose scripts you trust.","FireCanvas is ’n oneindige doek waarop tekeninge lewendig word. Skets met vorms, ink, Bézier-paaie en teks, en voeg dan voorwerpe by wat skripte uitvoer: grafieke, meters, tabelle, databronne en stroomoperateurs wat jy aan mekaar koppel.
 
@@ -14,6 +17,9 @@ Scripts are not sandboxed: they can act with your user rights. Open only documen
 • Koppel hulle: verbind uitsette met insette en bou lewendige paneelborde of stroomkettings volgens ReactiveX.
 • Gebruik data: skripte kan webadresse, lêers en databasisse lees nadat hulle jou toestemming gevra het.
 • Deel: voer uit na PNG, JPEG, GIF, vektor-PDF of ’n selfstandige webblad. Dokumente is .fcx-lêers.
+• Tabelle: lees CSV-, Excel-, OpenDocument- en HTML-lêers, kies kolomme, filtreer en voeg hulle saam.
+• Vra en soek: ’n KI-agent en ’n e-posblok met jou eie rekeninge, plekke wat op ’n kaart gekies word en brandstofpryse met jou eie Google-sleutel. Hierdie dienste kan geld kos.
+• Begin vinnig: voorbeelde vir die huis en kantoor, van ’n weeklikse gesinspyskaart tot ’n projekplan.
 
 Skripte is nie afgesonder nie: hulle kan met jou gebruikersregte optree. Maak slegs dokumente oop met skripte wat jy vertrou.
 
@@ -24,6 +30,9 @@ Die toepassing se koppelvlak is in Engels.","FireCanvas لوحة لا نهائي
 • الربط: صل المخارج بالمداخل لبناء لوحات معلومات حيّة أو سلاسل تدفق على نمط ReactiveX.
 • البيانات: تقرأ البرامج النصية عناوين الويب والملفات وقواعد البيانات بعد طلب إذنك.
 • المشاركة: صدّر إلى PNG أو JPEG أو GIF أو PDF متجهي أو صفحة ويب مستقلة. المستندات ملفات ‎.fcx.
+• الجداول: اقرأ ملفات CSV وExcel وOpenDocument وHTML، ثم اختر الأعمدة وصفِّها وادمجها.
+• الاستعلام: وكيل ذكاء اصطناعي وعنصر للبريد يستخدمان حساباتك، وأماكن تختارها على الخريطة، وأسعار الوقود بمفتاح Google الخاص بك. قد تكون هذه الخدمات مدفوعة.
+• بداية سريعة: أمثلة للمنزل والمكتب، من قائمة طعام أسبوعية للأسرة إلى جدول مشروع.
 
 البرامج النصية غير معزولة: يمكنها العمل بصلاحيات المستخدم. افتح فقط المستندات التي تثق ببرامجها النصية.
 
@@ -34,6 +43,9 @@ Die toepassing se koppelvlak is in Engels.","FireCanvas لوحة لا نهائي
 • Les relier : connectez sorties et entrées pour construire des tableaux de bord vivants ou des chaînes de flux inspirées de ReactiveX.
 • Importer des données : les scripts lisent des adresses web, des fichiers et des bases de données, après votre autorisation.
 • Partager : exportez en PNG, JPEG, GIF, PDF vectoriel ou page web autonome. Les documents sont des fichiers .fcx.
+• Tableaux : lisez des fichiers CSV, Excel, OpenDocument et HTML, puis choisissez des colonnes, filtrez et joignez-les.
+• Interroger : un agent IA et une boîte e-mail avec vos propres comptes, des lieux choisis sur une carte et les prix des carburants avec votre clé Google. Ces services peuvent être payants.
+• Démarrer vite : des exemples pour la maison et le bureau, du menu hebdomadaire au planning de projet.
 
 Les scripts ne sont pas isolés : ils agissent avec vos droits d’utilisateur. N’ouvrez que des documents dont les scripts sont fiables.
 
@@ -44,6 +56,9 @@ L’interface de l’application est en anglais.","FireCanvas ist eine unendlich
 • Verbinden: Ausgänge mit Eingängen verknüpfen für lebendige Dashboards oder Stream-Ketten nach dem Vorbild von ReactiveX.
 • Daten nutzen: Skripte lesen Webadressen, Dateien und Datenbanken, nachdem Sie es erlaubt haben.
 • Teilen: Export als PNG, JPEG, GIF, Vektor-PDF oder eigenständige Webseite. Dokumente sind .fcx-Dateien.
+• Tabellen: CSV-, Excel-, OpenDocument- und HTML-Dateien lesen, Spalten wählen, filtern und verknüpfen.
+• Abfragen: ein KI-Agent und ein E-Mail-Objekt mit Ihren eigenen Konten, Orte von der Karte und Kraftstoffpreise mit Ihrem Google-Schlüssel. Diese Dienste können kostenpflichtig sein.
+• Schnell beginnen: Beispiele für Haushalt und Büro, vom Wochenmenü bis zum Projektplan.
 
 Skripte laufen nicht abgeschottet: Sie handeln mit Ihren Benutzerrechten. Öffnen Sie nur Dokumente, deren Skripten Sie vertrauen.
 
@@ -54,6 +69,9 @@ Die Benutzeroberfläche ist in englischer Sprache.","A FireCanvas végtelen vás
 • Összekötés: kapcsolja a kimeneteket a bemenetekhez, és építsen élő irányítópultokat vagy a ReactiveX mintájára adatfolyam-láncokat.
 • Adatok: a szkriptek az Ön engedélyével olvashatnak webcímeket, fájlokat és adatbázisokat.
 • Megosztás: exportálás PNG, JPEG, GIF, vektoros PDF vagy önálló weboldal formában. A dokumentumok .fcx fájlok.
+• Táblázatok: CSV-, Excel-, OpenDocument- és HTML-fájlok olvasása, oszlopok kiválasztása, szűrés és összekapcsolás.
+• Lekérdezés: MI-ügynök és e-mail-doboz a saját fiókjaival, térképen kiválasztott helyek és üzemanyagárak saját Google-kulccsal. Ezek a szolgáltatások díjkötelesek lehetnek.
+• Gyors kezdés: minták otthonra és irodába, a heti családi menütől a projekt ütemtervéig.
 
 A szkriptek nincsenek elszigetelve: az Ön felhasználói jogaival működhetnek. Csak megbízható szkripteket tartalmazó dokumentumot nyisson meg.
 
@@ -64,6 +82,9 @@ Az alkalmazás felülete angol nyelvű.","FireCanvas este o pânză infinită pe
 • Legături: conectați ieșirile la intrări pentru tablouri de bord vii sau lanțuri de fluxuri după modelul ReactiveX.
 • Date: scripturile pot citi adrese web, fișiere și baze de date, după ce vă cer permisiunea.
 • Partajare: exportați în PNG, JPEG, GIF, PDF vectorial sau pagină web de sine stătătoare. Documentele sunt fișiere .fcx.
+• Tabele: citiți fișiere CSV, Excel, OpenDocument și HTML, alegeți coloane, filtrați-le și uniți-le.
+• Întrebări și căutări: un agent AI și o casetă de e-mail cu conturile dumneavoastră, locuri alese pe hartă și prețuri la carburanți cu cheia dumneavoastră Google. Aceste servicii pot fi cu plată.
+• Început rapid: exemple pentru casă și birou, de la meniul săptămânal la planificarea unui proiect.
 
 Scripturile nu sunt izolate: pot acționa cu drepturile dumneavoastră. Deschideți numai documente cu scripturi de încredere.
 
@@ -74,6 +95,9 @@ Interfața aplicației este în limba engleză.","FireCanvas es un lienzo infini
 • Conectarlos: enlace salidas con entradas para crear paneles vivos o cadenas de flujo inspiradas en ReactiveX.
 • Usar datos: los scripts leen direcciones web, archivos y bases de datos, tras pedir su permiso.
 • Compartir: exporte a PNG, JPEG, GIF, PDF vectorial o una página web autónoma. Los documentos son archivos .fcx.
+• Tablas: lea archivos CSV, Excel, OpenDocument y HTML, elija columnas, filtre y combínelas.
+• Consultar: un agente de IA y una caja de correo con sus propias cuentas, lugares elegidos en un mapa y precios de combustible con su clave de Google. Estos servicios pueden tener coste.
+• Empezar rápido: ejemplos para el hogar y la oficina, desde un menú semanal hasta un cronograma.
 
 Los scripts no están aislados: actúan con sus permisos de usuario. Abra solo documentos cuyos scripts sean de confianza.
 
@@ -92,8 +116,8 @@ DesktopScreenshot2,101,Relative path (or URL to file in Partner Center),msstore/
 DesktopScreenshot3,102,Relative path (or URL to file in Partner Center),msstore/screenshots/3-dashboard.png,,,,,,,,
 DesktopScreenshot4,103,Relative path (or URL to file in Partner Center),msstore/screenshots/4-diagram.png,,,,,,,,
 DesktopScreenshot5,104,Relative path (or URL to file in Partner Center),msstore/screenshots/5-script.png,,,,,,,,
-DesktopScreenshot6,105,Relative path (or URL to file in Partner Center),,,,,,,,,
-DesktopScreenshot7,106,Relative path (or URL to file in Partner Center),,,,,,,,,
+DesktopScreenshot6,105,Relative path (or URL to file in Partner Center),msstore/screenshots/6-tables.png,,,,,,,,
+DesktopScreenshot7,106,Relative path (or URL to file in Partner Center),msstore/screenshots/7-map.png,,,,,,,,
 DesktopScreenshot8,107,Relative path (or URL to file in Partner Center),,,,,,,,,
 DesktopScreenshot9,108,Relative path (or URL to file in Partner Center),,,,,,,,,
 DesktopScreenshot10,109,Relative path (or URL to file in Partner Center),,,,,,,,,
@@ -122,8 +146,8 @@ DesktopScreenshotCaption2,151,Text,,Stream operators linked into a live pipeline
 DesktopScreenshotCaption3,152,Text,,A dashboard made of live objects,’n Paneelbord van lewendige voorwerpe,لوحة معلومات من عناصر حيّة,Un tableau de bord fait d’objets vivants,Ein Dashboard aus lebendigen Objekten,Élő objektumokból álló irányítópult,Un tablou de bord din obiecte vii,Un panel hecho de objetos vivos
 DesktopScreenshotCaption4,153,Text,,Shapes with drag handles and editable properties,Vorms met handvatsels en redigeerbare eienskappe,أشكال بمقابض وخصائص قابلة للتعديل,Des formes avec poignées et propriétés modifiables,Formen mit Anfassern und bearbeitbaren Eigenschaften,Alakzatok fogópontokkal és szerkeszthető tulajdonságokkal,Forme cu mânere și proprietăți editabile,Formas con tiradores y propiedades editables
 DesktopScreenshotCaption5,154,Text,,"Script an object, with completion for its properties","Programmeer ’n voorwerp, met voltooiing van sy eienskappe",برمجة عنصر مع إكمال خصائصه,"Programmer un objet, avec complétion de ses propriétés","Ein Objekt programmieren, mit Vervollständigung seiner Eigenschaften",Objektum programozása a tulajdonságok kiegészítésével,"Programarea unui obiect, cu completarea proprietăților","Programar un objeto, con autocompletado de sus propiedades"
-DesktopScreenshotCaption6,155,Text,,,,,,,,,
-DesktopScreenshotCaption7,156,Text,,,,,,,,,
+DesktopScreenshotCaption6,155,Text,,"Tables filtered, joined and shown",Gefiltreerde en saamgevoegde tabelle,جداول مصفاة ومدمجة ومعروضة,"Des tableaux filtrés, joints et affichés",Gefilterte und verknüpfte Tabellen,Szűrt és összekapcsolt táblázatok,"Tabele filtrate, unite și afișate","Tablas filtradas, unidas y mostradas"
+DesktopScreenshotCaption7,156,Text,,Pick a location on the map,Kies ’n plek op die kaart,اختيار موقع على الخريطة,Choisir un lieu sur la carte,Einen Ort auf der Karte wählen,Hely kiválasztása a térképen,Alegerea unui loc pe hartă,Elegir un lugar en el mapa
 DesktopScreenshotCaption8,157,Text,,,,,,,,,
 DesktopScreenshotCaption9,158,Text,,,,,,,,,
 DesktopScreenshotCaption10,159,Text,,,,,,,,,
@@ -391,12 +415,12 @@ Feature7,706,Text,,Reusable object prototypes with properties and drag handles,H
 Feature8,707,Text,,"Export to PNG, JPEG, GIF, vector PDF and HTML","Uitvoer na PNG, JPEG, GIF, vektor-PDF en HTML",تصدير إلى PNG وJPEG وGIF وPDF متجهي وHTML,"Export en PNG, JPEG, GIF, PDF vectoriel et HTML","Export als PNG, JPEG, GIF, Vektor-PDF und HTML","Exportálás PNG, JPEG, GIF, vektoros PDF és HTML formátumba","Export în PNG, JPEG, GIF, PDF vectorial și HTML","Exportación a PNG, JPEG, GIF, PDF vectorial y HTML"
 Feature9,708,Text,,"Undo and redo, command search and editable keyboard shortcuts","Ontdoen en herdoen, bevelsoektog en aanpasbare kortpaaie",تراجع وإعادة وبحث عن الأوامر واختصارات قابلة للتعديل,"Annuler et rétablir, recherche de commandes et raccourcis modifiables","Rückgängig und Wiederholen, Befehlssuche und anpassbare Tastenkürzel","Visszavonás és újra, parancskeresés és módosítható billentyűparancsok","Anulare și refacere, căutare de comenzi și scurtături modificabile","Deshacer y rehacer, búsqueda de órdenes y atajos editables"
 Feature10,709,Text,,Command line and MCP server for automation,Bevelreël en MCP-bediener vir outomatisering,سطر أوامر وخادم MCP للأتمتة,Ligne de commande et serveur MCP pour l’automatisation,Befehlszeile und MCP-Server für die Automatisierung,Parancssor és MCP-kiszolgáló az automatizáláshoz,Linie de comandă și server MCP pentru automatizare,Línea de órdenes y servidor MCP para automatizar
-Feature11,710,Text,,,,,,,,,
-Feature12,711,Text,,,,,,,,,
-Feature13,712,Text,,,,,,,,,
-Feature14,713,Text,,,,,,,,,
-Feature15,714,Text,,,,,,,,,
-Feature16,715,Text,,,,,,,,,
+Feature11,710,Text,,"Tables from CSV, Excel, OpenDocument and HTML, with select, filter and join","Tabelle uit CSV, Excel, OpenDocument en HTML, met keuse, filter en samevoeging",جداول من CSV وExcel وOpenDocument وHTML مع الاختيار والتصفية والدمج,"Tableaux CSV, Excel, OpenDocument et HTML : sélection, filtre et jointure","Tabellen aus CSV, Excel, OpenDocument und HTML mit Auswahl, Filter und Join","CSV-, Excel-, OpenDocument- és HTML-táblák: oszlopválasztás, szűrés, összekapcsolás","Tabele CSV, Excel, OpenDocument și HTML, cu selecție, filtrare și unire","Tablas CSV, Excel, OpenDocument y HTML con selección, filtro y unión"
+Feature12,711,Text,,Pick a location on a map and pass it to other objects,Kies ’n plek op ’n kaart en gee dit aan ander voorwerpe,اختر موقعًا على الخريطة ومرّره إلى عناصر أخرى,"Choix d’un lieu sur une carte, transmis aux autres objets",Einen Ort auf der Karte wählen und an andere Objekte weitergeben,Hely kiválasztása a térképen és átadása más objektumoknak,Alegeți un loc pe hartă și transmiteți-l altor obiecte,Elija un lugar en un mapa y páselo a otros objetos
+Feature13,712,Text,,"AI agent with your own key: on new input or on a schedule, with optional web search","KI-agent met jou eie sleutel: by nuwe invoer of volgens skedule, met opsionele websoektog",وكيل ذكاء اصطناعي بمفتاحك: عند كل مدخل أو وفق جدول، مع بحث اختياري في الويب,"Agent IA avec votre clé : à chaque entrée ou selon un calendrier, recherche web en option","KI-Agent mit eigenem Schlüssel: bei neuer Eingabe oder nach Zeitplan, optional mit Websuche","MI-ügynök saját kulccsal: új bemenetre vagy ütemezve, választható webkereséssel","Agent AI cu cheia dumneavoastră: la fiecare intrare sau programat, opțional cu căutare web","Agente de IA con su clave: ante cada entrada o programado, con búsqueda web opcional"
+Feature14,713,Text,,Email box that reads the messages matching your filters,E-posblok wat die boodskappe lees wat by jou filters pas,عنصر بريد يقرأ الرسائل المطابقة لمرشحاتك,Boîte e-mail qui lit les messages correspondant à vos filtres,"E-Mail-Objekt, das die zu Ihren Filtern passenden Nachrichten liest","E-mail-doboz, amely a szűrőknek megfelelő leveleket olvassa",Casetă de e-mail care citește mesajele potrivite filtrelor,Caja de correo que lee los mensajes que cumplen sus filtros
+Feature15,714,Text,,"Fuel prices near you, with your own Google Places key","Brandstofpryse naby jou, met jou eie Google Places-sleutel",أسعار الوقود القريبة منك بمفتاح Google Places الخاص بك,"Prix des carburants près de chez vous, avec votre clé Google Places","Kraftstoffpreise in der Nähe, mit eigenem Google-Places-Schlüssel",Közeli üzemanyagárak saját Google Places-kulccsal,"Prețuri la carburanți în apropiere, cu cheia dumneavoastră Google Places","Precios de combustible cercanos, con su clave de Google Places"
+Feature16,715,Text,,"Ready-made samples: family menu, weekend ideas, budget, team board and more","Gereed voorbeelde: gesinspyskaart, naweekidees, begroting, spanbord en meer",أمثلة جاهزة: قائمة طعام الأسرة وأفكار نهاية الأسبوع والميزانية ولوحة الفريق وغيرها,"Exemples prêts : menu familial, idées de week-end, budget, tableau d’équipe, etc.","Fertige Beispiele: Familienmenü, Wochenendideen, Budget, Teamtafel und mehr","Kész minták: családi menü, hétvégi ötletek, költségvetés, csapattábla és egyebek","Exemple gata făcute: meniul familiei, idei de weekend, buget, panoul echipei și altele","Ejemplos listos: menú familiar, ideas de fin de semana, presupuesto, tablero y más"
 Feature17,716,Text,,,,,,,,,
 Feature18,717,Text,,,,,,,,,
 Feature19,718,Text,,,,,,,,,

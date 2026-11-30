@@ -22,8 +22,10 @@ description: |
   • Connect them: link outputs to inputs and build live dashboards or stream pipelines with operators modelled on ReactiveX.
   • Bring data: scripts can read web addresses, files and databases, and ask your permission first.
   • Share: export to PNG, JPEG, GIF, vector PDF or a self-contained web page. Documents are .fcx files.
-  • Automate: an AI agent box sends each input to a language model with your own key, and an email box reads the messages that match your filters. Each asks permission first.
-  • Start quickly: ready-made samples for the household and the office, from a monthly budget to a project timeline.
+  • Work with tables: read CSV, Excel, OpenDocument and HTML files, then choose columns, filter and join them.
+  • Ask and look up: an AI agent and an email box that use your own accounts, places picked on a map, and fuel prices with your own Google key. These services may charge you.
+  • Start quickly: samples for the household and the office, from a weekly family menu to a project timeline.
+  • Automate: run commands from the command line or connect an agent through the MCP server.
 
   Copyright © 2026 alfu32 / K3D0. All rights reserved. No right to repackage or redistribute.
   Privacy notice: https://github.com/alfu32/firecanvas/blob/master/PRIVACY.md
