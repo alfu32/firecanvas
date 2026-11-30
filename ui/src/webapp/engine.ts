@@ -40,6 +40,12 @@ export interface Services {
   fetch(url: string, init?: Record<string, unknown>): Promise<unknown>;
   ai(request: Record<string, unknown>): Promise<unknown>;
   parseTable(data: unknown, options?: Record<string, unknown>): Promise<unknown>;
+  /** Files the visitor chooses, by the paths the objects name. */
+  readTable?(path: string, options?: Record<string, unknown>): Promise<unknown>;
+  readFile?(path: string, encoding?: string): Promise<string>;
+  fileExists?(path: string): Promise<boolean>;
+  searchMail?(filter?: Record<string, unknown>): Promise<unknown>;
+  sendMail?(request: Record<string, unknown>): Promise<unknown>;
   /** A report of these objects (all but the asker when none), as a file. */
   report?(asker: number, objects: number[], request: Record<string, unknown>): Promise<unknown>;
   /** Kept between visits; `undefined` when nothing was kept. */
@@ -306,7 +312,8 @@ export class Engine {
       table: {
         rows, columns, select, filter, join,
         parse: (data: unknown, options?: Record<string, unknown>) => this.services.parseTable(data, options),
-        read: unavailable("reading files"),
+        read: async (path: string, options?: Record<string, unknown>) =>
+          (this.services.readTable ?? unavailable("reading files"))(path, options),
       },
       report: {
         make: async (request: Record<string, unknown> = {}) => {
@@ -332,9 +339,17 @@ export class Engine {
         },
         save: async (value: unknown) => this.services.save(key, value),
       },
-      fs: { readFile: unavailable("reading files"), writeFile: unavailable("writing files"), list: unavailable("reading files"), exists: unavailable("reading files") },
+      fs: {
+        readFile: async (path: string, encoding?: string) => (this.services.readFile ?? unavailable("reading files"))(path, encoding),
+        writeFile: unavailable("writing files"),
+        list: unavailable("listing folders"),
+        exists: async (path: string) => (this.services.fileExists ?? unavailable("reading files"))(path),
+      },
       db: { query: unavailable("a database"), exec: unavailable("a database") },
-      mail: { search: unavailable("mail"), send: unavailable("mail") },
+      mail: {
+        search: async (filter?: Record<string, unknown>) => (this.services.searchMail ?? unavailable("mail"))(filter),
+        send: async (request: Record<string, unknown>) => (this.services.sendMail ?? unavailable("mail"))(request),
+      },
       model: {},
     };
   }

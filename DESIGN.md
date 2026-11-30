@@ -851,7 +851,7 @@ command `capture.insert {name, b64, x, y}` puts a PNG (at most 18 MB) on the
 canvas as a `Screenshot` entity, at most 800 wide, keeping all pixels. Area
 capture (rectangle, circle, freeform) is not built (#50).
 
-**Exported web apps (D-049), first stage.** *Web app* writes one HTML file:
+**Exported web apps (D-049).** *Web app* writes one HTML file:
 the drawing, root and nested objects, prototypes and links as JSON (no
 database connections; saved results and property values included), and an
 engine bundled from `ui/src/webapp/` (`bun run webapp`, TypeScript
@@ -861,10 +861,25 @@ runs objects, follows links, edits properties and inputs, drags handles, keeps
 changes and memory in browser storage, and reads CSV/HTML tables. Web requests
 obey the browser's rules; AI and service keys are typed by the visitor (kept
 for the tab, or the browser if chosen), sent only to their host after a
-confirmation. Not available yet: mail and provider sign-in, spreadsheet files,
-file and database access, scripted entities and component UI. Scripts run in
+confirmation. Not available: file writing and folder listing, databases,
+password mail accounts, scripted entities and component UI. Scripts run in
 the page itself without isolation. `webapp.export` writes only `.html` pages
 and is closed to MCP.
+
+*Files:* a path a script reads (`fs.readFile`, `fs.exists`, `table.read`) is
+listed under *Files* for the visitor to choose a file (10 MB, memory only);
+choosing restarts the objects. `sheets.ts` reads xlsx and ods (own zip and XML
+reader, `DecompressionStream`, 50 MB unpacked) with the desktop reader's rules;
+xls is refused.
+
+*Mail (D-053):* only from `https` or `localhost`. `mail.ts`: Google through
+Google Identity Services' token model (script loaded on request, no refresh);
+Microsoft through code + PKCE in a popup whose return is passed back over a
+`BroadcastChannel`, with refresh. Tokens in memory. `args.mail.search`/`send`
+use Gmail and Graph with the desktop limits (10 recipients, 20 an hour, five
+attachments; Graph 3 MB, also on the desktop). A confirmation precedes reading
+an account and each new recipient set. The object's account name picks the
+provider when it names one, else the first signed in.
 
 **Reports (D-050).** `ui/src/report/` builds a report in the window and in
 exported web apps. Order: a selection, top to bottom (by y, then x); else

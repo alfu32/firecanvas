@@ -42,6 +42,14 @@ results (not your keys, passwords or database connections). Opened in a browser
 it sends data only where its objects do, with the keys typed there; keys stay in
 that browser tab, or in the browser's storage if "remember" is chosen.
 
+Files chosen under *Files* are read in the page and are sent only where its
+objects send them. Under *Accounts*, signing in sends you to Google or
+Microsoft; Google's sign-in script is then loaded from `accounts.google.com`.
+The page keeps the sign-in in memory only, and the client IDs you typed in the
+browser's storage. After asking you, objects can read that account's mail and
+send as you; mail they read is shown and may be kept in the page's browser
+storage. Every script in the page can reach what you give it.
+
 ## When data is sent elsewhere
 
 When you use the location map, and when an object in a document sends data.

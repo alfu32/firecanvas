@@ -21,7 +21,8 @@ import {
 import { askedFor, asFile, buildReport, printReport, type Format, type ReportSource } from "../report/render";
 import type { DrawCmd, PrototypeProperty } from "../types";
 import { Engine, type AppData } from "./engine";
-import { NO_CREDENTIALS, services, type Credentials } from "./services";
+import * as mail from "./mail";
+import { Files, MAX_FILE, NO_CREDENTIALS, services, type Credentials } from "./services";
 
 const data = JSON.parse(document.getElementById("fc-data")!.textContent!) as AppData;
 
@@ -75,7 +76,9 @@ const panel = el("aside", { id: "panel", hidden: true });
 const keysButton = el("button", { type: "button", textContent: "Keys" });
 const fitButton = el("button", { type: "button", textContent: "Fit" });
 const reportButton = el("button", { type: "button", textContent: "Report" });
-document.body.append(el("header", {}, el("strong", { textContent: data.name }), el("span", {}, "FireCanvas web app"), fitButton, reportButton, keysButton), view, panel);
+const filesButton = el("button", { type: "button", textContent: "Files" });
+const accountsButton = el("button", { type: "button", textContent: "Accounts" });
+document.body.append(el("header", {}, el("strong", { textContent: data.name }), el("span", {}, "FireCanvas web app"), fitButton, reportButton, filesButton, accountsButton, keysButton), view, panel);
 
 const camera = { pan_x: 0, pan_y: 0, zoom: 1 };
 let selected: number | null = null;
@@ -91,8 +94,12 @@ const redraw = () => {
   });
 };
 
+const files = new Files();
+const sessions: mail.Session[] = [];
+const sent: number[] = [];
+
 const world_ = () => ({
-  ...services(data.id, () => credentials, allow),
+  ...services(data.id, { credentials: () => credentials, allow, files, sessions: () => sessions, sent }),
   report: async (asker: number, objects: number[], request: Record<string, unknown>) => {
     const source = askedFor(reportSource(), objects, asker, String(request.title ?? ""));
     return asFile(source, buildReport(source, (request.format as Format) || "pdf"));
@@ -369,6 +376,124 @@ const parsed = (text: string): unknown => {
   }
 };
 
+/** Run everything again, with what the visitor has just given. */
+function restart() {
+  allowed.clear();
+  engine.stop();
+  engine = new Engine(data, world_(), () => {
+    redraw();
+    showState();
+  });
+  engine.start();
+}
+
+filesButton.onclick = () => {
+  selected = null;
+  stateBox = null;
+  const problem = el("p", { role: "alert" });
+  const rows = [...files.wanted].sort().map((path) => {
+    const pick = el("input", { type: "file" });
+    pick.onchange = async () => {
+      const file = pick.files?.[0];
+      if (!file) return;
+      if (file.size > MAX_FILE) {
+        problem.textContent = `${file.name} is larger than 10 MB.`;
+        return;
+      }
+      files.chosen.set(path, { name: file.name, data: new Uint8Array(await file.arrayBuffer()) });
+      restart();
+      filesButton.click();
+    };
+    const have = files.chosen.get(path);
+    return field(have ? `${path} — using ${have.name}` : path, pick);
+  });
+  open(
+    el("h2", { textContent: "Files" }),
+    el("p", {
+      textContent: rows.length
+        ? "The objects ask for these files. Choose them from your computer; they stay in this page and are gone when you close it."
+        : "No object has asked for a file.",
+    }),
+    ...rows,
+    problem,
+  );
+  redraw();
+};
+
+const IDS = `firecanvas:clients:${data.id}`;
+function readClients(): { google: string; microsoft: string; tenant: string } {
+  const none = { google: "", microsoft: "", tenant: "" };
+  try {
+    return { ...none, ...JSON.parse(localStorage.getItem(IDS) ?? "{}") };
+  } catch {
+    return none;
+  }
+}
+const clients = readClients();
+
+accountsButton.onclick = () => {
+  selected = null;
+  stateBox = null;
+  const why = mail.canSignIn();
+  const problem = el("p", { role: "alert" });
+  const google = el("input", { value: clients.google, placeholder: "….apps.googleusercontent.com" });
+  const microsoft = el("input", { value: clients.microsoft, placeholder: "application (client) ID" });
+  const tenant = el("input", { value: clients.tenant, placeholder: "common" });
+  const keepIds = () => {
+    Object.assign(clients, { google: google.value.trim(), microsoft: microsoft.value.trim(), tenant: tenant.value.trim() });
+    try {
+      localStorage.setItem(IDS, JSON.stringify(clients));
+    } catch {
+      /* kept while the page is open */
+    }
+  };
+  const signedIn = (session: mail.Session) => {
+    const old = sessions.findIndex((s) => s.provider === session.provider);
+    if (old >= 0) sessions.splice(old, 1);
+    sessions.push(session);
+    restart();
+    accountsButton.click();
+  };
+  const failed = (e: unknown) => (problem.textContent = String((e as Error).message ?? e));
+  // Google's code is fetched first: its window must open straight from a click
+  const googleButton = el("button", { type: "button", textContent: "Load Google sign-in", disabled: !!why });
+  googleButton.onclick = () => {
+    problem.textContent = "";
+    keepIds();
+    if (!clients.google) return failed(new Error("enter the Google client ID first"));
+    if (googleButton.textContent === "Sign in with Google") return void mail.signInGoogle(clients.google).then(signedIn, failed);
+    mail.loadGoogle().then(() => (googleButton.textContent = "Sign in with Google"), failed);
+  };
+  if ((window as { google?: unknown }).google) googleButton.textContent = "Sign in with Google";
+  const microsoftButton = el("button", { type: "button", textContent: "Sign in with Microsoft", disabled: !!why });
+  microsoftButton.onclick = () => {
+    problem.textContent = "";
+    keepIds();
+    if (!clients.microsoft) return failed(new Error("enter the Microsoft client ID first"));
+    const popup = window.open("", "fc-signin", "width=520,height=680");
+    if (!popup) return failed(new Error("the browser blocked the sign-in window"));
+    mail.signInMicrosoft(clients.microsoft, clients.tenant, popup).then(signedIn, failed);
+  };
+  open(
+    el("h2", { textContent: "Accounts" }),
+    el("p", { textContent: why || "Sign in with an app registration of your own. The sign-in is kept only while this page is open. The scripts of this app run in this page: use only a file you trust." }),
+    ...sessions.map((s, i) =>
+      el("p", {}, `Signed in: ${s.address} `, el("button", { type: "button", textContent: "Sign out", onclick: () => { sessions.splice(i, 1); restart(); accountsButton.click(); } })),
+    ),
+    el("h3", { textContent: "Google (Gmail)" }),
+    el("p", { textContent: `In Google Cloud, make an OAuth client of type "Web application" with the authorised JavaScript origin ${why ? "of the address you open the app from" : location.origin}.` }),
+    field("Client ID", google),
+    googleButton,
+    el("h3", { textContent: "Microsoft (Outlook, Exchange Online)" }),
+    el("p", { textContent: `In Microsoft Entra, register an app with a "Single-page application" redirect URI: ${why ? "the address you open the app from" : mail.redirectAddress()}` }),
+    field("Client ID", microsoft),
+    field("Tenant", tenant),
+    microsoftButton,
+    problem,
+  );
+  redraw();
+};
+
 keysButton.onclick = () => {
   selected = null;
   stateBox = null;
@@ -393,13 +518,7 @@ keysButton.onclick = () => {
     };
     remember = keep.checked;
     keepKeys();
-    allowed.clear();
-    engine.stop();
-    engine = new Engine(data, world_(), () => {
-      redraw();
-      showState();
-    });
-    engine.start();
+    restart();
     select(null);
   };
   open(
@@ -469,8 +588,11 @@ reportButton.onclick = () => {
 
 fitButton.onclick = fit;
 window.addEventListener("resize", redraw);
-engine.start();
-fit();
-// the first results change what there is to fit; pictures load meanwhile
-setTimeout(fit, 700);
-setTimeout(redraw, 2000);
+// a window the sign-in came back to only hands the answer on
+if (!mail.answerSignIn()) {
+  engine.start();
+  fit();
+  // the first results change what there is to fit; pictures load meanwhile
+  setTimeout(fit, 700);
+  setTimeout(redraw, 2000);
+}

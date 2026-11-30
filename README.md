@@ -242,11 +242,30 @@ links carry values, properties and handles can be changed, and tables read CSV
 and HTML. Whoever opens it types their own AI or service keys under **Keys**;
 yours are never in the file.
 
+**Files.** Browsers cannot open a path on a disk, so boxes that read a file ask
+for it under **Files**: CSV, HTML, Excel (xlsx) and OpenDocument (ods) tables,
+and other files up to 10 MB. Old Excel files (xls) need saving as xlsx.
+
+**Mail.** To use Gmail or Outlook, open the app from a web address (host the
+file on `https`, or serve it on your computer, for example with
+`python3 -m http.server` and open `http://localhost:8000/…`). Under
+**Accounts**, enter the client ID of your own app registration and sign in:
+
+- **Google:** in Google Cloud, enable the Gmail API and make an OAuth client of
+  type *Web application* with your app's origin as an authorised JavaScript
+  origin. The sign-in lasts about an hour.
+- **Microsoft:** in Microsoft Entra, register an app with the page's address as a
+  *Single-page application* redirect URI and the delegated permissions
+  `User.Read`, `Mail.Read` and `Mail.Send`.
+
+The page asks before reading or sending mail, and forgets the sign-in when it is
+closed or reloaded. Microsoft takes at most 3 MB of attachments.
+
 The file does contain what is in your document, including property values such
 as addresses and places, and saved AI answers: check before you share it, and
-open only files you trust. Not available in the browser yet: mail and Google or
-Microsoft sign-in, spreadsheet files, reading local files and databases. Some web
-services refuse requests from a page.
+open only files you trust. Not available in the browser: password (IMAP/SMTP)
+mail accounts, writing files and databases. Some web services refuse requests
+from a page.
 
 ## Share and automate
 

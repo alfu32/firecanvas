@@ -235,6 +235,9 @@ pub struct Outgoing<'a> {
 
 pub fn send(account: &Account, api: &str, token: &str, message: &Outgoing) -> Result<(), String> {
     if account.provider == Provider::Microsoft {
+        if message.attachments.iter().map(|a| a.2.len()).sum::<usize>() > 3 * 1024 * 1024 {
+            return Err("Microsoft accepts at most 3 MB of attachments this way".into());
+        }
         let body = json!({ "message": {
             "subject": message.subject,
             "body": { "contentType": "Text", "content": message.text },

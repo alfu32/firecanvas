@@ -1,10 +1,13 @@
 /**
  * The outside world of an exported web app: web requests, an AI service with
- * the visitor's own key, CSV and HTML tables, and what the browser keeps.
- * Keys are typed by the visitor and never part of the page.
+ * the visitor's own key, files the visitor chooses, tables, mail of accounts
+ * the visitor signs in to, and what the browser keeps. Keys and sign-ins are
+ * the visitor's and never part of the page.
  */
 
 import type { Services } from "./engine";
+import * as mail from "./mail";
+import { workbook } from "./sheets";
 
 export interface ApiKey {
   host: string;
@@ -220,24 +223,80 @@ export const looksLikeHtml = (text: string) => {
   return start.startsWith("<") && ["<table", "<!doctype html", "<html"].some((mark) => start.includes(mark));
 };
 
-export async function webTable(data: unknown, options: Record<string, unknown> = {}): Promise<unknown> {
-  if (typeof data !== "string") throw new Error("the web app reads CSV and HTML text only");
-  const format = String(options.format || "auto");
-  if (/^(xlsx|xls|ods)$/.test(format) || /^(UEsDB|0M8R4KGx)/.test(data))
-    throw new Error("spreadsheet files are not read by the web app yet");
+/** What `parse` was given, as text or as the bytes of a file. */
+export function content(data: unknown): string | Uint8Array {
+  if (typeof data === "string") {
+    if (data.startsWith("data:")) {
+      const comma = data.indexOf(",");
+      if (comma < 0) throw new Error("invalid data: URL");
+      const body = data.slice(comma + 1);
+      return data.slice(0, comma).endsWith(";base64") ? mail.fromBase64(body) : body;
+    }
+    // "PK.." (zip) and the OLE signature, as base64
+    return /^(UEsDB|0M8R4KGx)/.test(data) ? mail.fromBase64(data) : data;
+  }
+  if (data instanceof Uint8Array) return data;
+  const base64 = (data as { base64?: unknown } | null)?.base64;
+  if (typeof base64 === "string") return mail.fromBase64(base64);
+  if (Array.isArray(data) && data.every((b) => Number.isInteger(b) && b >= 0 && b <= 255)) return Uint8Array.from(data as number[]);
+  throw new Error("only text, base64 or bytes can be parsed");
+}
+
+/** UTF-8 or UTF-16 with a byte order mark; anything else is read as Latin-1. */
+export function decodeText(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return Array.from(bytes, (b) => String.fromCharCode(b)).join("");
+  }
+}
+
+export async function webTable(data: unknown, options: Record<string, unknown> = {}, extension = ""): Promise<unknown> {
+  const given = content(data);
+  const format = String(options.format || "auto").toLowerCase();
+  if (!["auto", "csv", "tsv", "xlsx", "xls", "ods", "html"].includes(format)) throw new Error(`unknown table format '${format}'`);
   const header = options.header !== false;
-  if (format === "html" || (format === "auto" && looksLikeHtml(data))) {
-    const tables = [...new DOMParser().parseFromString(data, "text/html").querySelectorAll("table")];
+  const sheet = String(options.sheet ?? "").trim();
+  const binary = typeof given !== "string" && ((given[0] === 0x50 && given[1] === 0x4b) || (given[0] === 0xd0 && given[1] === 0xcf));
+  if (/^(xlsx|xls|ods)$/.test(format) || (format === "auto" && binary)) {
+    if (typeof given === "string") throw new Error("not a readable xlsx or ods file");
+    const found = await workbook(given, sheet);
+    const shaped = shapeTable(found.grid, header, found.format, found.sheet, found.sheets);
+    return { ...shaped, truncated: shaped.truncated || found.truncated };
+  }
+  const text = typeof given === "string" ? given : decodeText(given);
+  if (format === "html" || (format === "auto" && (/^html?$/.test(extension) || looksLikeHtml(text)))) {
+    const tables = [...new DOMParser().parseFromString(text, "text/html").querySelectorAll("table")];
     const names = tables.map((t, i) => t.caption?.textContent?.trim() || t.id || `table ${i + 1}`);
-    const wanted = String(options.sheet ?? "").trim().toLowerCase();
+    const wanted = sheet.toLowerCase();
     const index = !wanted ? 0 : Math.max(names.findIndex((n) => n.toLowerCase() === wanted), Number(wanted) - 1);
     if (!tables[index]) throw new Error(tables.length ? `no table '${wanted}'` : "there is no table");
     const grid = [...tables[index].rows].map((r) => [...r.cells].map((c) => typed((c.textContent ?? "").replace(/\s+/g, " ").trim())));
     return shapeTable(grid, header, "html", names[index], names);
   }
   const delimiter = String(options.delimiter ?? "");
-  return shapeTable(csvRows(data, delimiter === "tab" || format === "tsv" ? "\t" : delimiter), header, format === "tsv" ? "tsv" : "csv");
+  const tabbed = format === "tsv" || (format === "auto" && extension === "tsv");
+  return shapeTable(csvRows(text, delimiter === "tab" || (!delimiter && tabbed) ? "\t" : delimiter === "auto" ? "" : delimiter), header, tabbed ? "tsv" : "csv");
 }
+
+/** The files the objects ask for and those the visitor has chosen. */
+export class Files {
+  readonly wanted = new Set<string>();
+  readonly chosen = new Map<string, { name: string; data: Uint8Array }>();
+
+  read(path: string): Uint8Array {
+    const asked = String(path).trim();
+    if (!asked) throw new Error("name a file");
+    this.wanted.add(asked);
+    const found = this.chosen.get(asked);
+    if (!found) throw new Error(`permission required: choose the file '${asked.split(/[\\/]/).pop()}' under Files`);
+    return found.data;
+  }
+}
+
+export const MAX_FILE = 10 * 1024 * 1024;
 
 /** Browser storage that is allowed to be absent (private windows). */
 export function browserStore(id: string) {
@@ -265,12 +324,56 @@ export function browserStore(id: string) {
   };
 }
 
-export function services(id: string, credentials: () => Credentials, allow: (what: string) => boolean): Services {
+/** What the visitor has given the page. */
+export interface World {
+  credentials: () => Credentials;
+  allow: (what: string) => boolean;
+  files: Files;
+  sessions: () => mail.Session[];
+  /** When messages left, for the hourly limit. */
+  sent: number[];
+}
+
+export function services(id: string, world: World): Services {
   const store = browserStore(id);
+  const { credentials, allow, files } = world;
+  const web = fetch.bind(globalThis);
   return {
     fetch: (url, init) => webFetch(url, init, credentials, allow),
     ai: (request) => webAi(request, credentials, allow),
     parseTable: webTable,
+    readTable: async (path, options) => {
+      const data = files.read(path);
+      return webTable(data, options, /\.([^.\\/]*)$/.exec(path)?.[1].toLowerCase() ?? "");
+    },
+    readFile: async (path, encoding) => {
+      const data = files.read(path);
+      if (encoding === "base64") return mail.base64(data);
+      try {
+        return new TextDecoder("utf-8", { fatal: true }).decode(data);
+      } catch {
+        throw new Error(`${path}: not UTF-8 text; read it with the encoding 'base64'`);
+      }
+    },
+    fileExists: async (path) => {
+      files.wanted.add(String(path).trim());
+      return files.chosen.has(String(path).trim());
+    },
+    searchMail: async (filter = {}) => {
+      const session = mail.pickSession(world.sessions(), String(filter.account ?? ""));
+      if (!allow(`read the mail of ${session.address}`)) throw new Error("permission required: not allowed");
+      return mail.search(session, filter, web);
+    },
+    sendMail: async (request) => {
+      const message = mail.outgoing(request);
+      const session = mail.pickSession(world.sessions(), String(request.account ?? ""));
+      if (!allow(`send e-mail from ${session.address} to ${message.to.join(", ")}`)) throw new Error("permission required: not allowed");
+      const now = Date.now();
+      while (world.sent.length && now - world.sent[0] >= 3_600_000) world.sent.shift();
+      if (world.sent.length >= mail.PER_HOUR) throw new Error(`more than ${mail.PER_HOUR} messages in an hour: wait a while`);
+      world.sent.push(now);
+      return mail.send(session, message, web);
+    },
     load: store.load,
     save: store.save,
   };
