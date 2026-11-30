@@ -9,13 +9,13 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.16.0)
+## In this release (v0.17.0)
 
-- **Gmail and Microsoft mail:** add an account of that type under Objects ▸ Mail
-  accounts with your own app registration and sign in through your browser. The
-  Email and Send email objects work with it. Setup steps are in the README.
-- Tested against stand-in providers only: no real Google or Microsoft account
-  has signed in yet.
+- **Screenshot** (Home ▸ Draw): pick one of your open windows from a grid or
+  list with previews; its picture goes on the canvas and is saved with the
+  document. On Wayland use the system dialog offered in the picker.
+- Tested on a virtual Linux (X11) display only; Windows, macOS, Wayland and a
+  real desktop are untried.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
@@ -25,7 +25,7 @@ whose scripts you trust. This applies to `firecanvas run` and `--mcp` too: an
 agent connected over MCP can write and run scripts, so it can run any code as
 you. Connect only agents you trust with your account.
 
-**Not available yet:** screen capture.
+**Not available yet:** capturing a rectangle, circle or freehand screen area.
 
 ## Install
 

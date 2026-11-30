@@ -10,7 +10,7 @@
 
 name: firecanvas
 base: core24
-version: "0.16.0"
+version: "0.17.0"
 title: FireCanvas
 summary: Infinite canvas for sketches, diagrams and live, scripted objects
 # the Store listing, shared with the Microsoft Store (packaging/store)
