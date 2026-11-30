@@ -11,7 +11,7 @@ first, then the code. Architecture & milestone definitions live in
 
 - **Tasks:** GitHub issues (D-027). Done: M18, M12 (exports), M13 (command
   panel, shortcuts, CLI, MCP), undo/redo, object handles, text editing.
-- **Releases:** semver (D-030). v0.2.0 to v0.13.0 tagged on
+- **Releases:** semver (D-030). v0.2.0 to v0.14.0 tagged on
   2026-11-28 to 30; the release workflow builds Linux, macOS and signed Windows
   (MSI, NSIS, MSIX) packages. The signing key is in the repository secrets,
   with a backup outside the repository on the maintainer's machine; the public
@@ -51,8 +51,9 @@ first, then the code. Architecture & milestone definitions live in
 
 - Maintainer's samples request: v0.12.0 location picker (#123, D-041); v0.13.0
   family menu and weekend ideas (#124, D-042), tried only against a stand-in
-  AI server, so neither the prompts nor web search have met the real API; next
-  #125 fuel price tracker (API key store).
+  AI server, so neither the prompts nor web search have met the real API; v0.14.0
+  fuel prices (#125, D-043), tried only against a stand-in: Google's real
+  answers and its price coverage in the maintainer's area are unverified.
 - Snap Store (2026-11-30): `edge` has v0.11.0 (revision 6); v0.10.0 was
   revision 5, v0.9.1 was never uploaded; `stable` is at v0.8.0 (the
   maintainer promotes).

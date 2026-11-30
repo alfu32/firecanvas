@@ -25,7 +25,7 @@ use crate::registry::{
     InstanceAddChildArgs, LibraryImportArgs, InstanceDeleteArgs, InstanceTransformArgs, PathArgs,
     PropertySetArgs, PrototypeCreateArgs, PrototypeEditEnterArgs, PrototypeExplodeArgs,
     PrototypeInstantiateArgs, SelectionSetArgsCompat, InstanceConfigureArgs, LinkCreateArgs,
-    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs, PathCreateArgs, AiAccountArgs, AiAccountNameArgs, MailAccountArgs};
+    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs, PathCreateArgs, AiAccountArgs, AiAccountNameArgs, MailAccountArgs, ApiKeyArgs};
 use crate::capabilities;
 use crate::history;
 use crate::script::protocol::ChangedTrigger;
@@ -1145,6 +1145,21 @@ fn dispatch_command(
         "mail.account.delete" => {
             let a: AiAccountNameArgs = from_args(args, &id)?;
             state.mail.lock().expect("mail mutex poisoned").delete(&a.name)?;
+            emit_changed(&app, &id);
+            Ok(Value::Null)
+        }
+        "apikey.list" => Ok(serde_json::to_value(state.keys.lock().expect("keys mutex poisoned").list())
+            .expect("keys serialize")),
+        "apikey.save" => {
+            let a: ApiKeyArgs = from_args(args, &id)?;
+            state.keys.lock().expect("keys mutex poisoned").save(&a.name, &a.host, &a.header, a.key.as_deref())?;
+            // boxes waiting for the key try again
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(Value::Null)
+        }
+        "apikey.delete" => {
+            let a: AiAccountNameArgs = from_args(args, &id)?;
+            state.keys.lock().expect("keys mutex poisoned").delete(&a.name)?;
             emit_changed(&app, &id);
             Ok(Value::Null)
         }

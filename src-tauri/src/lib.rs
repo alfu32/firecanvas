@@ -45,6 +45,8 @@ pub fn run() {
                     Some(config.join("firecanvas").join("ai-accounts.json"));
                 state.mail.lock().expect("mail mutex poisoned").store =
                     Some(config.join("firecanvas").join("mail-accounts.json"));
+                state.keys.lock().expect("keys mutex poisoned").store =
+                    Some(config.join("firecanvas").join("api-keys.json"));
             }
             // One document is open from the start (M5 single-document model)
             // → spawn its sidecar now; scripted entities dispatch on `ready`.

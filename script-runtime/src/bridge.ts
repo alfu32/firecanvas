@@ -75,6 +75,8 @@ export function initBridge(send: PostMessage): void {
 // ---------------------------------------------------------------------------
 
 export interface FetchInit {
+  /** A key of Data ▸ API keys, added to the request by the application; `""` = the only one for the host. */
+  apiKey?: string;
   /** `base64` returns a binary body as base64. */
   encoding?: "base64";
   method?: string;

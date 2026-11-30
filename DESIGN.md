@@ -789,6 +789,20 @@ weekly agent → panel; menu + location → shopping agent with search → panel
 *Weekend ideas* (`ui/src/samples/requests.ts`). Request objects output nothing
 until they know enough.
 
+**API keys and fuel prices (D-043).** The user stores a key with its host and
+header (`capabilities/keys.rs`, `api-keys.json`, 0600; `apikey.*` commands,
+refused over MCP; Data ▸ API keys). `fetch(url, {apiKey: name})` has the
+backend add the header to requests to that host only (HTTPS, or this
+computer), after the usual network grant and a grant for the key; a script's
+own header of that name is dropped and the key never reaches the script. The
+**Fuel prices** built-in asks Google Places (New) `searchNearby` for up to 20
+stations around a linked location (every N hours while open, on **Look now**,
+or when the settings change), outputs one-currency rows cheapest first and
+shows "Google Maps". It saves nothing in the document, as the provider's terms
+require, so there is no price history. The **Table** and **Bar chart** take a
+source note; the bar chart also names bars from a field (lying bars) and can
+mark the median. Sample: *Fuel prices near you*.
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

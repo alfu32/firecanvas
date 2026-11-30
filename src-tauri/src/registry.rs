@@ -378,6 +378,18 @@ pub struct AiAccountNameArgs {
     pub name: String,
 }
 
+/// Arguments of `apikey.save`.
+#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+pub struct ApiKeyArgs {
+    pub name: String,
+    /// The host the key is for, e.g. `places.googleapis.com`.
+    pub host: String,
+    /// The request header that carries it.
+    pub header: String,
+    /// The key; omit to keep the stored one.
+    pub key: Option<String>,
+}
+
 /// Arguments of `mail.account.save`.
 #[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
 pub struct MailAccountArgs {
@@ -770,6 +782,27 @@ pub fn registry() -> &'static [Command] {
                 id: "mail.account.delete".into(),
                 title: "Delete a mail account".into(),
                 icon: "mail-delete".into(),
+                category: "Data".into(),
+                args: serde_json::to_value(schema_for!(AiAccountNameArgs)).expect("AiAccountNameArgs schema"),
+            },
+            Command {
+                id: "apikey.list".into(),
+                title: "List API keys".into(),
+                icon: "api-key-list".into(),
+                category: "Data".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
+                id: "apikey.save".into(),
+                title: "Save an API key".into(),
+                icon: "api-key-save".into(),
+                category: "Data".into(),
+                args: serde_json::to_value(schema_for!(ApiKeyArgs)).expect("ApiKeyArgs schema"),
+            },
+            Command {
+                id: "apikey.delete".into(),
+                title: "Delete an API key".into(),
+                icon: "api-key-delete".into(),
                 category: "Data".into(),
                 args: serde_json::to_value(schema_for!(AiAccountNameArgs)).expect("AiAccountNameArgs schema"),
             },

@@ -32,7 +32,7 @@ const USAGE: &str = "FireCanvas
 /// Commands an agent may not call: they widen what scripts, or a connection
 /// test, may reach. Only the user grants that.
 fn denied_to_agents(id: &str) -> bool {
-    id.starts_with("permission.") || id.starts_with("connection.") || id.starts_with("ai.") || id.starts_with("mail.")
+    id.starts_with("permission.") || id.starts_with("connection.") || id.starts_with("ai.") || id.starts_with("mail.") || id.starts_with("apikey.")
 }
 
 struct Headless {
@@ -70,6 +70,8 @@ impl Session {
                 Some(config.join("firecanvas").join("ai-accounts.json"));
             state.mail.lock().expect("mail mutex poisoned").store =
                 Some(config.join("firecanvas").join("mail-accounts.json"));
+            state.keys.lock().expect("keys mutex poisoned").store =
+                Some(config.join("firecanvas").join("api-keys.json"));
         }
         if let Some(path) = path {
             crate::ops::open_document(&state, std::path::Path::new(path))?;
@@ -707,6 +709,94 @@ mod tests {
         wait_for(&session, &|| output(&session, &agent) == Some(json!("Menu 2")));
         assert!(received.try_recv().unwrap().contains("family of five"));
         std::fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn fuel_prices_are_fetched_with_the_users_key_and_not_saved() {
+        use std::io::Read;
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let (sent, received) = std::sync::mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0; 4096];
+                loop {
+                    let n = stream.read(&mut buffer).unwrap();
+                    request.extend_from_slice(&buffer[..n]);
+                    if n == 0 || String::from_utf8_lossy(&request).contains("locationRestriction") {
+                        break;
+                    }
+                }
+                sent.send(String::from_utf8_lossy(&request).into_owned()).unwrap();
+                let station = |name: &str, units: &str, nanos: u64, currency: &str| {
+                    json!({ "displayName": { "text": name }, "location": { "latitude": 46.78, "longitude": 23.59 },
+                        "fuelOptions": { "fuelPrices": [{ "type": "SP95", "updateTime": "2026-11-29T10:00:00Z",
+                            "price": { "currencyCode": currency, "units": units, "nanos": nanos } }] } })
+                };
+                let body = json!({ "places": [
+                    station("Dear", "7", 900000000, "RON"), station("Cheap", "7", 100000000, "RON"),
+                    station("Middle", "7", 400000000, "RON"), station("Abroad", "1", 0, "EUR"),
+                    { "displayName": { "text": "Silent" } },
+                ] }).to_string();
+                write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        // never the real user's key file
+        session.state.keys.lock().unwrap().store = None;
+        session
+            .run("apikey.save", json!({ "name": "places", "host": format!("http://{host}"), "header": "X-Goog-Api-Key", "key": "gk-secret" }))
+            .unwrap();
+        let place = |key: &str| {
+            let prototype = session.run("prototype.library.import", json!({ "key": key })).unwrap()["prototypeId"].clone();
+            session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone()
+        };
+        let (here, fuel, chart, table) = (place("location"), place("fuel-prices"), place("bar-chart"), place("table"));
+        let set = |id: &Value, key: &str, value: Value| {
+            session.run("prototype.property.set", json!({ "instanceId": id, "key": key, "value": value })).unwrap();
+        };
+        set(&fuel, "service", json!(format!("http://{host}/v1/places:searchNearby")));
+        set(&chart, "field", json!("price"));
+        set(&chart, "name", json!("station"));
+        set(&chart, "median", json!(true));
+        set(&table, "note", json!("Google Maps"));
+        for (from, out, to, input) in [(&here, "location", &fuel, "location"), (&fuel, "rows", &chart, "values"), (&fuel, "rows", &table, "rows")] {
+            session.run("link.create", json!({ "from": { "instance": from, "slot": out }, "to": { "instance": to, "slot": input } })).unwrap();
+        }
+        set(&here, "location", json!({ "name": "Cluj", "lat": 46.77, "lon": 23.59 }));
+        let wait_for = |what: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(25);
+            while !what() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(what(), "{}", session.script_output());
+        };
+        // two permissions: reaching the host, then using the key
+        for _ in 0..2 {
+            wait_for(&|| !session.state.permissions.lock().unwrap().list().pending.is_empty());
+            assert!(received.try_recv().is_err(), "nothing is sent before both are allowed");
+            let grant = session.state.permissions.lock().unwrap().list().pending[0].grant.clone();
+            session.run("permission.grant", json!({ "grant": grant })).unwrap();
+        }
+        wait_for(&|| session.script_output().to_string().contains("median 7.4"));
+        let request = received.try_recv().unwrap();
+        assert!(request.contains("x-goog-api-key: gk-secret") && request.contains("gas_station"), "{request}");
+        let rows = {
+            let slots = session.state.slots.lock().unwrap();
+            slots.outputs[&fuel.as_u64().unwrap()]["rows"].clone()
+        };
+        let names: Vec<_> = rows.as_array().unwrap().iter().map(|r| r["station"].as_str().unwrap()).collect();
+        assert_eq!(names, ["Cheap", "Middle", "Dear"], "one currency, cheapest first");
+        let shown = session.script_output().to_string();
+        assert!(shown.contains("Google Maps") && !shown.contains("gk-secret"));
+        let saved = session.document().to_string();
+        assert!(!saved.contains("gk-secret") && !saved.contains("Cheap"), "{saved}");
     }
 
     /// A tiny IMAP server for one mailbox with one message.

@@ -14,7 +14,7 @@ only through what you set up or run in your documents.
 | Data | Where |
 |---|---|
 | Documents (`.fcx`) | Where you save them. They hold your drawings, object scripts and property values, database connection definitions, permissions asked for, places you picked, and results objects keep, such as AI answers and snapshots. Check a document before you share it |
-| AI keys and mail passwords | `ai-accounts.json` and `mail-accounts.json` in the application's settings folder, readable by your user account only on Linux and macOS. They are not written into documents. They are stored unencrypted |
+| AI keys, mail passwords and web service keys | `ai-accounts.json`, `mail-accounts.json` and `api-keys.json` in the application's settings folder, readable by your user account only on Linux and macOS. They are not written into documents. They are stored unencrypted |
 | Permissions you granted | `permissions.json` in the settings folder, per document path |
 | Recent files, theme, icon style, shortcuts | The application's local web storage |
 | Map tiles you looked at | Your cache folder, kept to avoid fetching them again |
@@ -41,6 +41,9 @@ Through the built-in interfaces
 below, a document first asks your permission:
 
 - **Web requests**: the address you allow receives what the script sends.
+- **Fuel prices**: Google receives your API key, the chosen location and search
+  radius, under the [Google privacy policy](https://policies.google.com/privacy)
+  and your Google Maps Platform terms; requests may be billed to you.
 - **Databases**: the server in the connection receives the queries.
 - **AI agent**: the provider (or server) of the account you chose receives your
   key, the task and each input, which may contain personal data. With *Search
@@ -68,7 +71,7 @@ FireCanvas collect data under their own policies.
 
 ## Removing your data
 
-Delete accounts under Objects ▸ AI accounts and Mail accounts, revoke
+Delete accounts and keys under Objects ▸ AI accounts, Mail accounts and API keys, revoke
 permissions under Data access, and delete the settings folder and your
 documents. Uninstalling may leave the settings folder behind.
 

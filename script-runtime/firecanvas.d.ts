@@ -71,6 +71,8 @@ interface UiNode {
 // ------------------------------------------------------------------ data
 
 interface FetchInit {
+  /** A key of Data ▸ API keys, added by the application (`""`: the only one for the host). Scripts never see it. */
+  apiKey?: string;
   /** `base64` returns a binary body (a spreadsheet, an image) as base64. */
   encoding?: "base64";
   method?: string;

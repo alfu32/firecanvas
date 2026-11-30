@@ -26,6 +26,7 @@ Select an object and change its entries, one per line.
 | Household | Office |
 |---|---|
 | Healthy family menu and shopping list (AI) | Team board: to do, in progress, done |
+| Fuel prices near you: table and chart with median | |
 | Weekend ideas near you (AI) | Project timeline by week |
 | Monthly budget with a chart | Meeting agenda with start times |
 | Chore rota that rotates weekly | Invoice with tax and total |
@@ -103,6 +104,7 @@ searching or clicking, and passes it to the objects you link.
 |---|---|---|
 | Web | Reads a web address (JSON, XML or text) | The address |
 | File | Reads a text file | A folder you allow |
+| Fuel prices | Stations near a place with their prices, from Google Maps | Your own Google Places API key (*Data ▸ API keys*). Requests may be billed to you; price data does not exist everywhere; no history is kept |
 | Database | Runs a query on SQLite, PostgreSQL, MySQL/MariaDB, SQL Server or H2 | A connection under *Data access* |
 | Email | Reads one mail folder with filters and emits the messages as a set; changes nothing | An IMAP account and password or app password. Providers that require OAuth, such as Microsoft 365, do not work |
 | AI agent | Sends inputs to a language model with your task, on each new input or on a schedule, optionally with web search, and keeps the last answer | Your own API key (Anthropic, OpenAI or a compatible server). Requests may be billed to you |

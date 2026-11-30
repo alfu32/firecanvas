@@ -85,6 +85,7 @@ export interface ActionContext {
   home: boolean;
   toggleHome: () => void;
   openAiAccounts: () => void;
+  openApiKeys: () => void;
   openMailAccounts: () => void;
   colouredIcons: boolean;
   toggleIconStyle: () => void;
@@ -307,6 +308,7 @@ export function buildActionGroups(ctx: ActionContext) {
       { id: "data.connections", label: "Data access", icon: "database", title: "Database connections and script permissions", run: ctx.openData },
       { id: "data.mailAccounts", label: "Mail accounts", icon: "mail", title: "Mailboxes for email boxes", run: ctx.openMailAccounts },
       { id: "data.aiAccounts", label: "AI accounts", icon: "ai", title: "Providers and API keys for AI boxes", run: ctx.openAiAccounts },
+      { id: "data.apiKeys", label: "API keys", icon: "api-key", title: "Keys for web services such as the fuel price box", run: ctx.openApiKeys },
     ],
   };
 

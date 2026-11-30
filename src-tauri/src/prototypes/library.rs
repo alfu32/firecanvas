@@ -140,7 +140,7 @@ function grid(args, data, first, w, h, head) {
     ...(names.length > shown.length ? [canvas.text(w - 70, h - 6, `+${names.length - shown.length} columns`, { size: 9, color: "#64748bff" })] : []),
   ];
 }
-function card(args, w, h, style, note, error, data = [], first = 1) {
+function card(args, w, h, style, note, error, data = [], first = 1, source = "") {
   const title = clip(args.properties.title, w * 0.5);
   const wrapped = error ? Array.from({ length: 4 }, (_, i) => {
     const fit = Math.max(8, Math.floor((w - 20) / 6.4));
@@ -152,14 +152,15 @@ function card(args, w, h, style, note, error, data = [], first = 1) {
     canvas.text(Math.max(8, w - 8 - clip(note, w * 0.5).length * 5.8), 17, clip(note, w * 0.5), { size: 10, color: "#64748bff" }),
     ...(error
       ? wrapped.map((line, i) => canvas.text(10, 44 + i * 15, line, { size: 11, color: "#b91c1cff" }))
-      : grid(args, data, first, w, h, style.fill)),
+      : grid(args, data, first, w, source ? h - 18 : h, style.fill)),
+    ...(source ? [canvas.text(8, h - 6, source, { size: 12, color: "#5e5e5eff" })] : []),
   ];
 }
 /// A box computed from its inputs.
 function framed(args, w, h, style, work) {
   try {
-    const { data, note, first } = work();
-    return card(args, w, h, style, note, "", data, first);
+    const { data, note, first, source } = work();
+    return card(args, w, h, style, note, "", data, first, source);
   } catch (e) {
     args.outputs.rows = [];
     return card(args, w, h, style, "", String(e.message ?? e));
@@ -186,6 +187,48 @@ async function source(args, key, every, load, hint, w, h, style) {
     ? [table.sheet, `${table.rows.length} rows${table.truncated ? " (cut off)" : ""}`].filter(Boolean).join(" · ")
     : "";
   return card(args, w, h, style, note, last?.error ?? "", table?.rows ?? []);
+}"##;
+
+/// Fuel prices of the stations a search found, cheapest first. Nothing is
+/// kept in the document: the provider's terms do not allow storing them.
+const FUEL: &str = r##"const states = new Map();
+const fuelState = (args) => {
+  if (!states.has(args.id)) states.set(args.id, { at: 0, query: "", pressed: 0, rows: [], stations: 0, median: 0, error: "" });
+  return states.get(args.id);
+};
+/// "Gasoline" is whichever everyday grade a station reports.
+const GASOLINE = ["REGULAR_UNLEADED", "SP95_E10", "SP95", "SP92"];
+const kilometres = (a, b) => {
+  const rad = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2
+    + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lon - a.lon) * rad) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+};
+function priced(places, fuel, from) {
+  const wanted = fuel === "GASOLINE" ? GASOLINE : [fuel];
+  const all = places.flatMap((p) => {
+    const prices = p.fuelOptions?.fuelPrices ?? [];
+    const found = wanted.map((type) => prices.find((f) => f.type === type)).find(Boolean);
+    const price = found ? Number(found.price?.units ?? 0) + Number(found.price?.nanos ?? 0) / 1e9 : 0;
+    if (!(price > 0)) return [];
+    const at = p.location ? { lat: p.location.latitude, lon: p.location.longitude } : null;
+    return [{
+      station: p.displayName?.text ?? "station",
+      price: Math.round(price * 1000) / 1000,
+      currency: found.price?.currencyCode ?? "",
+      fuel: found.type,
+      km: at ? Math.round(kilometres(from, at) * 10) / 10 : null,
+      updated: String(found.updateTime ?? "").slice(0, 10),
+      address: p.shortFormattedAddress ?? "",
+    }];
+  });
+  // across a border: compare only the most common currency
+  const count = (c) => all.filter((r) => r.currency === c).length;
+  const currency = [...new Set(all.map((r) => r.currency))].sort((a, b) => count(b) - count(a))[0];
+  const rows = all.filter((r) => r.currency === currency).sort((a, b) => a.price - b.price);
+  const mid = (rows.length - 1) / 2;
+  const median = rows.length ? Math.round(((rows[Math.floor(mid)].price + rows[Math.ceil(mid)].price) / 2) * 1000) / 1000 : 0;
+  return { rows, median };
 }"##;
 
 /// Data sources: `refresh(args, key, load)` reloads when the inputs of the
@@ -548,21 +591,52 @@ const BUILTINS: &[Builtin] = &[
         category: DASHBOARD,
         size: (260, 160),
         base: ConstructionBase::Box,
-        properties: &[Prop::Text("values", "Values (comma separated)", "4,8,6,11,9"), Prop::Text("field", "Field of each row", "")],
+        properties: &[Prop::Text("values", "Values (comma separated)", "4,8,6,11,9"), Prop::Text("field", "Field of each row", ""), Prop::Text("name", "Name field of each row (bars with names)", ""), Prop::Check("median", "Show the median", false), Prop::Text("note", "Source note", "")],
         hotspot: None,
         inputs: &[("values", "Values")],
         outputs: &[],
         refresh_ms: None,
         helpers: SERIES,
         body: r##"const source = args.inputs.values ?? args.properties.values ?? "";
-  const data = numbers(source, args.properties.field);
-  const max = Math.max(1, ...data), gap = 8, bw = (w - gap * (data.length + 1)) / Math.max(1, data.length);
+  const nameField = String(args.properties.name ?? "").trim();
+  const items = list(source)
+    .map((r, i) => ({ value: numberOf(r, args.properties.field), name: String(r?.[nameField] ?? "#" + (i + 1)) }))
+    .filter((s) => Number.isFinite(s.value));
+  const data = items.map((s) => s.value);
+  const sorted = [...data].sort((a, b) => a - b);
+  const median = sorted.length ? (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2 : null;
+  const marked = args.properties.median && median !== null;
+  const note = String(args.properties.note ?? "").trim();
+  const show = (v) => String(Math.round(v * 1000) / 1000);
+  const max = Math.max(1e-9, ...data), gap = 8;
+  const foot = (note ? 18 : 0) + (marked ? 16 : 0);
+  // bars with names lie flat and the card grows to hold them
+  const rows = nameField ? items.slice(0, 60) : [];
+  const height = nameField ? Math.max(h, gap * 2 + rows.length * 18 + foot) : h;
+  const left = Math.min(190, w * 0.42), room = Math.max(10, w - left - 56);
+  const clip = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
+  const plot = Math.max(10, height - gap * 2 - foot), bw = (w - gap * (data.length + 1)) / Math.max(1, data.length);
+  const bars = nameField
+    ? rows.flatMap((s, i) => [
+        label(gap, gap + 12 + i * 18, clip(s.name, Math.floor((left - 16) / 6.2)), 10),
+        canvas.rect(left, gap + 2 + i * 18, (Math.max(0, s.value) / max) * room, 13, { fill: style.fill }),
+        label(left + (Math.max(0, s.value) / max) * room + 4, gap + 12 + i * 18, show(s.value), 10),
+      ])
+    : data.map((v, i) => {
+        const bh = (Math.max(0, v) / max) * plot;
+        return canvas.rect(gap + i * (bw + gap), gap + plot - bh, bw, bh, { fill: style.fill });
+      });
+  const at = marked ? Math.max(0, median) / max : 0;
   return [
-    canvas.rect(0, 0, w, h, { fill: "#ffffffff", stroke: style.color, strokeWidth: style.width, radius: 8 }),
-    ...data.map((v, i) => {
-      const bh = (Math.max(0, v) / max) * (h - gap * 2);
-      return canvas.rect(gap + i * (bw + gap), h - gap - bh, bw, bh, { fill: style.fill });
-    }),
+    canvas.rect(0, 0, w, height, { fill: "#ffffffff", stroke: style.color, strokeWidth: style.width, radius: 8 }),
+    ...bars,
+    ...(marked ? [
+      nameField
+        ? canvas.line(left + at * room, gap, left + at * room, gap + rows.length * 18, { color: "#dc2626ff", width: 2 })
+        : canvas.line(gap, gap + plot - at * plot, w - gap, gap + plot - at * plot, { color: "#dc2626ff", width: 2 }),
+      label(gap, height - (note ? 22 : 8), "median " + show(median), 11, "#b91c1cff", 700),
+    ] : []),
+    ...(note ? [label(gap, height - 6, note, 12, "#5e5e5eff")] : []),
   ];"##,
     },
     Builtin {
@@ -835,6 +909,79 @@ const BUILTINS: &[Builtin] = &[
   return await refresh(args, file && `${format}\n${file}`, async () => parse(format, await args.fs.readFile(file, format === "base64" ? "base64" : "utf8")), w, h, style);"##,
     },
     Builtin {
+        key: "fuel-prices",
+        name: "Fuel prices",
+        category: DATA,
+        size: (320, 150),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Choice("fuel", "Fuel", &["GASOLINE", "REGULAR_UNLEADED", "MIDGRADE", "PREMIUM", "SP95", "SP95_E10", "SP98", "DIESEL", "LPG"]), Prop::Number("radius", "Within (km, at most 50)", 5.0), Prop::Number("hours", "Look again every (hours)", 12.0), Prop::Button("run", "Look now"), Prop::Text("key", "API key name (Data ▸ API keys)", ""), Prop::Text("service", "Service address", "https://places.googleapis.com/v1/places:searchNearby")],
+        hotspot: None,
+        inputs: &[("location", "Location")],
+        outputs: &[("rows", "Rows")],
+        refresh_ms: Some(1000),
+        helpers: FUEL,
+        body: r##"const s = fuelState(args);
+  const place = args.inputs.location;
+  const fuel = args.properties.fuel;
+  const radius = Math.max(0.1, Math.min(50, num("radius", 5)));
+  const every = Math.max(1, num("hours", 12)) * 3600000;
+  const pressed = Number(args.properties.run) || 0;
+  const service = String(args.properties.service).trim();
+  const key = String(args.properties.key ?? "").trim();
+  const query = place ? JSON.stringify([place.lat, place.lon, radius, fuel, service, key]) : "";
+  // refused or not set up yet: nothing was asked, so try again soon
+  const wait = s.blocked ? 3000 : s.error ? Math.min(every, 900000) : every;
+  if (query && !s.busy && (query !== s.query || pressed > s.pressed || Date.now() - s.at >= wait)) {
+    s.busy = true;
+    s.query = query;
+    s.at = Date.now();
+    s.pressed = pressed;
+    try {
+      const response = await args.http.fetch(service, {
+        method: "POST",
+        apiKey: key,
+        headers: {
+          "content-type": "application/json",
+          "x-goog-fieldmask": "places.id,places.displayName,places.shortFormattedAddress,places.location,places.fuelOptions",
+        },
+        body: JSON.stringify({
+          includedTypes: ["gas_station"],
+          maxResultCount: 20,
+          rankPreference: "DISTANCE",
+          locationRestriction: { circle: { center: { latitude: place.lat, longitude: place.lon }, radius: radius * 1000 } },
+        }),
+      });
+      const body = JSON.parse((await response.text()) || "{}");
+      if (!response.ok) throw new Error("the service answered " + response.status + ": " + (body.error?.message ?? "no details"));
+      const found = body.places ?? [];
+      Object.assign(s, priced(found, fuel, place), { stations: found.length, error: "", blocked: false });
+    } catch (e) {
+      s.error = String(e.message ?? e);
+      s.blocked = /permission required|no API key|name an API key/.test(s.error);
+      s.rows = [];
+      s.stations = 0;
+    } finally {
+      s.busy = false;
+    }
+  }
+  args.outputs.rows = query ? s.rows : [];
+  const fit = Math.max(8, Math.floor((w - 24) / 6.4));
+  const status = !query ? "link a Location with a chosen place"
+    : s.busy ? "looking…"
+    : s.error ? s.error
+    : s.rows.length ? s.rows.length + " of " + s.stations + " stations have a price · median " + s.median + " " + s.rows[0].currency
+    : s.stations ? "no prices for this fuel at the " + s.stations + " stations found" : "no stations found";
+  const lines = status.match(new RegExp(".{1," + fit + "}(\\s|$)|.{1," + fit + "}", "g"))?.slice(0, 3) ?? [];
+  return [
+    canvas.rect(0, 0, w, h, { fill: style.fill, stroke: s.error ? "#dc2626ff" : style.color, strokeWidth: style.width, radius: 10 }),
+    canvas.text(12, 22, "Fuel prices", { size: 14, color: "#0f172aff", weight: 700 }),
+    ...lines.map((line, i) => canvas.text(12, 42 + i * 14, line, { size: 11, color: s.error ? "#b91c1cff" : "#334155ff" })),
+    ...(query && !s.error ? s.rows.slice(0, 3) : []).map((r, i) =>
+      canvas.text(12, 88 + i * 15, (r.price + " " + r.currency + "  " + r.station).slice(0, fit), { size: 11, color: "#0f172aff" })),
+    canvas.text(12, h - 8, "Google Maps", { size: 12, color: "#1f1f1fff" }),
+  ];"##,
+    },
+    Builtin {
         key: "sql-source",
         name: "Database query",
         category: DATA,
@@ -891,7 +1038,7 @@ const BUILTINS: &[Builtin] = &[
         category: TABLES,
         size: (420, 220),
         base: ConstructionBase::Box,
-        properties: &[Prop::Text("title", "Title", "Table"), Prop::Lines("columns", "Columns (*, name, name as Title, -name)", "*"), Prop::Number("first", "First row shown", 1.0)],
+        properties: &[Prop::Text("title", "Title", "Table"), Prop::Lines("columns", "Columns (*, name, name as Title, -name)", "*"), Prop::Number("first", "First row shown", 1.0), Prop::Text("note", "Source note", "")],
         hotspot: None,
         inputs: &[("rows", "Rows")],
         outputs: &[],
@@ -900,9 +1047,10 @@ const BUILTINS: &[Builtin] = &[
         body: r##"return framed(args, w, h, style, () => {
     const data = args.table.select(args.inputs.rows, args.properties.columns);
     const first = Math.max(1, Math.min(data.length, Math.round(num("first", 1))));
-    const shown = Math.max(0, Math.floor((h - 50) / 18));
+    const note = String(args.properties.note ?? "").trim();
+    const shown = Math.max(0, Math.floor((h - 50 - (note ? 18 : 0)) / 18));
     const last = Math.min(data.length, first - 1 + shown);
-    return { data, first, note: data.length > last - first + 1 ? `rows ${first}-${last} of ${data.length}` : `${data.length} rows` };
+    return { data, first, source: note, note: data.length > last - first + 1 ? `rows ${first}-${last} of ${data.length}` : `${data.length} rows` };
   });"##,
     },
     Builtin {

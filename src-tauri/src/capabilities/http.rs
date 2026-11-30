@@ -38,11 +38,38 @@ pub fn fetch(env: &dyn HostEnv, params: &Value) -> Result<Value, String> {
         .into();
 
     let first_host = host_of(&url)?;
+    // the user's key, named by the script and added here
+    let key = match init.get("apiKey").and_then(Value::as_str) {
+        None => None,
+        Some(name) => {
+            let mut found = Err("no application state".to_string());
+            env.with_app_state(&mut |state| {
+                found = state.keys.lock().expect("keys mutex poisoned").find(name.trim(), &first_host);
+            });
+            Some(found?)
+        }
+    };
     for _ in 0..=MAX_REDIRECTS {
         let host = host_of(&url)?;
         require(env, Grant::Net { host: host.clone() }, format!("network access to {host}"))?;
         let mut request = ureq::http::Request::builder().method(method.as_str()).uri(url.as_str());
+        if let Some(key) = key.as_ref().filter(|k| k.host == host) {
+            let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+            if url.scheme() != "https" && !local {
+                return Err("an API key is only sent over https".into());
+            }
+            require(
+                env,
+                Grant::Key { name: key.name.clone(), host: key.host.clone() },
+                format!("use your API key '{}' for {}: requests may be billed to you", key.name, key.host),
+            )?;
+            request = request.header(key.header.as_str(), key.key.as_str());
+        }
         for (name, value) in &headers {
+            // the script cannot replace the user's key header
+            if key.as_ref().is_some_and(|k| k.header.eq_ignore_ascii_case(name)) {
+                continue;
+            }
             // credentials stay with the host they were written for
             let sensitive = ["authorization", "cookie"].contains(&name.to_lowercase().as_str());
             if sensitive && host != first_host {

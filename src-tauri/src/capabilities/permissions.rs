@@ -25,6 +25,8 @@ pub enum Grant {
     Ai { account: String, endpoint: String },
     /// Reading one of the user's mailboxes, as it is set up now.
     Mail { account: String, server: String },
+    /// Sending one of the user's API keys to the host it is for.
+    Key { name: String, host: String },
 }
 
 /// A grant a script asked for and did not have.

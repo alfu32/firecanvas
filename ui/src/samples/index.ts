@@ -105,6 +105,28 @@ export const SAMPLES: Sample[] = [
   },
   {
     group: "Household",
+    id: "fuel",
+    name: "Fuel prices near you",
+    description: "Stations around a place, in a table and a chart with the median (needs your Google Places API key)",
+    icon: "shape-fuel-prices",
+    build: async () => {
+      const home = await place("location", 20, 60);
+      const prices = await place("fuel-prices", 330, 30);
+      const sheet = await place("table", 20, 230, {
+        title: "Cheapest first",
+        columns: "station\nprice\ncurrency\nkm\nupdated",
+        note: "Google Maps",
+        width: 630,
+        height: 430,
+      });
+      const chart = await place("bar-chart", 690, 30, { field: "price", name: "station", median: true, note: "Google Maps", width: 500, height: 420 });
+      await link(home, "location", prices, "location");
+      await link(prices, "rows", sheet, "rows");
+      await link(prices, "rows", chart, "values");
+    },
+  },
+  {
+    group: "Household",
     id: "weekend",
     name: "Weekend ideas",
     description: "Things to do near you this weekend, refreshed weekly (uses your AI account)",

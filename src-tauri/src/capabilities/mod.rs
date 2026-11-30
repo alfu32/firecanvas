@@ -7,6 +7,7 @@
 pub mod ai;
 mod database;
 mod files;
+pub mod keys;
 pub mod mail;
 pub mod memory;
 mod http;
