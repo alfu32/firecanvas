@@ -9,23 +9,26 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.20.0)
+## In this release (v0.21.0)
 
-- **Report object** (Insert ▸ Data): makes a PDF, PNG or Markdown report of the
-  objects linked into it, again when they change or when you press *Make
-  report*. It needs the application window open.
-- **Send email** has an **Attachments** input: link a report to mail it. Mail
-  still leaves only when you press *Send now*, or by itself if you chose that.
-- Add new objects to get these; documents keep their earlier versions of
-  objects.
-- Sending was tested against a stand-in mail server.
+- **Web apps read files:** choose spreadsheets (xlsx, ods), CSV, HTML and other
+  files under *Files*. Old Excel files (xls) are not read.
+- **Web apps send and read mail** through Gmail or Outlook when opened from a web
+  address (https or localhost): sign in under *Accounts* with your own app
+  registration. The page asks before reading or sending.
+- Microsoft accounts take at most 3 MB of attachments, now said clearly in the
+  app too.
+- Export the web app again to get these.
+- Sign-in and mail were tested against stand-in services, not with Google or
+  Microsoft themselves.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
 reach the runtime's own file and process APIs, including the files that hold
-your AI keys, API keys, mail passwords and mail sign-ins. Open only documents
-and web apps whose scripts you trust. This applies to `firecanvas run` and
-`--mcp` too: an agent connected over MCP can write and run scripts, so it can
+your AI keys, API keys, mail passwords and mail sign-ins. In a web app every
+script can reach the keys, files and sign-ins you give the page. Open only
+documents and web apps whose scripts you trust. This applies to `firecanvas run`
+and `--mcp` too: an agent connected over MCP can write and run scripts, so it can
 run any code as you. Connect only agents you trust with your account.
 
 **Not available yet:** capturing a rectangle, circle or freehand screen area.
