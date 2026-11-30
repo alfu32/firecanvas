@@ -6,7 +6,8 @@ set -euo pipefail
 dmg=$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg)
 published=packaging/windows/firecanvas-publisher.cer
 work=$(mktemp -d "${RUNNER_TEMP:?}/verify.XXXXXX")
-hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$work/volume" >/dev/null
+# the image shows the license first: accept it
+printf 'Y\n' | PAGER=cat hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$work/volume" >/dev/null
 trap 'hdiutil detach "$work/volume" >/dev/null || true' EXIT
 app="$work/volume/FireCanvas.app"
 codesign --verify --deep --strict --verbose=2 "$app"
