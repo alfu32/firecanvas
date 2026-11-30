@@ -141,7 +141,25 @@ interface MailMessage {
  * Read mail through an account of Objects ▸ Mail accounts (IMAP, nothing is
  * changed). The first use by a document asks the user for permission.
  */
+interface OutgoingMail {
+  /** An account of Objects ▸ Mail accounts; the only one when omitted. */
+  account?: string;
+  /** Addresses, separated by commas, or a list. */
+  to: string | string[];
+  subject: string;
+  text: string;
+  attachments?: Array<{ name: string; type?: string; content: string }>;
+}
+
+/** Calendar files that calendar applications import. */
+interface CalendarApi {
+  /** `start`: `2026-12-07T08:00` (local time) or `2026-12-07` (all day). */
+  ics(events: Array<{ start: string; minutes?: number; title: string; description?: string }>): string;
+}
+
 interface MailApi {
+  /** Send a message; asks the user's permission for each set of recipients. */
+  send(message: OutgoingMail): Promise<{ to: string[] }>;
   search(filter?: { account?: string; folder?: string; from?: string; subject?: string; contains?: string; unread?: boolean; days?: number; limit?: number }): Promise<{ messages: MailMessage[] }>;
 }
 
@@ -263,6 +281,7 @@ interface HookArgs {
   http: HttpApi;
   fs: FsApi;
   table: TableApi;
+  calendar: CalendarApi;
   memory: MemoryApi;
   db: DbApi;
   ai: AiApi;

@@ -136,7 +136,8 @@ export type Grant =
   | { kind: "database"; name: string; definition: string }
   | { kind: "ai"; account: string; endpoint: string }
   | { kind: "mail"; account: string; server: string }
-  | { kind: "key"; name: string; host: string };
+  | { kind: "key"; name: string; host: string }
+  | { kind: "send"; account: string; server: string; to: string };
 
 export interface PermissionRequest {
   grant: Grant;

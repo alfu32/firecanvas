@@ -57,6 +57,17 @@ describe("sample requests", () => {
     expect((await all(requests.menuTables(), { answer: "sorry, no" })).menu).toEqual([]);
   });
 
+  test("the menu becomes calendar events and a text to send", async () => {
+    const menu = [{ Day: "Monday", Breakfast: "porridge", Dinner: "trout", Lunch: "" }, { Day: "Tuesday", Lunch: "soup" }];
+    const sent = await all(requests.menuCalendar(), { menu }, { start: "2026-12-07", dinner: "7:30" });
+    expect(sent.events).toEqual([
+      { start: "2026-12-07T08:00", minutes: 30, title: "Breakfast: porridge" },
+      { start: "2026-12-07T07:30", minutes: 30, title: "Dinner: trout" },
+      { start: "2026-12-08T13:00", minutes: 30, title: "Lunch: soup" },
+    ]);
+    expect(sent.text).toContain("Monday 2026-12-07\n  Breakfast: porridge\n  Dinner: trout");
+  });
+
   test("the weekend needs a place", async () => {
     expect(await outputs(requests.weekendRequest())).toBeNull();
     const request = await outputs(requests.weekendRequest(), { location: place });

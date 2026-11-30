@@ -32,6 +32,30 @@ pub struct Account {
     pub user: String,
     #[serde(default)]
     pub password: String,
+    /// The sending server; empty and 0: told from the IMAP server.
+    #[serde(default)]
+    pub smtp_host: String,
+    #[serde(default)]
+    pub smtp_port: u16,
+    /// The sender address; empty: the user name.
+    #[serde(default)]
+    pub address: String,
+}
+
+impl Account {
+    /// Where messages are sent: `imap.x` goes with `smtp.x`, over TLS (465).
+    pub fn smtp(&self) -> (String, u16) {
+        let host = match (self.smtp_host.as_str(), self.host.strip_prefix("imap.")) {
+            ("", Some(domain)) => format!("smtp.{domain}"),
+            ("", None) => self.host.clone(),
+            (set, _) => set.to_string(),
+        };
+        (host, if self.smtp_port == 0 { 465 } else { self.smtp_port })
+    }
+
+    pub fn sender(&self) -> &str {
+        if self.address.is_empty() { &self.user } else { &self.address }
+    }
 }
 
 /// What the interface may know: never the password.
@@ -43,6 +67,9 @@ pub struct AccountView {
     pub port: u16,
     pub user: String,
     pub has_password: bool,
+    pub smtp_host: String,
+    pub smtp_port: u16,
+    pub address: String,
 }
 
 #[derive(Debug, Default)]
@@ -66,7 +93,16 @@ impl Accounts {
     pub fn list(&self) -> Vec<AccountView> {
         self.all()
             .into_iter()
-            .map(|a| AccountView { has_password: !a.password.is_empty(), name: a.name, host: a.host, port: a.port, user: a.user })
+            .map(|a| AccountView {
+                has_password: !a.password.is_empty(),
+                name: a.name,
+                host: a.host,
+                port: a.port,
+                user: a.user,
+                smtp_host: a.smtp_host,
+                smtp_port: a.smtp_port,
+                address: a.address,
+            })
             .collect()
     }
 
@@ -83,6 +119,10 @@ impl Accounts {
         let port = port.unwrap_or(993);
         let mut all = self.all();
         let old = all.iter().position(|a| a.name == name).map(|i| all.remove(i));
+        // saving the reading side leaves the sending settings as they are
+        let (smtp_host, smtp_port, address) = old
+            .as_ref()
+            .map_or_else(Default::default, |o| (o.smtp_host.clone(), o.smtp_port, o.address.clone()));
         let password = match password.filter(|p| !p.is_empty()) {
             Some(new) => new.to_string(),
             None => match old {
@@ -91,8 +131,29 @@ impl Accounts {
                 None => return Err("enter the password".into()),
             },
         };
-        all.push(Account { name: name.into(), host: host.into(), port, user: user.into(), password });
+        all.push(Account { name: name.into(), host: host.into(), port, user: user.into(), password, smtp_host, smtp_port, address });
         all.sort_by(|a, b| a.name.cmp(&b.name));
+        self.write(all)
+    }
+
+    /// Set how an account sends. A changed server needs the password again,
+    /// which `save` has just asked for or kept for the same one.
+    pub fn set_sending(&mut self, name: &str, host: &str, port: Option<u16>, address: &str, password_given: bool) -> Result<(), String> {
+        let host = host.trim();
+        if host.contains(['/', ' ', '\r', '\n']) {
+            return Err("the sending server is a host name, such as smtp.example.com".into());
+        }
+        let mut all = self.all();
+        let account = all.iter_mut().find(|a| a.name == name.trim()).ok_or("no such mail account")?;
+        let port = port.unwrap_or(account.smtp_port);
+        // the password must not follow a new server without being typed again
+        let before = account.smtp();
+        account.smtp_host = host.to_string();
+        account.smtp_port = port;
+        if !password_given && !account.password.is_empty() && account.smtp() != before && !host.is_empty() {
+            return Err("enter the password again: the sending server changed".into());
+        }
+        account.address = address.trim().to_string();
         self.write(all)
     }
 
@@ -111,7 +172,7 @@ impl Accounts {
         write_private(path, &text).map_err(|e| format!("cannot save the account: {e}"))
     }
 
-    fn find(&self, name: &str) -> Result<Account, String> {
+    pub(super) fn find(&self, name: &str) -> Result<Account, String> {
         let mut all = self.all();
         if name.is_empty() && all.len() == 1 {
             return Ok(all.remove(0));

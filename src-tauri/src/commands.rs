@@ -1136,9 +1136,14 @@ fn dispatch_command(
             .expect("accounts serialize")),
         "mail.account.save" => {
             let a: MailAccountArgs = from_args(args, &id)?;
-            state.mail.lock().expect("mail mutex poisoned").save(
-                &a.name, &a.host, a.port, &a.user, a.password.as_deref(),
-            )?;
+            {
+                let mut mail = state.mail.lock().expect("mail mutex poisoned");
+                mail.save(&a.name, &a.host, a.port, &a.user, a.password.as_deref())?;
+                if a.smtp_host.is_some() || a.smtp_port.is_some() || a.address.is_some() {
+                    let given = a.password.as_deref().is_some_and(|p| !p.is_empty());
+                    mail.set_sending(&a.name, a.smtp_host.as_deref().unwrap_or(""), a.smtp_port, a.address.as_deref().unwrap_or(""), given)?;
+                }
+            }
             emit_changed_and_notify(&app, &supervisor, &id);
             Ok(Value::Null)
         }

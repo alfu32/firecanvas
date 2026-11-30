@@ -812,6 +812,20 @@ and the card grow. The family menu sample asks its agent for JSON, which a
 *Menu reader* object turns into a menu table (a row per day) and a table of
 daily needs per person.
 
+**Sending mail and calendars (D-046).** `args.mail.send({account, to, subject,
+text, attachments})` (`capabilities/send.rs`, `lettre` over rustls): the
+account's SMTP server (default `smtp.` for an `imap.` host, port 465; other
+ports require STARTTLS; unencrypted only to this computer), sender = the
+account's address or user. A grant names the account, server and sorted
+recipients, so new recipients ask again. At most 10 recipients, 500 KB text,
+five attachments of 2 MB, 20 messages an hour. `args.calendar.ics(events)`
+(`script-runtime/src/calendar.ts`) writes an iCalendar file with local times and
+per-slot identities. The **Send email** built-in sends on **Send now**, or by
+itself when its content changed and `auto` is on (off at first), attaching
+linked events as `.ics`; what it sent is remembered. The family menu sample
+adds a *Menu calendar* object (meal times; the week starts the Monday on or
+after the day the menu arrived) and two send boxes.
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

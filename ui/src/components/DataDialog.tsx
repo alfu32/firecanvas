@@ -21,6 +21,7 @@ export function grantText(grant: Grant): string {
   if (grant.kind === "net") return `network access to ${grant.host}`;
   if (grant.kind === "database") return `database '${grant.name}'`;
   if (grant.kind === "key") return `API key '${grant.name}' for ${grant.host}`;
+  if (grant.kind === "send") return `send mail from '${grant.account}' to ${grant.to}`;
   if (grant.kind === "mail") return `mail of '${grant.account}' (${grant.server})`;
   if (grant.kind === "ai") return `AI account '${grant.account}' at ${grant.endpoint}`;
   return `${grant.kind} files in ${grant.folder}`;

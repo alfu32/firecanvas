@@ -13,6 +13,7 @@ pub mod memory;
 mod http;
 pub mod permissions;
 mod table;
+pub mod send;
 
 use std::path::PathBuf;
 
@@ -76,6 +77,7 @@ pub fn execute(env: &dyn HostEnv, capability: &str, method: &str, params: &Value
         "db" => database::execute(env, method, params),
         "ai" if method == "complete" => ai::complete(env, params),
         "mail" if method == "search" => mail::search(env, params),
+        "mail" if method == "send" => send::send(env, params),
         _ => Err(format!("unknown call {capability}.{method}")),
     }
 }

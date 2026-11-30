@@ -373,6 +373,18 @@ const hash = (text) => {
   return h.toString(16) + ":" + text.length;
 };"##;
 
+/// The sending box: what it is doing, and a short mark of what it sent.
+const OUTBOX: &str = r##"const outboxes = new Map();
+const outbox = (args) => {
+  if (!outboxes.has(args.id)) outboxes.set(args.id, { at: 0, since: 0, error: "" });
+  return outboxes.get(args.id);
+};
+const fingerprint = (text) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16) + ":" + text.length;
+};"##;
+
 /// The email box keeps the last set it read.
 const MAILBOX: &str = r##"const boxes = new Map();
 const mailbox = (args) => {
@@ -1501,6 +1513,94 @@ const BUILTINS: &[Builtin] = &[
     }
   }
   return card(w, h, style, "combineLatest", `newest of ${used.join(", ").toUpperCase()}`, s.last);"##,
+    },
+    Builtin {
+        key: "send-email",
+        name: "Send email",
+        category: DATA,
+        size: (320, 120),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("to", "To (addresses, separated by commas)", ""), Prop::Text("subject", "Subject", "From FireCanvas"), Prop::Button("run", "Send now"), Prop::Check("auto", "Send by itself when the content changes", false), Prop::Text("account", "Mail account (Objects ▸ Mail accounts)", ""), Prop::Text("file", "Calendar file name", "calendar.ics")],
+        hotspot: None,
+        inputs: &[("text", "Text"), ("events", "Calendar events")],
+        outputs: &[],
+        refresh_ms: Some(1000),
+        helpers: OUTBOX,
+        body: r##"const s = outbox(args);
+  // what was already sent is remembered in the document
+  if (!s.loaded) {
+    s.loaded = true;
+    s.memory = await args.memory.load();
+  }
+  const newest = (v) => (v && v.$stream ? v.packets.at(-1)?.[1] : v);
+  const given = newest(args.inputs.text);
+  const text = given === undefined || given === null ? "" : typeof given === "string" ? given : JSON.stringify(given, null, 2);
+  const listed = newest(args.inputs.events);
+  const events = listed ? args.table.rows(listed) : [];
+  const to = String(args.properties.to).trim();
+  const subject = String(args.properties.subject);
+  const content = text || events.length ? fingerprint(JSON.stringify([to, subject, text, events])) : "";
+  if (content !== s.content) {
+    s.content = content;
+    s.since = Date.now();
+  }
+  const pressed = Number(args.properties.run) || 0;
+  if (pressed > (s.pressed ?? s.memory?.run ?? 0)) {
+    s.pressed = pressed;
+    s.wanted = true;
+    s.blocked = false;
+    s.error = "";
+  }
+  const unsent = content && content !== s.memory?.content;
+  // by itself only once the inputs have settled
+  const auto = args.properties.auto && unsent && content !== s.failed && Date.now() - s.since >= 3000;
+  if (s.blocked && Date.now() - s.at > 3000) s.blocked = false;
+  if (to && content && !s.busy && !s.blocked && (s.wanted || auto)) {
+    s.busy = true;
+    s.at = Date.now();
+    const run = s.pressed ?? s.memory?.run ?? 0;
+    try {
+      const attachments = events.length
+        ? [{ name: String(args.properties.file).trim() || "calendar.ics", type: "text/calendar; charset=utf-8", content: args.calendar.ics(events) }]
+        : [];
+      const sent = await args.mail.send({
+        account: String(args.properties.account).trim(),
+        to,
+        subject,
+        text: text || events.length + " calendar entries are attached.",
+        attachments,
+      });
+      s.memory = { content, run, at: Date.now(), to: sent.to };
+      await args.memory.save(s.memory);
+      s.wanted = false;
+      s.error = "";
+    } catch (e) {
+      s.error = String(e.message ?? e);
+      // waiting for the user: nothing has left, so try again
+      s.blocked = /^(permission required|name a mail account|no mail account)|sender address/.test(s.error);
+      if (!s.blocked) {
+        s.wanted = false;
+        s.failed = content;
+      }
+    } finally {
+      s.busy = false;
+    }
+  }
+  const status = !to ? "enter who it is for in Properties"
+    : !content ? "waiting for something to send"
+    : s.busy ? "sending…"
+    : s.error ? s.error
+    : !unsent ? "sent to " + s.memory.to.join(", ") + " · " + new Date(s.memory.at).toLocaleString()
+    : s.memory ? "changed since it was sent: press Send now"
+    : args.properties.auto ? "about to send" : "ready: press Send now in Properties";
+  const fit = Math.max(8, Math.floor((w - 24) / 6.4));
+  const lines = status.match(new RegExp(".{1," + fit + "}(\\s|$)|.{1," + fit + "}", "g"))?.slice(0, 4) ?? [];
+  return [
+    canvas.rect(0, 0, w, h, { fill: style.fill, stroke: s.error ? "#dc2626ff" : style.color, strokeWidth: style.width, radius: 10 }),
+    canvas.text(12, 22, "Send email", { size: 14, color: "#0f172aff", weight: 700 }),
+    canvas.text(12, 40, (subject + (events.length ? " · " + events.length + " calendar entries" : "")).slice(0, fit), { size: 11, color: "#334155ff" }),
+    ...lines.map((line, i) => canvas.text(12, 60 + i * 14, line, { size: 11, color: s.error ? "#b91c1cff" : "#475569ff" })),
+  ];"##,
     },
     Builtin {
         key: "ai-agent",

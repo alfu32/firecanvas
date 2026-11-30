@@ -1,7 +1,8 @@
 /**
  * Object scripts around the AI agents of the family menu and weekend samples:
  * they put the requests together (an object outputs nothing until it knows
- * enough, so no request is sent early) and read the menu out of the answer.
+ * enough, so no request is sent early), read the menu out of the answer and
+ * put it in a calendar.
  */
 
 const PRELUDE = `import { canvas } from "firecanvas";
@@ -122,3 +123,62 @@ export const menuTables = () =>
       ? [menu.length + " days and " + needs.length + " people, shown in the tables"]
       : ["The answer is not a menu table: press Run now on the AI agent", answer]);`,
   );
+
+export const menuCalendar = () =>
+  `${PRELUDE}
+$REFRESH(3600000);
+
+async function draw(args: HookArgs) {
+  const menu = Array.isArray(args.inputs.menu) ? args.inputs.menu : [];
+  const two = (n) => String(n).padStart(2, "0");
+  const iso = (d) => d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate());
+  let start = String(args.properties.start).trim();
+  if (menu.length && !/^\\d{4}-\\d\\d-\\d\\d$/.test(start)) {
+    // a menu keeps its week: the Monday coming when it first arrived
+    const key = JSON.stringify(menu);
+    let kept = await args.memory.load();
+    if (kept?.key !== key) {
+      const today = new Date();
+      const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() + ((8 - today.getDay()) % 7));
+      kept = { key, start: iso(monday) };
+      await args.memory.save(kept);
+    }
+    start = kept.start;
+  }
+  const events = [];
+  const lines = [];
+  menu.forEach((day, i) => {
+    const [y, m, d] = start.split("-").map(Number);
+    const date = iso(new Date(y, m - 1, d + i));
+    lines.push("", [day.Day, date].filter(Boolean).join(" "));
+    for (const meal of ["Breakfast", "Lunch", "Snack", "Dinner"]) {
+      if (!day[meal]) continue;
+      const given = String(args.properties[meal.toLowerCase()]).trim();
+      const time = /^([01]?\\d|2[0-3]):[0-5]\\d$/.test(given) ? given.padStart(5, "0") : "12:00";
+      events.push({ start: date + "T" + time, minutes: 30, title: meal + ": " + day[meal] });
+      lines.push("  " + meal + ": " + day[meal]);
+    }
+  });
+  args.outputs.events = events;
+  args.outputs.text = events.length ? "The menu from " + start + ".\\n" + lines.join("\\n") : null;
+  return card("Menu calendar", menu.length
+    ? [events.length + " meals from " + start, "Sent as a calendar file by Send email"]
+    : ["Waiting for the menu"]);
+}
+
+export function onCreate(args: HookArgs) {
+  $TEXT("start", "First day (yyyy-mm-dd; empty: next Monday)", "");
+  $TEXT("breakfast", "Breakfast at", "08:00");
+  $TEXT("lunch", "Lunch at", "13:00");
+  $TEXT("snack", "Snack at", "16:00");
+  $TEXT("dinner", "Dinner at", "19:00");
+  $INPUT("menu", "Menu");
+  $OUTPUT("events", "Calendar events");
+  $OUTPUT("text", "Menu as text");
+  return draw(args);
+}
+
+export function onUpdate(args: HookArgs) {
+  return draw(args);
+}
+`;

@@ -107,6 +107,7 @@ searching or clicking, and passes it to the objects you link.
 | Fuel prices | Stations near a place with their prices, from Google Maps | Your own Google Places API key (*Data ▸ API keys*). Requests may be billed to you; price data does not exist everywhere; no history is kept |
 | Database | Runs a query on SQLite, PostgreSQL, MySQL/MariaDB, SQL Server or H2 | A connection under *Data access* |
 | Email | Reads one mail folder with filters and emits the messages as a set; changes nothing | An IMAP account and password or app password. Providers that require OAuth, such as Microsoft 365, do not work |
+| Send email | Sends linked text, with a calendar file if events are linked, when you press **Send now** or on each change if you choose | A mail account with an SMTP server and password or app password. Providers that require OAuth do not work yet |
 | AI agent | Sends inputs to a language model with your task, on each new input or on a schedule, optionally with web search, and keeps the last answer | Your own API key (Anthropic, OpenAI or a compatible server). Requests may be billed to you |
 
 A document asks your permission before it reaches any of these.
@@ -140,6 +141,20 @@ A document asks your permission before it reaches any of these.
 
 The status line on the box says what is wrong, for example a missing account or a
 refused key.
+
+## Email the menu and shopping list
+
+In the *Healthy family menu* sample:
+
+1. Add your account under **Objects ▸ Mail accounts** (the SMTP server is guessed
+   from an `imap.` address; many providers need an app password).
+2. Select each **Send email** box and enter the addresses in **To**.
+3. Press **Send now**, and allow it the first time. The menu arrives with
+   `menu.ics`: open it to import the week's meals into your calendar. Meal times
+   and the first day are set on the **Menu calendar** object.
+
+Tick *Send by itself when the content changes* to send each new menu without
+pressing anything, while the document is open.
 
 ## Create your own objects
 

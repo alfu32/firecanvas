@@ -56,6 +56,8 @@ pub struct AppState {
     pub ai: Mutex<crate::capabilities::ai::Accounts>,
     /// The user's mail accounts (D-038), likewise of this computer.
     pub mail: Mutex<crate::capabilities::mail::Accounts>,
+    /// Messages sent lately (D-046).
+    pub sent: crate::capabilities::send::Sent,
     /// API keys for web requests (D-043).
     pub keys: Mutex<crate::capabilities::keys::ApiKeys>,
     /// What the open document's scripts are allowed to do (D-029).
@@ -89,6 +91,7 @@ impl AppState {
             ai: Default::default(),
             mail: Default::default(),
             keys: Default::default(),
+            sent: Default::default(),
             history: Mutex::new(History::default()),
         }
     }

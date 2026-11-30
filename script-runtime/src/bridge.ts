@@ -167,7 +167,19 @@ export interface MailMessage {
   text: string;
 }
 
+export interface OutgoingMail {
+  /** An account of Objects ▸ Mail accounts; the only one when omitted. */
+  account?: string;
+  /** Addresses, separated by commas, or a list. */
+  to: string | string[];
+  subject: string;
+  text: string;
+  attachments?: Array<{ name: string; type?: string; content: string }>;
+}
+
 export const mail = {
+  /** Send a message through an account's sending server. */
+  send: (message: OutgoingMail) => hostCall("mail", "send", { ...message }, 90_000) as Promise<{ to: string[] }>,
   /** Matching messages, newest first. */
   search: (filter: MailFilter = {}) =>
     hostCall("mail", "search", { ...filter }, 90_000) as Promise<{ messages: MailMessage[] }>,

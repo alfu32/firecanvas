@@ -1,5 +1,6 @@
 /**
- * Mail accounts (D-038): the IMAP server and password an email box reads with.
+ * Mail accounts (D-038, D-046): the servers and password email boxes read and
+ * send with.
  * Stored for this user of this computer, never in a document, and the password
  * is never shown again.
  */
@@ -18,9 +19,12 @@ interface Account {
   port: number;
   user: string;
   hasPassword: boolean;
+  smtpHost: string;
+  smtpPort: number;
+  address: string;
 }
 
-const EMPTY = { name: "", host: "", port: "993", user: "", password: "" };
+const EMPTY = { name: "", host: "", port: "993", user: "", password: "", smtpHost: "", smtpPort: "", address: "" };
 
 const FIELDS = [
   ["name", "Name", "work", "text"],
@@ -28,6 +32,9 @@ const FIELDS = [
   ["port", "Port", "993", "text"],
   ["user", "User", "you@example.com", "text"],
   ["password", "Password", "", "password"],
+  ["smtpHost", "SMTP server", "for sending; empty: smtp. instead of imap.", "text"],
+  ["smtpPort", "SMTP port", "465 (or 587)", "text"],
+  ["address", "Sender address", "empty: the user", "text"],
 ] as const;
 
 export function MailAccountsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -65,7 +72,8 @@ export function MailAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
         <DialogHeader>
           <DialogTitle>Mail accounts</DialogTitle>
           <DialogDescription>
-            Reading over IMAP with TLS; nothing in the mailbox is changed. Many providers need an app password. The
+            Email boxes read over IMAP without changing the mailbox; sending uses SMTP. Both are encrypted. Many
+            providers need an app password. The
             password is kept in a private file of your user account — not in documents, and not shown again.
           </DialogDescription>
         </DialogHeader>
@@ -80,7 +88,12 @@ export function MailAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
                 variant="ghost"
                 size="sm"
                 className="h-6 text-xs"
-                onClick={() => setForm({ name: a.name, host: a.host, port: String(a.port), user: a.user, password: "" })}
+                onClick={() =>
+                  setForm({
+                    name: a.name, host: a.host, port: String(a.port), user: a.user, password: "",
+                    smtpHost: a.smtpHost, smtpPort: a.smtpPort ? String(a.smtpPort) : "", address: a.address,
+                  })
+                }
               >
                 Edit
               </Button>
@@ -105,6 +118,9 @@ export function MailAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
               host: form.host,
               port: Number(form.port) || 993,
               user: form.user,
+              smtpHost: form.smtpHost,
+              smtpPort: Number(form.smtpPort) || 0,
+              address: form.address,
               ...(form.password ? { password: form.password } : {}),
             });
           }}

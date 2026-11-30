@@ -50,6 +50,9 @@ below, a document first asks your permission:
   the web* the provider also searches for what the task needs, which can include
   what the input says, such as your location. That provider's
   terms and privacy policy apply, and it may charge you.
+- **Sending email**: the subject, text and attachments you connect go to the
+  recipients you enter, through your mail provider's server. Those recipients may
+  be third parties.
 - **Email**: FireCanvas signs in to your IMAP server and reads matching
   messages without changing the mailbox. The messages are then available to the
   objects you connect, including ones that send data elsewhere. Linking an email

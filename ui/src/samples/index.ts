@@ -2,7 +2,7 @@
 
 import type { IconName } from "@/components/Icon";
 import { runCommand } from "@/ipc";
-import { familyRequest, menuTables, shoppingRequest, weekendRequest } from "./requests";
+import { familyRequest, menuCalendar, menuTables, shoppingRequest, weekendRequest } from "./requests";
 import { agenda, budget, chores, dueDates, invoice, kanban, mealPlan, timeline } from "./scripts";
 
 export const SAMPLE_GROUPS = ["Household", "Office", "Features"] as const;
@@ -85,7 +85,7 @@ export const SAMPLES: Sample[] = [
     group: "Household",
     id: "family-menu",
     name: "Healthy family menu",
-    description: "A weekly menu for adults and children, then a shopping list for shops near you (uses your AI account)",
+    description: "A weekly menu and shopping list near you, ready to email with a calendar file (uses your AI and mail accounts)",
     icon: "shape-ai-agent",
     build: async () => {
       // left to right: who and where, the menu, then the shopping
@@ -104,6 +104,13 @@ export const SAMPLES: Sample[] = [
       const asking = await placeScripted("Shopping request", shoppingRequest(), ["menu", "location", "request"], 1110, 30);
       const shop = await place("ai-agent", 1520, 30, { task: SHOPPING_TASK, search: true });
       const list = await place("text-panel", 1520, 240, { title: "Shopping list", width: 420, height: 300 });
+      const calendar = await placeScripted("Menu calendar", menuCalendar(), ["menu", "events", "text"], 330, 380);
+      const sendMenu = await place("send-email", 330, 540, { subject: "This week's menu", file: "menu.ics" });
+      const sendList = await place("send-email", 1960, 30, { subject: "Shopping list" });
+      await link(reader, "menu", calendar, "menu");
+      await link(calendar, "events", sendMenu, "events");
+      await link(calendar, "text", sendMenu, "text");
+      await link(shop, "out", sendList, "text");
       await link(home, "location", family, "location");
       await link(home, "location", asking, "location");
       await link(family, "request", menu, "in");

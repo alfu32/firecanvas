@@ -61,6 +61,7 @@ export type IconName =
   | "history-end"
   | "shape-table"
   | "shape-location"
+  | "shape-send-email"
   | "shape-fuel-prices"
   | "api-key"
   | "api-key-list"

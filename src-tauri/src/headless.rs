@@ -813,6 +813,108 @@ mod tests {
         assert!(!saved.contains("gk-secret") && !saved.contains("Cheap"), "{saved}");
     }
 
+    /// A tiny SMTP server that reports each message it takes.
+    fn stand_in_outbox() -> (u16, std::sync::mpsc::Receiver<String>) {
+        use std::io::{BufRead, BufReader};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (sent, received) = std::sync::mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut write = stream.unwrap();
+                let mut read = BufReader::new(write.try_clone().unwrap());
+                write.write_all(b"220 stand-in ready\r\n").unwrap();
+                let (mut envelope, mut data) = (String::new(), false);
+                loop {
+                    let mut line = String::new();
+                    if read.read_line(&mut line).unwrap_or(0) == 0 {
+                        break;
+                    }
+                    let reply: &[u8] = if data {
+                        if line != ".\r\n" {
+                            envelope.push_str(&line);
+                            continue;
+                        }
+                        data = false;
+                        sent.send(std::mem::take(&mut envelope)).unwrap();
+                        b"250 taken\r\n"
+                    } else if line.starts_with("EHLO") {
+                        b"250-stand-in\r\n250 AUTH PLAIN LOGIN\r\n"
+                    } else if line.starts_with("AUTH") {
+                        b"235 in\r\n"
+                    } else if line.starts_with("DATA") {
+                        data = true;
+                        b"354 go on\r\n"
+                    } else if line.starts_with("QUIT") {
+                        b"221 bye\r\n"
+                    } else {
+                        envelope.push_str(&line);
+                        b"250 ok\r\n"
+                    };
+                    write.write_all(reply).unwrap();
+                }
+            }
+        });
+        (port, received)
+    }
+
+    #[test]
+    fn the_send_box_asks_for_the_recipients_then_mails_a_calendar_once() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let (port, received) = stand_in_outbox();
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        // never the real user's account file
+        session.state.mail.lock().unwrap().store = None;
+        session
+            .run("mail.account.save", json!({ "name": "test", "host": "127.0.0.1", "user": "me@example.com", "password": "pw-secret", "smtpPort": port }))
+            .unwrap();
+        let prototype = session.run("prototype.library.import", json!({ "key": "send-email" })).unwrap()["prototypeId"].clone();
+        let send = session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone();
+        let set = |key: &str, value: Value| {
+            session.run("prototype.property.set", json!({ "instanceId": send, "key": key, "value": value })).unwrap();
+        };
+        let slot = |key: &str, value: Value| {
+            session.run("prototype.slot.set", json!({ "instanceId": send, "key": key, "value": value })).unwrap();
+        };
+        let wait_for = |what: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !what() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(what(), "{}", session.script_output());
+        };
+        set("to", json!("ana@example.com, ben@example.com"));
+        set("subject", json!("Menu"));
+        slot("text", json!("The menu of the week"));
+        slot("events", json!([{ "start": "2026-12-07T08:00", "title": "Breakfast: porridge" }]));
+        // nothing leaves by itself unless that is chosen
+        wait_for(&|| session.script_output().to_string().contains("press Send now"));
+        std::thread::sleep(Duration::from_millis(4500));
+        assert!(session.state.permissions.lock().unwrap().list().pending.is_empty());
+        set("run", json!(1000));
+        wait_for(&|| !session.state.permissions.lock().unwrap().list().pending.is_empty());
+        assert!(received.try_recv().is_err());
+        let grant = session.state.permissions.lock().unwrap().list().pending[0].grant.clone();
+        assert!(serde_json::to_string(&grant).unwrap().contains("ana@example.com, ben@example.com"));
+        session.run("permission.grant", json!({ "grant": grant })).unwrap();
+        wait_for(&|| session.script_output().to_string().contains("sent to ana@example.com"));
+        let message = received.try_recv().unwrap();
+        for part in ["RCPT TO:<ana@example.com>", "RCPT TO:<ben@example.com>", "Subject: Menu", "The menu of the week", "text/calendar", "SUMMARY:Breakfast: porridge"] {
+            assert!(message.to_lowercase().contains(&part.to_lowercase()), "{part} in {message}");
+        }
+        std::thread::sleep(Duration::from_millis(2500));
+        assert!(received.try_recv().is_err(), "once for one press");
+        // other recipients are asked about again
+        set("to", json!("eve@example.org"));
+        set("run", json!(2000));
+        wait_for(&|| !session.state.permissions.lock().unwrap().list().pending.is_empty());
+        assert!(received.try_recv().is_err());
+        assert!(!session.document().to_string().contains("pw-secret"));
+    }
+
     /// A tiny IMAP server for one mailbox with one message.
     fn stand_in_mailbox() -> (u16, std::sync::mpsc::Receiver<String>) {
         use std::io::{BufRead, BufReader, Read};

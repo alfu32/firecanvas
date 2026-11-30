@@ -400,6 +400,14 @@ pub struct MailAccountArgs {
     pub user: String,
     /// Password or app password; omit to keep the stored one.
     pub password: Option<String>,
+    /// The sending server (SMTP); empty: `smtp.` for an `imap.` server.
+    #[serde(rename = "smtpHost")]
+    pub smtp_host: Option<String>,
+    /// 465 (TLS) unless set; another port must offer STARTTLS.
+    #[serde(rename = "smtpPort")]
+    pub smtp_port: Option<u16>,
+    /// The sender address, when the user name is not one.
+    pub address: Option<String>,
 }
 
 /// Arguments of `entity.create.path`.

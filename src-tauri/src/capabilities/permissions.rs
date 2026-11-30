@@ -27,6 +27,8 @@ pub enum Grant {
     Mail { account: String, server: String },
     /// Sending one of the user's API keys to the host it is for.
     Key { name: String, host: String },
+    /// Sending mail from an account to these recipients.
+    Send { account: String, server: String, to: String },
 }
 
 /// A grant a script asked for and did not have.

@@ -29,6 +29,7 @@ import { Fragment } from "./protocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { initBridge, resolveHostCall, http, db, ai, mail, memory, fs, xml } from "./bridge.ts";
 import { table } from "./table.ts";
+import { calendar } from "./calendar.ts";
 import {
   declarationGlobals,
   emptyManifest,
@@ -318,6 +319,7 @@ function makeArgs(hook: HookInbound, inst: Instance): Record<string, unknown> {
     mail,
     fs,
     table,
+    calendar,
     memory,
     xml,
     // Document model access (DESIGN.md §5.2, D-018) — async, host-bridged.
