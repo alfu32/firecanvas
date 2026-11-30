@@ -30,7 +30,7 @@ Screenshots and category are set in the dashboard (license: Proprietary)
    snap name, matching `name:` in `snapcraft.yaml`).
 3. Upload + release:
    ```bash
-   snapcraft upload firecanvas_0.19.0_amd64.snap --release=edge
+   snapcraft upload firecanvas_0.20.0_amd64.snap --release=edge
    # after testing: snapcraft release firecanvas <revision> stable
    ```
 4. In the Snap Store dashboard, paste the listing fields above and upload the
