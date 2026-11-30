@@ -15,6 +15,7 @@ import { pathOf, tracePath } from "./path";
 import type { DrawCmd, Entity } from "@/types";
 import type { Cam, AnyHandle } from "./editing";
 import { handleScreenPositions, worldToScreen } from "./editing";
+import { lineEnds } from "./lineEnds";
 import { entityCenter, rotateAround, entityPoints, type WorldPoint } from "./hittest";
 import type { Curve } from "./ports";
 
@@ -665,11 +666,15 @@ export function drawSelectionOverlay(ctx: CanvasRenderingContext2D, e: Entity, c
     return worldToScreen(w, cam);
   });
 
+  // a line is highlighted along itself, anything else around its box
+  const ends = lineEnds(e)?.map(([x, y]) => worldToScreen({ x, y }, cam));
+  const outline = ends ?? corners;
+
   ctx.save();
   ctx.beginPath();
-  ctx.moveTo(corners[0].x, corners[0].y);
-  for (const p of corners.slice(1)) ctx.lineTo(p.x, p.y);
-  ctx.closePath();
+  ctx.moveTo(outline[0].x, outline[0].y);
+  for (const p of outline.slice(1)) ctx.lineTo(p.x, p.y);
+  if (!ends) ctx.closePath();
 
   // soft glow so the outline lifts off any fill / the white canvas
   ctx.shadowColor = accent;
@@ -688,7 +693,9 @@ export function drawSelectionOverlay(ctx: CanvasRenderingContext2D, e: Entity, c
   ctx.stroke();
   ctx.setLineDash([]);
 
-  if (opts.handles) {
+  if (opts.handles && ends) {
+    for (const p of ends) drawEndHandle(ctx, p.x, p.y, accent, casing);
+  } else if (opts.handles) {
     const handles = handleScreenPositions(e, cam);
     // stem from the top edge to the rotate handle
     const rotate = handles.find((h) => h.id === "rotate");
@@ -725,7 +732,7 @@ export function drawSelectionOverlay(ctx: CanvasRenderingContext2D, e: Entity, c
 
   // z-order badge (+ live rotation angle while rotating)
   const label = opts.rotateDeg != null ? `${Math.round(opts.rotateDeg)}°` : `z${opts.zIndex}`;
-  const tl = corners[0];
+  const tl = outline[0];
   ctx.font = "10px ui-monospace, monospace";
   const tw = ctx.measureText(label).width;
   ctx.fillStyle = casing;
@@ -735,6 +742,22 @@ export function drawSelectionOverlay(ctx: CanvasRenderingContext2D, e: Entity, c
   ctx.fillStyle = accent;
   ctx.textBaseline = "middle";
   ctx.fillText(label, tl.x + 2, tl.y - 11);
+  ctx.restore();
+}
+
+/** A round handle on an end of a line. */
+function drawEndHandle(ctx: CanvasRenderingContext2D, x: number, y: number, accent: string, casing: string) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+  ctx.fillStyle = accent;
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 4;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = casing;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
   ctx.restore();
 }
 

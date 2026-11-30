@@ -13,6 +13,7 @@
  * the pointer *before* calling (edges/anchors land on grid lines).
  */
 
+import { lineEnds, type LineEnd } from "./lineEnds";
 import { hasPoints, mapGeometry } from "./path";
 import type { Entity, Point, Size } from "@/types";
 import { MIN_ENTITY_SIZE, entityCenter, type WorldPoint } from "./hittest";
@@ -26,7 +27,7 @@ export interface Cam {
 
 /** Corner (nw/ne/se/sw) + edge (n/e/s/w) resize handles; `rotate` sits above. */
 export type HandleId = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
-export type AnyHandle = HandleId | "rotate";
+export type AnyHandle = HandleId | "rotate" | LineEnd;
 
 /** Handle grab radius (screen px). */
 export const HANDLE_HIT_PX = 9;
@@ -80,6 +81,11 @@ export function handleScreenPositions(e: Entity, cam: Cam): { id: AnyHandle; x: 
   const c = entityCenter(e);
   const rad = (e.rotation_deg * Math.PI) / 180;
   const out: { id: AnyHandle; x: number; y: number }[] = [];
+  // a line is held by its ends
+  const ends = lineEnds(e);
+  if (ends) {
+    return ends.map(([x, y], i) => ({ id: i === 0 ? ("p0" as const) : ("p1" as const), ...worldToScreen({ x, y }, cam) }));
+  }
   const put = (id: AnyHandle, lx: number, ly: number) => {
     const w = localToWorldOffset(c, lx, ly, rad);
     const s = worldToScreen(w, cam);
@@ -125,6 +131,9 @@ export function cursorForHandle(h: AnyHandle): string {
       return "ew-resize";
     case "rotate":
       return "grab";
+    case "p0":
+    case "p1":
+      return "move";
   }
 }
 

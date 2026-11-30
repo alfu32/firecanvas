@@ -5,7 +5,9 @@
 #   Linux   x86_64 + aarch64 : AppImage, .deb, .rpm (Tauri bundler) and a
 #                              portable .tar.gz (packaging/linux/package.sh,
 #                              Craft tarball naming <app>-<version>-linux-<arch>.tar.gz)
-#   macOS   universal        : .dmg (unsigned — right-click → Open on first launch)
+#   macOS   universal        : .dmg, signed with the self-signed publisher
+#                              certificate, not notarized (the user allows it
+#                              once on first launch)
 #   Windows x64              : .msi, NSIS setup .exe and .msix, signed with the
 #                              publisher certificate (secrets
 #                              WINDOWS_CERT_PFX_BASE64 / _PASSWORD, D-030)
@@ -147,8 +149,23 @@ jobs:
         run: cd ui && bun install --frozen-lockfile
       - name: Build script-host sidecar (bundle resource)
         run: cd script-runtime && bash build.sh
+      - name: Signing certificate
+        # Absent secrets (forks) give an unsigned app.
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: bash packaging/macos/signing-setup.sh
       - name: Build universal app (.dmg)
-        run: cd src-tauri && bunx @tauri-apps/cli build --target universal-apple-darwin --bundles dmg
+        # The hardened runtime is for notarization, which a self-signed
+        # certificate cannot have.
+        run: cd src-tauri && bunx @tauri-apps/cli build --target universal-apple-darwin --bundles dmg --config '{"bundle":{"macOS":{"hardenedRuntime":false}}}'
+      - name: Verify the signature
+        run: |
+          if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then echo '::warning::unsigned build'; exit 0; fi
+          bash packaging/macos/verify.sh
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/firecanvas.keychain-db" 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos-universal
@@ -234,6 +251,8 @@ jobs:
 
   release:
     name: Draft release + SHA256SUMS
+    # a test run (workflow_dispatch) builds but publishes nothing
+    if: startsWith(github.ref, 'refs/tags/')
     needs: [version, linux-x64, linux-arm64, macos, windows]
     runs-on: ubuntu-latest
     steps:

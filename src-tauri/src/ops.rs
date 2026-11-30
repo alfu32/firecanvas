@@ -379,6 +379,16 @@ pub fn update_entity(state: &AppState, id: EntityId, patch: &EntityPatch) -> Res
         };
         entity.fit_to_points();
     }
+    if let Some(points) = &patch.points {
+        if entity.kind != EntityKind::Line {
+            return Err(format!("entity {id} is not a line"));
+        }
+        if points.len() != 2 || points.iter().flatten().any(|v| !v.is_finite()) {
+            return Err("a line has two points [x, y]".into());
+        }
+        entity.data = json!(points);
+        entity.fit_to_points();
+    }
     if patch.x.is_some() || patch.y.is_some() || patch.w.is_some() || patch.h.is_some() {
         let anchor = Point::new(patch.x.unwrap_or(entity.anchor.x), patch.y.unwrap_or(entity.anchor.y));
         let size = Size::new(patch.w.unwrap_or(entity.size.width), patch.h.unwrap_or(entity.size.height));

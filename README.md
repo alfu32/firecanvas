@@ -111,6 +111,36 @@ searching or clicking, and passes it to the objects you link.
 
 A document asks your permission before it reaches any of these.
 
+## Set up the AI agent
+
+1. **Add an account** under **Objects ▸ AI accounts**: a name, the provider
+   (Anthropic, OpenAI or an OpenAI-compatible server) and your developer API key.
+   A chat subscription login does not work. For your own server also enter its
+   address, such as `http://localhost:11434/v1`.
+2. **Place the box:** type *AI agent* in *Search tools*, click it, then click the
+   canvas.
+3. **Select it and fill in Properties:**
+
+   | Property | Meaning |
+   |---|---|
+   | Task | What to do with each input |
+   | AI account | The account's name; may be empty if there is only one |
+   | Model | May be empty for Claude; required for other providers |
+   | Ask again every (days) | `0`: for each new input; `7`: weekly, while the document is open |
+   | Run now | Asks at once |
+   | Search the web | Claude accounts only; billed extra |
+   | At most requests per minute | 6 unless changed |
+   | Enabled | Untick to pause |
+
+4. **Give it input:** drag from another object's output dot to **In**, or type a
+   value under *Inputs* in Properties.
+5. **Allow** the request in the permission bar the first time.
+6. Link **Out** to a **Text panel** to read the whole answer, and save the
+   document to keep it.
+
+The status line on the box says what is wrong, for example a missing account or a
+refused key.
+
 ## Create your own objects
 
 Write objects in TypeScript or JavaScript in the built-in editor, with
@@ -143,7 +173,7 @@ handles, and reuse them across the drawing. No other software is needed.
 | Linux (Snap) | `sudo snap install firecanvas` |
 | Linux | AppImage, `.deb`, `.rpm` or `.tar.gz` (x86_64 and ARM64) from [Releases](https://github.com/alfu32/firecanvas/releases/latest) |
 | Windows 10 (1809) or later, 64-bit | `.msi`, setup `.exe` or `.msix` from Releases. The MSIX needs the [publisher certificate](packaging/windows/README.md) trusted first. Needs the WebView2 runtime (part of Windows 11) |
-| macOS | Universal `.dmg` from Releases. It is not signed: right-click and choose *Open* the first time |
+| macOS | Universal `.dmg` from Releases. It is signed with a self-signed certificate and not notarized, so macOS blocks it the first time: allow it under *System Settings ▸ Privacy & Security ▸ Open Anyway* (older macOS: right-click, *Open*) |
 
 Screenshots were taken on Linux. The interface is in English.
 

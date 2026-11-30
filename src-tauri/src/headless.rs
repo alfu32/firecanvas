@@ -366,6 +366,20 @@ mod tests {
     }
 
     #[test]
+    fn a_line_is_reshaped_by_its_two_points() {
+        let session = Session::open(None, Duration::from_millis(200)).unwrap();
+        let id = session.run("entity.create.line", json!({ "x": 0, "y": 0, "w": 40, "h": 40, "points": [[0, 0], [40, 40]] })).unwrap()["id"].clone();
+        session.run("entity.update", json!({ "id": id, "points": [[50, 10], [20, 30]], "rotation_deg": 0 })).unwrap();
+        let entity = session.document()["entities"][0].clone();
+        assert_eq!(entity["data"], json!([[50.0, 10.0], [20.0, 30.0]]));
+        assert_eq!(entity["anchor"], json!({ "x": 20.0, "y": 10.0 }));
+        assert_eq!(entity["size"], json!({ "width": 30.0, "height": 20.0 }));
+        assert!(session.run("entity.update", json!({ "id": id, "points": [[1, 2]] })).is_err());
+        let rect = session.run("entity.create.rect", json!({ "x": 0, "y": 0, "w": 5, "h": 5 })).unwrap()["id"].clone();
+        assert!(session.run("entity.update", json!({ "id": rect, "points": [[0, 0], [1, 1]] })).is_err());
+    }
+
+    #[test]
     fn paths_are_created_and_edited_through_the_commands() {
         let session = Session::open(None, Duration::from_millis(200)).unwrap();
         let nodes = json!([{ "p": [0.0, 0.0], "out": [0.0, 40.0] }, { "p": [40.0, 0.0] }]);

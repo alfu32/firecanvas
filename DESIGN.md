@@ -803,6 +803,10 @@ require, so there is no price history. The **Table** and **Bar chart** take a
 source note; the bar chart also names bars from a field (lying bars) and can
 mark the median. Sample: *Fuel prices near you*.
 
+**Line editing.** A selected line has two round handles, on its start and end
+points (`ui/src/canvas/lineEnds.ts`); dragging one commits `entity.update
+{points, rotation_deg: 0}`. It has no box or rotate handles.
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

@@ -206,4 +206,6 @@ pub struct EntityPatch {
     pub nodes: Option<Vec<serde_json::Value>>,
     /// Opens or closes a path.
     pub closed: Option<bool>,
+    /// Replaces the end points `[[x, y], [x, y]]` (lines only).
+    pub points: Option<Vec<[f32; 2]>>,
 }

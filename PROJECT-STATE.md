@@ -49,6 +49,9 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- 2026-11-30: line end handles (#9) and macOS signing (#74) committed; signing
+  is being verified by a workflow test run. Next: refresh the store listing
+  with the newest features (#112), then release v0.14.1.
 - Issue triage 2026-11-30: closed #10 and #47; `upcoming` #9 (line resize does
   not work) and #108; `planned` #35, #48-#50, #89; `awaiting-maintainer` #72,
   #74, #104, #109, #112. Nothing is in progress.

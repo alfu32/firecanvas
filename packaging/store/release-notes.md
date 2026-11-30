@@ -40,7 +40,7 @@ Pick the asset for your platform from below. Every artifact's SHA-256 is in
 |---|---|---|
 | Linux x86_64 | `*.AppImage`, `.deb`, `.rpm`, `firecanvas-*-linux-x86_64.tar.gz` | AppImage: chmod +x and run |
 | Linux aarch64 | same set, `aarch64`/`arm64` | |
-| macOS (universal) | `*.dmg` | unsigned — right-click → Open on first launch |
+| macOS (universal) | `*.dmg` | self-signed, not notarized — allow it once under System Settings ▸ Privacy & Security |
 | Windows x64 | `*.msix`, `*.msi`, `*-setup.exe` | signed with `firecanvas-publisher.cer` (self-signed): import it for the MSIX — see below |
 
 The installers bundle the standalone script host (a compiled Bun runtime);

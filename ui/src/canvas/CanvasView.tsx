@@ -97,6 +97,7 @@ import {
 } from "./hittest";
 import { baseClicks, basePose, latestOnly, type Pose } from "./construction";
 import { instanceBox, resized, rotated, type InstanceBox } from "./instanceBox";
+import { isLineEnd, moveEnd, type LineEnd } from "./lineEnds";
 import { hitPort, latestValue, linkCurve, linkEnds, nearCurve, portsOf, type Port } from "./ports";
 
 interface CanvasViewProps {
@@ -161,6 +162,8 @@ interface EditPreview {
   move?: { dx: number; dy: number };
   resize?: { id: number; anchor: WorldPoint; w: number; h: number };
   rotate?: { id: number; rotation: number };
+  /** A line with one end being dragged. */
+  line?: Entity;
   /** Hotspot current-point drag preview (M14.7): prototype-local point. */
   hotspot?: { id: number; key: string; point: WorldPoint };
   /**
@@ -184,7 +187,9 @@ interface EditPreview {
 type Drag =
   | { kind: "pan"; sx: number; sy: number; pan_x: number; pan_y: number }
   | { kind: "move"; start: WorldPoint; ids: number[] }
-  | { kind: "resize"; id: number; handle: Exclude<AnyHandle, "rotate">; start: WorldPoint }
+  | { kind: "resize"; id: number; handle: Exclude<AnyHandle, "rotate" | LineEnd>; start: WorldPoint }
+  /** Dragging one end of a line. */
+  | { kind: "lineEnd"; id: number; end: LineEnd }
   | { kind: "rotate"; id: number; start: WorldPoint; startRotation: number }
   | { kind: "marquee"; start: WorldPoint; current: WorldPoint; additive: boolean }
   | { kind: "create"; draft: CreationDraft }
@@ -460,6 +465,9 @@ export function CanvasView({
       }
       if (pv.resize && pv.resize.id === e.id) {
         return reshaped(e, pv.resize.anchor, { width: pv.resize.w, height: pv.resize.h });
+      }
+      if (pv.line && pv.line.id === e.id) {
+        return pv.line;
       }
       if (pv.rotate && pv.rotate.id === e.id) {
         return { ...e, rotation_deg: pv.rotate.rotation };
@@ -1072,6 +1080,10 @@ export function CanvasView({
             dragRef.current = { kind: "rotate", id: e.id, start: world, startRotation: e.rotation_deg };
             return;
           }
+          if (h && isLineEnd(h)) {
+            dragRef.current = { kind: "lineEnd", id: e.id, end: h };
+            return;
+          }
           if (h) {
             dragRef.current = { kind: "resize", id: e.id, handle: h, start: world };
             return;
@@ -1325,6 +1337,8 @@ export function CanvasView({
         case "box": {
           const world = screenToWorld(ev.clientX, ev.clientY, cam);
           const { box, handle } = drag;
+          // an object's box is not a line: it has no end points
+          if (isLineEnd(handle)) return;
           const change =
             handle === "rotate"
               ? rotated(box, rotateEntity(box.entity, world, drag.start, box.entity.rotation_deg, ev.shiftKey ? ROTATE_SNAP_STEP : undefined))
@@ -1342,6 +1356,14 @@ export function CanvasView({
           const world = screenToWorld(ev.clientX, ev.clientY, cam);
           const over = hitPort(ports, world, HOTSPOT_HIT_PX / cam.zoom);
           setLinkDrag({ from: drag.from, to: world, target: over && linkEnds(drag.from, over) ? over : null });
+          return;
+        }
+        case "lineEnd": {
+          const world = screenToWorld(ev.clientX, ev.clientY, cam);
+          const target = snap ? snapPoint(world) : world;
+          const e = activeEntities.find((en) => en.id === drag.id);
+          if (!e) return;
+          setPreview({ line: moveEnd(e, drag.end, [target.x, target.y]) });
           return;
         }
         case "resize": {
@@ -1499,6 +1521,15 @@ export function CanvasView({
           )
             .then(onCommandRun)
             .catch((err) => console.error("link.create failed:", err));
+          return;
+        }
+        case "lineEnd": {
+          const pv = preview?.line;
+          setPreview(null);
+          if (!pv) return;
+          void runCommand("entity.update", { id: pv.id, points: pv.data, rotation_deg: 0 })
+            .then(onCommandRun)
+            .catch((err) => console.error("entity.update (line end) failed:", err));
           return;
         }
         case "resize": {
