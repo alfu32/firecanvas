@@ -25,7 +25,7 @@ Select an object and change its entries, one per line.
 
 | Household | Office |
 |---|---|
-| Healthy family menu and shopping list (AI) | Team board: to do, in progress, done |
+| Healthy family menu as a table, and a shopping list (AI) | Team board: to do, in progress, done |
 | Fuel prices near you: table and chart with median | |
 | Weekend ideas near you (AI) | Project timeline by week |
 | Monthly budget with a chart | Meeting agenda with start times |

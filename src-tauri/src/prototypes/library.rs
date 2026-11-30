@@ -140,6 +140,58 @@ function grid(args, data, first, w, h, head) {
     ...(names.length > shown.length ? [canvas.text(w - 70, h - 6, `+${names.length - shown.length} columns`, { size: 9, color: "#64748bff" })] : []),
   ];
 }
+/// Text broken into lines of at most `fit` characters, at spaces.
+const folded = (text, fit) => String(text).split("\n").flatMap((raw) => {
+  const lines = [];
+  let rest = raw.trim();
+  while (rest.length > fit) {
+    const space = rest.lastIndexOf(" ", fit);
+    const cut = space > 0 ? space : fit;
+    lines.push(rest.slice(0, cut));
+    rest = rest.slice(cut).trimStart();
+  }
+  return [...lines, rest];
+});
+/// A card that shows whole cells: rows grow to hold their text, and the card
+/// grows to hold the rows.
+function tall(args, data, first, w, h, style, note, source) {
+  const names = args.table.columns(data);
+  const shown = names.slice(0, Math.max(1, Math.floor((w - 12) / 48)));
+  const body = data.slice(first - 1, first - 1 + 200);
+  // wide enough for the longest word, so that words are not cut
+  const word = (n) => Math.max(...[n, ...body.map((r) => cell(r[n]))].map((t) => Math.max(...String(t).split(/\s+/).map((w) => w.length))));
+  const asked = shown.map((n) => Math.max(Math.min(18, word(n) + 3), Math.min(26, Math.max(n.length, ...body.map((r) => cell(r[n]).length)))));
+  const total = asked.reduce((a, b) => a + b, 0);
+  let x = 6;
+  const places = asked.map((a) => {
+    const width = ((w - 12) * a) / Math.max(1, total);
+    x += width;
+    return [x - width, width];
+  });
+  const fit = (i) => Math.max(3, Math.floor((places[i][1] - 8) / 6.3));
+  const text = (px, py, content, weight = 400) => canvas.text(px, py, content, { size: 11, color: "#0f172aff", weight });
+  const out = [];
+  let y = 26;
+  const line = (cells, weight, fill) => {
+    const lines = cells.map((c, i) => folded(c, fit(i)));
+    const height = Math.max(1, ...lines.map((l) => l.length)) * 14 + 6;
+    if (fill) out.push(canvas.rect(1, y, w - 2, height, { fill }));
+    lines.forEach((l, i) => l.forEach((content, n) => content && out.push(text(places[i][0] + 2, y + 14 + n * 14, content, weight))));
+    y += height;
+  };
+  if (shown.length) line(shown, 700, style.fill);
+  body.forEach((row, i) => line(shown.map((n) => cell(row[n])), 400, i % 2 ? "#f1f5f9ff" : null));
+  if (names.length > shown.length) out.push(canvas.text(w - 70, y + 10, `+${names.length - shown.length} columns`, { size: 9, color: "#64748bff" }));
+  const height = Math.max(h, y + (source ? 22 : 10));
+  const title = clip(args.properties.title, w * 0.5);
+  return [
+    canvas.rect(0, 0, w, height, { fill: "#ffffffff", stroke: style.color, strokeWidth: style.width, radius: 6 }),
+    canvas.text(8, 18, title, { size: 13, color: "#0f172aff", weight: 700 }),
+    canvas.text(Math.max(8, w - 8 - clip(note, w * 0.5).length * 5.8), 17, clip(note, w * 0.5), { size: 10, color: "#64748bff" }),
+    ...out,
+    ...(source ? [canvas.text(8, height - 6, source, { size: 12, color: "#5e5e5eff" })] : []),
+  ];
+}
 function card(args, w, h, style, note, error, data = [], first = 1, source = "") {
   const title = clip(args.properties.title, w * 0.5);
   const wrapped = error ? Array.from({ length: 4 }, (_, i) => {
@@ -159,7 +211,8 @@ function card(args, w, h, style, note, error, data = [], first = 1, source = "")
 /// A box computed from its inputs.
 function framed(args, w, h, style, work) {
   try {
-    const { data, note, first, source } = work();
+    const { data, note, first, source, wrap } = work();
+    if (wrap) return tall(args, data, first, w, h, style, note, source);
     return card(args, w, h, style, note, "", data, first, source);
   } catch (e) {
     args.outputs.rows = [];
@@ -1038,7 +1091,7 @@ const BUILTINS: &[Builtin] = &[
         category: TABLES,
         size: (420, 220),
         base: ConstructionBase::Box,
-        properties: &[Prop::Text("title", "Title", "Table"), Prop::Lines("columns", "Columns (*, name, name as Title, -name)", "*"), Prop::Number("first", "First row shown", 1.0), Prop::Text("note", "Source note", "")],
+        properties: &[Prop::Text("title", "Title", "Table"), Prop::Lines("columns", "Columns (*, name, name as Title, -name)", "*"), Prop::Number("first", "First row shown", 1.0), Prop::Check("wrap", "Wrap long text (rows and card grow)", false), Prop::Text("note", "Source note", "")],
         hotspot: None,
         inputs: &[("rows", "Rows")],
         outputs: &[],
@@ -1050,6 +1103,7 @@ const BUILTINS: &[Builtin] = &[
     const note = String(args.properties.note ?? "").trim();
     const shown = Math.max(0, Math.floor((h - 50 - (note ? 18 : 0)) / 18));
     const last = Math.min(data.length, first - 1 + shown);
+    if (args.properties.wrap) return { data, first, source: note, wrap: true, note: `${data.length} rows` };
     return { data, first, source: note, note: data.length > last - first + 1 ? `rows ${first}-${last} of ${data.length}` : `${data.length} rows` };
   });"##,
     },

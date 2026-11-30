@@ -807,6 +807,11 @@ mark the median. Sample: *Fuel prices near you*.
 points (`ui/src/canvas/lineEnds.ts`); dragging one commits `entity.update
 {points, rotation_deg: 0}`. It has no box or rotate handles.
 
+**Compact tables.** The Table viewer's `wrap` property shows whole cells: rows
+and the card grow. The family menu sample asks its agent for JSON, which a
+*Menu reader* object turns into a menu table (a row per day) and a table of
+daily needs per person.
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

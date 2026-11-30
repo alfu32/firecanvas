@@ -7,7 +7,7 @@ import * as requests from "../../ui/src/samples/requests.ts";
 import { ScriptHost } from "../src/host.ts";
 import type { HostMessage } from "../src/protocol.ts";
 
-async function outputs(source: string, inputs: Record<string, unknown> = {}, properties: Record<string, unknown> = {}) {
+async function all(source: string, inputs: Record<string, unknown> = {}, properties: Record<string, unknown> = {}) {
   const host = new ScriptHost({ budgetMs: 5000 });
   const messages: HostMessage[] = [];
   (host as unknown as { send: (m: HostMessage) => void }).send = (m) => messages.push(m);
@@ -18,9 +18,12 @@ async function outputs(source: string, inputs: Record<string, unknown> = {}, pro
   }
   await host.shutdown();
   expect(messages.filter((m) => m.type === "error")).toEqual([]);
-  const sent = messages.filter((m: HostMessage) => m.type === "outputs").pop() as { values?: { request?: string } } | undefined;
-  return sent?.values?.request ?? null;
+  const sent = messages.filter((m: HostMessage) => m.type === "outputs").pop() as { values?: Record<string, any> } | undefined;
+  return sent?.values ?? {};
 }
+
+const outputs = async (source: string, inputs: Record<string, unknown> = {}, properties: Record<string, unknown> = {}): Promise<string | null> =>
+  (await all(source, inputs, properties)).request ?? null;
 
 const place = { name: "Cluj-Napoca", lat: 46.77, lon: 23.59 };
 
@@ -43,6 +46,15 @@ describe("sample requests", () => {
     expect(request).toContain("Preferred shops: Market");
     expect(request).toContain("soup on Monday");
     expect(request).not.toContain("old");
+  });
+
+  test("the menu answer becomes two tables", async () => {
+    const plan = { needs: [{ person: "Adult 1", kcal: 2200, protein_g: 60, nutrients: "iron" }], menu: [{ day: "Monday", breakfast: "porridge", lunch: "soup", dinner: "trout", snack: "apple" }] };
+    const answer = { $stream: "a", packets: [[1, "```json\n" + JSON.stringify(plan) + "\n```"]] };
+    const sent = await all(requests.menuTables(), { answer });
+    expect(sent.menu).toEqual([{ Day: "Monday", Breakfast: "porridge", Lunch: "soup", Dinner: "trout", Snack: "apple" }]);
+    expect(sent.needs).toEqual([{ Person: "Adult 1", "Energy (kcal)": 2200, "Protein (g)": 60, "Vitamins and minerals": "iron" }]);
+    expect((await all(requests.menuTables(), { answer: "sorry, no" })).menu).toEqual([]);
   });
 
   test("the weekend needs a place", async () => {

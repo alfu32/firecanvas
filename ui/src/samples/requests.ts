@@ -1,7 +1,7 @@
 /**
- * Object scripts that put a request to an AI agent together, for the family
- * menu and weekend samples. An object outputs nothing until it knows enough,
- * so no request is sent early.
+ * Object scripts around the AI agents of the family menu and weekend samples:
+ * they put the requests together (an object outputs nothing until it knows
+ * enough, so no request is sent early) and read the menu out of the answer.
  */
 
 const PRELUDE = `import { canvas } from "firecanvas";
@@ -97,4 +97,28 @@ export const weekendRequest = () =>
     ? "Weekend: " + when + "\\nNear: " + where(place) + "\\nWho: " + args.properties.who + "\\nWe enjoy: " + interests.join("; ")
     : null;
   return card("Our weekend", [when, place ? "Near " + (place.name || where(place)) : "Pick a place in the Location object", String(args.properties.who)]);`,
+  );
+
+export const menuTables = () =>
+  object(
+    `  $INPUT("answer", "Answer");
+  $OUTPUT("menu", "Menu");
+  $OUTPUT("needs", "Daily needs");`,
+    `  const answer = String(newest(args.inputs.answer) ?? "");
+  let plan = null;
+  try {
+    // the object in the answer, whatever surrounds it
+    plan = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1));
+  } catch (e) {}
+  const table = (list, columns) => (Array.isArray(list) ? list : []).map((entry) =>
+    Object.fromEntries(columns.map(([title, key]) => [title, entry?.[key] ?? ""])));
+  const menu = table(plan?.menu, [["Day", "day"], ["Breakfast", "breakfast"], ["Lunch", "lunch"], ["Dinner", "dinner"], ["Snack", "snack"]]);
+  const needs = table(plan?.needs, [["Person", "person"], ["Energy (kcal)", "kcal"], ["Protein (g)", "protein_g"], ["Vitamins and minerals", "nutrients"]]);
+  args.outputs.menu = menu;
+  args.outputs.needs = needs;
+  return card("Menu reader", !answer
+    ? ["Waiting for the menu"]
+    : menu.length
+      ? [menu.length + " days and " + needs.length + " people, shown in the tables"]
+      : ["The answer is not a menu table: press Run now on the AI agent", answer]);`,
   );

@@ -2,7 +2,7 @@
 
 import type { IconName } from "@/components/Icon";
 import { runCommand } from "@/ipc";
-import { familyRequest, shoppingRequest, weekendRequest } from "./requests";
+import { familyRequest, menuTables, shoppingRequest, weekendRequest } from "./requests";
 import { agenda, budget, chores, dueDates, invoice, kanban, mealPlan, timeline } from "./scripts";
 
 export const SAMPLE_GROUPS = ["Household", "Office", "Features"] as const;
@@ -65,7 +65,9 @@ const single = (
   },
 });
 
-const MENU_TASK = `You plan healthy meals for a family. First list, for each person, the daily energy, protein and key vitamins and minerals that public health bodies such as the WHO and EFSA recommend for their age. Then give a 7-day menu (breakfast, lunch, dinner and one snack) using food in season, with portions for this family, and one line per day on how it meets those needs. Respect every allergy and diet. Answer in plain text with headings and short bullet lists, without tables. End by saying that this is general guidance, not medical advice.`;
+const MENU_TASK = `You plan healthy meals for a family. Work out each person's recommended daily energy, protein and key vitamins and minerals for their age, as public health bodies such as the WHO and EFSA give them. Plan the meals of 7 days using food in season, with portions for this family, respecting every allergy and diet. Reply with only a JSON object, without other text and without a code fence, in this shape:
+{"needs":[{"person":"Adult 1","kcal":2200,"protein_g":60,"nutrients":"iron, calcium, vitamin C"}],"menu":[{"day":"Monday","breakfast":"...","lunch":"...","dinner":"...","snack":"..."}]}
+Describe each meal in at most eight words and each person's nutrients in at most ten. Write the values in the language of the family's notes, and keep the keys in English.`;
 
 const SHOPPING_TASK = `Make the shopping list for the menu: items with quantities, grouped by kind of food. Then search the web for up to three food retailers or markets that serve the location, including delivery that reaches it, and say what to buy at which, with prices only where you found them and the page you found them on. Never invent a shop, a price or opening hours; say what you could not verify. Answer in plain text with headings and short bullet lists, without tables.`;
 
@@ -90,14 +92,24 @@ export const SAMPLES: Sample[] = [
       const home = await place("location", 20, 60);
       const family = await placeScripted("Our family", familyRequest(), ["location", "request"], 330, 30);
       const menu = await place("ai-agent", 700, 30, { task: MENU_TASK, every: 7 });
-      const menuText = await place("text-panel", 700, 240, { title: "This week's menu", width: 360, height: 300 });
-      const asking = await placeScripted("Shopping request", shoppingRequest(), ["menu", "location", "request"], 1100, 30);
-      const shop = await place("ai-agent", 1470, 30, { task: SHOPPING_TASK, search: true });
-      const list = await place("text-panel", 1470, 240, { title: "Shopping list", width: 400, height: 300 });
+      const reader = await placeScripted("Menu reader", menuTables(), ["answer", "menu", "needs"], 330, 240);
+      const week = await place("table", 700, 240, { title: "This week's menu", wrap: true, width: 780, height: 120 });
+      const needs = await place("table", 700, 650, {
+        title: "Daily needs per person",
+        wrap: true,
+        note: "General guidance, not medical advice",
+        width: 780,
+        height: 120,
+      });
+      const asking = await placeScripted("Shopping request", shoppingRequest(), ["menu", "location", "request"], 1110, 30);
+      const shop = await place("ai-agent", 1520, 30, { task: SHOPPING_TASK, search: true });
+      const list = await place("text-panel", 1520, 240, { title: "Shopping list", width: 420, height: 300 });
       await link(home, "location", family, "location");
       await link(home, "location", asking, "location");
       await link(family, "request", menu, "in");
-      await link(menu, "out", menuText, "text");
+      await link(menu, "out", reader, "answer");
+      await link(reader, "menu", week, "rows");
+      await link(reader, "needs", needs, "rows");
       await link(menu, "out", asking, "menu");
       await link(asking, "request", shop, "in");
       await link(shop, "out", list, "text");
