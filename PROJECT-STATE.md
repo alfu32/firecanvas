@@ -49,17 +49,17 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
-- v0.16.0: Gmail (#129) and Microsoft (#130) sign-in, tried only against
-  stand-in providers; both tickets stay open until the maintainer signs in with
-  a real registration. Next: #128 single-file web export.
+- v0.16.0: Gmail (#129) and Microsoft (#130) sign-in. **Closed at the
+  maintainer's request without a real-account test** (stand-in providers only);
+  expect fixes when they sign in. Next: #128 single-file web export.
 - v0.15.0: line end handles (#9), compact menu tables (#126), macOS signing
   (#74), listing (#112). #127 (mail sending, .ics) is built, tried only against a
   stand-in SMTP server. Next: #129 Gmail and #130 Exchange sign-in (D-045), then #128 web export.
 - 2026-11-30: line end handles (#9) and macOS signing (#74) committed; signing
   is being verified by a workflow test run. Next: refresh the store listing
   with the newest features (#112), then release v0.14.1.
-- Issue triage 2026-11-30 (since then #9, #74, #112 closed; #129, #130 await a
-  real sign-in): closed #10 and #47; `upcoming` #9 (line resize does
+- Issue triage 2026-11-30 (since then #9, #74, #112 closed; #129, #130 closed
+  untested at the maintainer's request): closed #10 and #47; `upcoming` #9 (line resize does
   not work) and #108; `planned` #35, #48-#50, #89; `awaiting-maintainer` #72,
   #74, #104, #109, #112. Nothing is in progress.
 - Maintainer's samples request: v0.12.0 location picker (#123, D-041); v0.13.0
