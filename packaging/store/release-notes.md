@@ -9,12 +9,18 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.12.0)
+## In this release (v0.13.0)
 
-- **Location** object and property: pick a place on a map, by search or click.
-  The map and search come from OpenStreetMap; see the privacy notice for what
-  they receive.
-- Scripts declare one with `$LOCATION`.
+- Two samples: **Healthy family menu** (weekly menu, then a shopping list for
+  shops near you) and **Weekend ideas**. Both use your AI account.
+- **AI agent:** ask again every N days or with *Run now*; the last answer is
+  saved in the document and not asked for again on reopening; optional web
+  search (Claude accounts, billed extra), with sources listed. Schedules run
+  only while the document is open.
+- **Text panel** object for long text.
+- Scripts: `$BUTTON` and `args.memory`.
+- The new samples and web search were tested against a stand-in server, not the
+  real AI service.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
