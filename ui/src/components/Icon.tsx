@@ -61,6 +61,7 @@ export type IconName =
   | "history-end"
   | "shape-table"
   | "shape-location"
+  | "shape-text-panel"
   | "shape-table-file"
   | "shape-table-parse"
   | "shape-table-select"

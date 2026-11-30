@@ -113,6 +113,14 @@ impl History {
 /// A script declares its interface when it first runs, which is not something
 /// the user did: keep those entries for a prototype whose source is the same.
 fn keep_declarations(restored: &mut Document, current: &Document) {
+    // what objects remember (a paid answer) does not go back with an undo
+    for id in all_nodes(restored) {
+        let Some(now) = current.find_instance(id) else { continue };
+        let memory = now.memory.clone();
+        if let Some(node) = restored.find_instance_mut(id) {
+            node.memory = memory;
+        }
+    }
     // a snapshot is taken once: going back a step must not take it again
     for id in all_nodes(restored) {
         let Some(captured) = current.find_instance(id).and_then(|n| n.captured.clone()) else { continue };

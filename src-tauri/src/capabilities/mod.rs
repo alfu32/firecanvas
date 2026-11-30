@@ -8,6 +8,7 @@ pub mod ai;
 mod database;
 mod files;
 pub mod mail;
+pub mod memory;
 mod http;
 pub mod permissions;
 mod table;

@@ -589,7 +589,7 @@ export interface UiFrameMsg {
  * API (DESIGN.md §5.2, D-018): `method` carries the op, `params` the op
  * payload — typed in src/model.ts, documented in PROTOCOL.md §2.7.2.
  */
-export type HostCapability = "http" | "db" | "fs" | "table" | "ai" | "mail" | "model";
+export type HostCapability = "http" | "db" | "fs" | "table" | "memory" | "ai" | "mail" | "model";
 
 /** Host → backend: capability call bridged to Rust (http/db/fs/model). */
 export interface HostCallMsg {

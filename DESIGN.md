@@ -767,6 +767,28 @@ on request, with answers remembered. `map.json` in the settings folder
 (`{"tiles": "…{z}/{x}/{y}…", "search": "…"}`) switches services without a
 release. The **Location** built-in (Inputs) outputs `location`.
 
+**Buttons, memory, schedules and search (D-042).** `$BUTTON(id, label)` is a
+property drawn as a button; its value is when it was last pressed (ms).
+`args.memory.load()/save(value)` (capability `memory`,
+`capabilities/memory.rs`) keeps up to 1 MB per object in the instance
+(`InstanceNode.memory`, saved in the `.fcx`, marks the document unsaved, not
+rolled back by undo). The **AI agent** keeps its last answer there (input
+fingerprint, time, button press): reopening re-emits it without a request.
+`every` days > 0 asks only when there is no answer, the answer is that old, or
+**Run now** is pressed; a changed input is reported on the box. With `every` 0
+each new input is asked, except the already answered one after reopening. A
+failed scheduled request waits an hour; a missing permission or account retries
+(nothing was sent). Schedules run only while the document is open.
+`ai.complete({search: true})` adds Anthropic's `web_search` server tool (at
+most 8 searches; `pause_turn` continued up to 5 times; text after the last
+search, followed by the cited pages); other providers refuse it. **Text panel**
+(Dashboard) shows long text, wrapped, growing with it.
+
+**Home samples** now include *Healthy family menu* (Location → family request →
+weekly agent → panel; menu + location → shopping agent with search → panel) and
+*Weekend ideas* (`ui/src/samples/requests.ts`). Request objects output nothing
+until they know enough.
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

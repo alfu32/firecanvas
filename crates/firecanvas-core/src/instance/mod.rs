@@ -75,6 +75,9 @@ pub struct InstanceNode {
     /// What a snapshot instance produced; while present its script is not run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub captured: Option<Capture>,
+    /// What the object's script keeps between runs (`args.memory`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<serde_json::Value>,
 }
 
 /// The result of a snapshot object's run (D-036), saved with the document.
@@ -100,6 +103,7 @@ impl Default for InstanceNode {
             children: Vec::new(),
             slot_values: HashMap::new(),
             captured: None,
+            memory: None,
         }
     }
 }

@@ -12,7 +12,7 @@
 //! come back through `args.properties`, `args.hotspots` and `args.inputs`.
 
 export type Scope = "prototype" | "instance";
-export type PropertyKind = "text" | "multiline" | "location" | "number" | "boolean" | "color" | "enum";
+export type PropertyKind = "text" | "multiline" | "location" | "button" | "number" | "boolean" | "color" | "enum";
 export type HotspotShapeName = "circle" | "square" | "diamond" | "triangleUp" | "triangleDown";
 export type HotspotOperationName = "move" | "scale" | "rotate" | "stretch";
 /** How the first clicks of an interactive placement are read. */
@@ -150,6 +150,11 @@ export function $LOCATION(id: string, label?: string, defaultValue: { name?: str
   property("$LOCATION", id, label, "location", defaultValue);
 }
 
+/** A button in Properties; its value is when it was last pressed, in ms. */
+export function $BUTTON(id: string, label?: string): void {
+  property("$BUTTON", id, label, "button", 0);
+}
+
 export function $NUMBER(id: string, label?: string, defaultValue = 0): void {
   if (!Number.isFinite(defaultValue)) throw new Error(`$NUMBER('${id}'): the default must be a finite number`);
   property("$NUMBER", id, label, "number", defaultValue);
@@ -284,6 +289,7 @@ export const declarationGlobals = {
   $TEXT,
   $TEXTAREA,
   $LOCATION,
+  $BUTTON,
   $NUMBER,
   $CHECKBOX,
   $COLOR,

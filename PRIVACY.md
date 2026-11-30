@@ -13,7 +13,7 @@ only through what you set up or run in your documents.
 
 | Data | Where |
 |---|---|
-| Documents (`.fcx`) | Where you save them. They hold your drawings, object scripts and property values, database connection definitions, permissions asked for, and the saved results of snapshot objects |
+| Documents (`.fcx`) | Where you save them. They hold your drawings, object scripts and property values, database connection definitions, permissions asked for, places you picked, and results objects keep, such as AI answers and snapshots. Check a document before you share it |
 | AI keys and mail passwords | `ai-accounts.json` and `mail-accounts.json` in the application's settings folder, readable by your user account only on Linux and macOS. They are not written into documents. They are stored unencrypted |
 | Permissions you granted | `permissions.json` in the settings folder, per document path |
 | Recent files, theme, icon style, shortcuts | The application's local web storage |
@@ -43,7 +43,9 @@ below, a document first asks your permission:
 - **Web requests**: the address you allow receives what the script sends.
 - **Databases**: the server in the connection receives the queries.
 - **AI agent**: the provider (or server) of the account you chose receives your
-  key, the task and each input, which may contain personal data. That provider's
+  key, the task and each input, which may contain personal data. With *Search
+  the web* the provider also searches for what the task needs, which can include
+  what the input says, such as your location. That provider's
   terms and privacy policy apply, and it may charge you.
 - **Email**: FireCanvas signs in to your IMAP server and reads matching
   messages without changing the mailbox. The messages are then available to the

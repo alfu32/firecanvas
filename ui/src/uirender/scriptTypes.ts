@@ -15,6 +15,7 @@ export interface ScriptInterface {
 function typeOf(p: PrototypeProperty): string {
   switch (p.kind.toLowerCase()) {
     case "number":
+    case "button":
       return "number";
     case "boolean":
       return "boolean";

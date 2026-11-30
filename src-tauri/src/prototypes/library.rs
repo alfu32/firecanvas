@@ -21,6 +21,8 @@ use crate::state::AppState;
 enum Prop {
     Number(&'static str, &'static str, f64),
     Text(&'static str, &'static str, &'static str),
+    /// A button; its value is when it was last pressed.
+    Button(&'static str, &'static str),
     /// A place picked on a map; unset at first.
     Place(&'static str, &'static str),
     /// Text of several lines.
@@ -267,6 +269,12 @@ const AGENT: &str = r##"const agents = new Map();
 const agent = (args) => {
   if (!agents.has(args.id)) agents.set(args.id, { sentAt: 0, status: "waiting for input", answer: "" });
   return agents.get(args.id);
+};
+/// FNV-1a: tells inputs apart without keeping them.
+const hash = (text) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16) + ":" + text.length;
 };"##;
 
 /// The email box keeps the last set it read.
@@ -649,6 +657,52 @@ const BUILTINS: &[Builtin] = &[
     canvas.text(44, 24, clip(title), { size: 13, color: "#0f172aff", weight: 700 }),
     canvas.text(44, 43, clip(detail), { size: 10, color: "#475569ff" }),
     canvas.text(44, 61, set ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : "", { size: 10, color: "#64748bff" }),
+  ];"##,
+    },
+    Builtin {
+        key: "text-panel",
+        name: "Text panel",
+        category: DASHBOARD,
+        size: (380, 220),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Text"), Prop::Lines("text", "Text (used while nothing is linked)", "")],
+        hotspot: None,
+        inputs: &[("text", "Text")],
+        outputs: &[],
+        refresh_ms: None,
+        helpers: "",
+        body: r##"const value = args.inputs.text ?? args.properties.text;
+  // a linked stream delivers its newest value
+  const newest = value && value.$stream ? value.packets.at(-1)?.[1] : value;
+  const source = typeof newest === "string" ? newest : newest === null || newest === undefined ? "" : JSON.stringify(newest, null, 2);
+  const lines = [];
+  for (const raw of source.split("\n")) {
+    if (lines.length >= 600) break;
+    // the usual marks of a model's answer: headings, bullets, emphasis
+    const heading = /^\s*#{1,6}\s+/.test(raw);
+    const text = raw.replace(/^\s*#{1,6}\s+/, "").replace(/\*\*|__|`/g, "").replace(/^(\s*)[-*]\s+/, "$1• ").trimEnd();
+    if (!text) {
+      lines.push({ text: "", heading: false });
+      continue;
+    }
+    const size = heading ? 13 : 11;
+    const fit = Math.max(8, Math.floor((w - 24) / (size * 0.58)));
+    let rest = text;
+    while (rest.length > fit) {
+      const space = rest.lastIndexOf(" ", fit);
+      const cut = space > fit / 2 ? space : fit;
+      lines.push({ text: rest.slice(0, cut), heading });
+      rest = "   " + rest.slice(cut).trimStart();
+    }
+    lines.push({ text: rest, heading });
+  }
+  // the card grows with its text
+  const height = Math.max(h, 44 + lines.length * 16);
+  return [
+    canvas.rect(0, 0, w, height, { fill: "#ffffffff", stroke: style.color, strokeWidth: style.width, radius: 8 }),
+    canvas.text(12, 22, String(args.properties.title), { size: 14, color: "#0f172aff", weight: 700 }),
+    ...(source ? [] : [canvas.text(12, 46, "nothing to show yet", { size: 11, color: "#64748bff" })]),
+    ...lines.flatMap((l, i) => (l.text ? [canvas.text(12, 46 + i * 16, l.text, { size: l.heading ? 13 : 11, color: "#0f172aff", weight: l.heading ? 700 : 400 })] : [])),
   ];"##,
     },
     Builtin {
@@ -1252,21 +1306,53 @@ const BUILTINS: &[Builtin] = &[
         category: DATA,
         size: (320, 170),
         base: ConstructionBase::Point,
-        properties: &[Prop::Lines("task", "Task (what to do with each input)", "Summarize the input in one sentence."), Prop::Text("account", "AI account (Data ▸ AI accounts)", ""), Prop::Text("model", "Model (blank: the provider's default, Claude only)", ""), Prop::Number("perMinute", "At most requests per minute", 6.0), Prop::Check("enabled", "Enabled", true)],
+        properties: &[Prop::Lines("task", "Task (what to do with each input)", "Summarize the input in one sentence."), Prop::Text("account", "AI account (Data ▸ AI accounts)", ""), Prop::Text("model", "Model (blank: the provider's default, Claude only)", ""), Prop::Number("every", "Ask again every (days; 0: for each new input)", 0.0), Prop::Button("run", "Run now"), Prop::Check("search", "Search the web (Claude accounts)", false), Prop::Number("perMinute", "At most requests per minute", 6.0), Prop::Check("enabled", "Enabled", true)],
         hotspot: None,
         inputs: &[("in", "In")],
         outputs: &[("out", "Out")],
         refresh_ms: Some(1000),
         helpers: AGENT,
         body: r##"const s = agent(args);
-  // the newest input waits; older ones not yet sent are dropped
-  for (const value of args.receive("in")) s.waiting = { value };
-  const spacing = 60000 / Math.max(1, num("perMinute", 6));
+  // the answer kept in the document comes back without asking again
+  if (!s.loaded) {
+    s.loaded = true;
+    s.memory = await args.memory.load();
+    if (s.memory?.answer) {
+      s.answer = s.memory.answer;
+      s.status = "saved answer of " + new Date(s.memory.at).toLocaleString();
+      args.emit("out", s.answer);
+    }
+  }
+  const every = Math.max(0, num("every", 0)) * 86400000;
   const task = String(args.properties.task);
+  const search = !!args.properties.search;
+  const keyOf = (value) => hash(JSON.stringify([task, String(args.properties.model), search, value]));
+  // the newest input waits; older ones not yet sent are dropped
+  for (const value of args.receive("in")) {
+    // after reopening, the input already answered is not sent again
+    const known = !s.latest && s.memory?.key === keyOf(value);
+    s.latest = { value };
+    if (every === 0 && !known) {
+      s.wanted = true;
+      s.hold = 0;
+    }
+  }
+  const pressed = Number(args.properties.run) || 0;
+  if (pressed > (s.pressed ?? s.memory?.run ?? 0)) {
+    s.pressed = pressed;
+    s.wanted = true;
+    s.hold = 0;
+    s.blocked = false;
+  }
+  // on a schedule: when there is no answer yet or it is too old
+  const due = every > 0 && (!s.memory || Date.now() - s.memory.at >= every);
+  const spacing = 60000 / Math.max(1, num("perMinute", 6));
   if (s.blocked && Date.now() - s.sentAt > 3000) s.blocked = false;
-  if (args.properties.enabled && s.waiting && !s.blocked && !s.busy && Date.now() - s.sentAt >= spacing) {
-    const { value } = s.waiting;
-    s.waiting = null;
+  const send = s.latest && (s.wanted || (due && Date.now() >= (s.hold ?? 0)));
+  if (args.properties.enabled && send && !s.blocked && !s.busy && Date.now() - s.sentAt >= spacing) {
+    const { value } = s.latest;
+    const run = s.pressed ?? s.memory?.run ?? 0;
+    s.wanted = false;
     s.busy = true;
     s.sentAt = Date.now();
     try {
@@ -1275,18 +1361,25 @@ const BUILTINS: &[Builtin] = &[
         model: String(args.properties.model).trim(),
         system: task,
         prompt: typeof value === "string" ? value : JSON.stringify(value),
+        search,
       });
       s.answer = reply.text;
       s.status = "answered by " + reply.model + (reply.stopReason === "max_tokens" ? " (cut off)" : "");
       s.failed = false;
+      s.memory = { key: keyOf(value), answer: reply.text, at: Date.now(), run };
+      await args.memory.save(s.memory);
       args.emit("out", reply.text);
     } catch (e) {
       s.status = String(e.message ?? e);
       s.failed = true;
-      // waiting for the user's permission: keep the input and try again
-      if (s.status.startsWith("permission required")) {
-        s.waiting ??= { value };
+      // waiting for the user's permission or account (nothing was sent): keep
+      // the input and try again
+      if (/^(permission required|name an AI account|no AI account)/.test(s.status)) {
+        s.wanted = true;
         s.blocked = true;
+      } else {
+        // a schedule tries again in an hour, not every second
+        s.hold = Date.now() + 3600000;
       }
     } finally {
       s.busy = false;
@@ -1294,10 +1387,17 @@ const BUILTINS: &[Builtin] = &[
   }
   const fit = Math.max(8, Math.floor((w - 24) / 6.4));
   const lines = (text, count) => String(text).replace(/\s+/g, " ").match(new RegExp(".{1," + fit + "}(\\s|$)|.{1," + fit + "}", "g"))?.slice(0, count) ?? [];
-  const status = !args.properties.enabled ? "disabled" : s.waiting && !s.blocked ? "input waiting" : s.status;
+  const changed = every > 0 && s.memory && s.latest && s.memory.key !== keyOf(s.latest.value);
+  const status = !args.properties.enabled ? "disabled"
+    : s.busy ? "asking…"
+    : s.wanted && !s.blocked ? (s.latest ? "input waiting" : "waiting for input")
+    : changed && !s.failed ? "the input changed: press Run now in Properties"
+    : s.status;
+  const schedule = every > 0 ? "every " + num("every", 0) + " days and on Run now" : "";
   return [
     canvas.rect(0, 0, w, h, { fill: style.fill, stroke: s.failed ? "#dc2626ff" : style.color, strokeWidth: style.width, radius: 10 }),
     canvas.text(12, 22, "AI agent", { size: 14, color: "#0f172aff", weight: 700 }),
+    canvas.text(80, 22, [search ? "web search" : "", schedule].filter(Boolean).join(" · "), { size: 10, color: "#475569ff" }),
     ...lines(task, 2).map((line, i) => canvas.text(12, 42 + i * 14, line, { size: 11, color: "#334155ff" })),
     ...lines(status, 2).map((line, i) => canvas.text(12, 76 + i * 14, line, { size: 10, color: s.failed ? "#b91c1cff" : "#64748bff" })),
     ...lines(s.answer, Math.max(0, Math.floor((h - 112) / 15))).map((line, i) =>
@@ -1413,6 +1513,7 @@ fn declaration(prop: &Prop) -> String {
         Prop::Number(k, l, d) => format!("$NUMBER({}, {}, {});", js(k), js(l), number(d)),
         Prop::Text(k, l, d) => format!("$TEXT({}, {}, {});", js(k), js(l), js(d)),
         Prop::Lines(k, l, d) => format!("$TEXTAREA({}, {}, {});", js(k), js(l), js(d)),
+        Prop::Button(k, l) => format!("$BUTTON({}, {});", js(k), js(l)),
         Prop::Place(k, l) => format!("$LOCATION({}, {});", js(k), js(l)),
         Prop::Color(k, l, d) => format!("$COLOR({}, {}, {});", js(k), js(l), js(d)),
         Prop::Choice(k, l, choices) => {
@@ -1429,6 +1530,7 @@ fn definition_property(prop: &Prop) -> PrototypeProperty {
         Prop::Text(k, l, d) => (k, l, PropKind::Text, json!(d)),
         Prop::Lines(k, l, d) => (k, l, PropKind::Multiline, json!(d)),
         Prop::Place(k, l) => (k, l, PropKind::Location, Value::Null),
+        Prop::Button(k, l) => (k, l, PropKind::Button, json!(0)),
         Prop::Color(k, l, d) => (k, l, PropKind::Color, json!(d)),
         Prop::Choice(k, l, c) => {
             let options = c.iter().map(|s| s.to_string()).collect();

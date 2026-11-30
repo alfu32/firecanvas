@@ -25,10 +25,19 @@ Select an object and change its entries, one per line.
 
 | Household | Office |
 |---|---|
-| Monthly budget with a chart | Team board: to do, in progress, done |
-| Chore rota that rotates weekly | Project timeline by week |
-| Bills and due dates | Meeting agenda with start times |
-| Meal plan and shopping list | Invoice with tax and total |
+| Healthy family menu and shopping list (AI) | Team board: to do, in progress, done |
+| Weekend ideas near you (AI) | Project timeline by week |
+| Monthly budget with a chart | Meeting agenda with start times |
+| Chore rota that rotates weekly | Invoice with tax and total |
+| Bills and due dates | |
+| Meal plan and shopping list | |
+
+The AI samples need your own AI account (*Data ▸ AI accounts*), and a place
+picked on the map. The menu and weekend ideas refresh every seven days while the
+document is open, or when you press **Run now**; save the document to keep the
+answers. Web search needs a Claude account and costs extra. AI answers can be
+wrong: check shops, prices and events, and treat the menu as general guidance,
+not medical advice.
 
 | | |
 |---|---|
@@ -96,7 +105,7 @@ searching or clicking, and passes it to the objects you link.
 | File | Reads a text file | A folder you allow |
 | Database | Runs a query on SQLite, PostgreSQL, MySQL/MariaDB, SQL Server or H2 | A connection under *Data access* |
 | Email | Reads one mail folder with filters and emits the messages as a set; changes nothing | An IMAP account and password or app password. Providers that require OAuth, such as Microsoft 365, do not work |
-| AI agent | Sends each input to a language model with your task and emits the answer | Your own API key (Anthropic, OpenAI or a compatible server). Requests may be billed to you |
+| AI agent | Sends inputs to a language model with your task, on each new input or on a schedule, optionally with web search, and keeps the last answer | Your own API key (Anthropic, OpenAI or a compatible server). Requests may be billed to you |
 
 A document asks your permission before it reaches any of these.
 

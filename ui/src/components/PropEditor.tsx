@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 
 import { LocationProp } from "@/components/LocationPicker";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -54,6 +55,12 @@ export function PropEditor({
         </Select>
       );
     }
+    case "button":
+      return (
+        <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onCommit(Date.now())}>
+          {prop.label}
+        </Button>
+      );
     case "location":
       return <LocationProp value={value} onCommit={(v) => onCommit(v)} />;
     case "multiline":

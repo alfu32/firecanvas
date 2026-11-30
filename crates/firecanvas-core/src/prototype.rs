@@ -172,6 +172,8 @@ pub enum PropKind {
     Multiline,
     /// A place on the map (`$LOCATION`): `{ name, lat, lon }`, or unset.
     Location,
+    /// A button (`$BUTTON`): the value is when it was last pressed, in ms.
+    Button,
     Boolean,
     /// Color value (string form, e.g. `"#rrggbb"` / `"#rrggbbaa"` — the
     /// editor's concern; the backend validates string-ness only).
@@ -334,7 +336,7 @@ impl PrototypeProperty {
     /// property's own default (an explicit "unset" is not a value).
     pub fn validate_value(&self, value: &serde_json::Value) -> Result<(), String> {
         let ok = match &self.kind {
-            PropKind::Number => value.is_number(),
+            PropKind::Number | PropKind::Button => value.is_number(),
             PropKind::Location => value.is_null() || is_place(value),
             PropKind::Text | PropKind::Multiline => value.is_string(),
             PropKind::Boolean => value.is_boolean(),
@@ -353,6 +355,7 @@ impl PrototypeProperty {
         let kind_name = match &self.kind {
             PropKind::Number => "number",
             PropKind::Location => "location",
+            PropKind::Button => "button",
             PropKind::Text => "text",
             PropKind::Multiline => "multiline",
             PropKind::Boolean => "boolean",

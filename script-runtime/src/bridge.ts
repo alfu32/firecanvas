@@ -48,7 +48,7 @@ export function resolveHostCall(id: string, ok: boolean, result: unknown, error?
  * typed surface in `src/model.ts`.
  */
 export async function hostCall(
-  capability: "http" | "db" | "fs" | "table" | "ai" | "mail" | "model",
+  capability: "http" | "db" | "fs" | "table" | "memory" | "ai" | "mail" | "model",
   method: string,
   params: Record<string, unknown>,
   timeoutMs = 30_000,
@@ -179,6 +179,8 @@ export interface AiRequest {
   prompt: string;
   /** The task and instructions. */
   system?: string;
+  /** Let the model search the web (Claude accounts only). */
+  search?: boolean;
   /** An account of Data ▸ AI accounts; the only one when omitted. */
   account?: string;
   model?: string;
@@ -186,7 +188,18 @@ export interface AiRequest {
 
 export const ai = {
   complete: (request: AiRequest) =>
-    hostCall("ai", "complete", { ...request }, 180_000) as Promise<{ text: string; model: string; stopReason: string }>,
+    hostCall("ai", "complete", { ...request }, 600_000) as Promise<{ text: string; model: string; stopReason: string }>,
+} as const;
+
+// ---------------------------------------------------------------------------
+// memory — what an object keeps in the document between runs.
+// ---------------------------------------------------------------------------
+
+export const memory = {
+  /** The saved value, `null` when there is none. */
+  load: <T = unknown>() => hostCall("memory", "load", {}) as Promise<T | null>,
+  /** Keep a JSON value (at most 1 MB) with this object; `null` forgets. */
+  save: (value: unknown) => hostCall("memory", "save", { value }) as Promise<void>,
 } as const;
 
 // ---------------------------------------------------------------------------

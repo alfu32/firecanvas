@@ -604,6 +604,111 @@ mod tests {
         std::fs::remove_dir_all(folder).ok();
     }
 
+    /// Stands in for Claude: the first answer pauses, as a search may.
+    fn stand_in_claude() -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::Read;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let (sent, received) = std::sync::mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            for (n, stream) in listener.incoming().enumerate() {
+                let mut stream = stream.unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0; 4096];
+                loop {
+                    let read = stream.read(&mut buffer).unwrap();
+                    request.extend_from_slice(&buffer[..read]);
+                    let text = String::from_utf8_lossy(&request);
+                    let Some(end) = text.find("\r\n\r\n") else { continue };
+                    let length: usize = text
+                        .lines()
+                        .find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap()))
+                        .unwrap_or(0);
+                    if read == 0 || request.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+                sent.send(String::from_utf8_lossy(&request).into_owned()).unwrap();
+                let body = if n == 0 {
+                    r#"{"model":"m","stop_reason":"pause_turn","content":[{"type":"server_tool_use","id":"s1","name":"web_search","input":{}}]}"#.to_string()
+                } else {
+                    format!(r#"{{"model":"m","stop_reason":"end_turn","content":[{{"type":"web_search_tool_result"}},{{"type":"text","text":"Menu {n}"}}]}}"#)
+                };
+                write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        (address, received)
+    }
+
+    #[test]
+    fn a_scheduled_agent_keeps_its_answer_in_the_file_and_asks_again_only_on_request() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let (address, received) = stand_in_claude();
+        let path = std::env::temp_dir().join(format!("fc-agent-{}.fcx", std::process::id()));
+        let open = |file: Option<&str>| {
+            let session = Session::open(file, Duration::from_secs(20)).unwrap();
+            // never the real user's account file
+            session.state.ai.lock().unwrap().store = None;
+            session
+                .run("ai.account.save", json!({ "name": "test", "provider": "anthropic", "baseUrl": address, "key": "sk-test-123" }))
+                .unwrap();
+            session
+        };
+        let output = |session: &Session, id: &Value| {
+            let slots = session.state.slots.lock().unwrap();
+            let id = id.as_u64().unwrap();
+            slots.outputs.get(&id).and_then(|m| m.get("out")).and_then(|v| v["packets"].as_array()?.last().map(|p| p[1].clone()))
+        };
+        let wait_for = |session: &Session, what: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !what() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(what(), "{}", session.script_output());
+        };
+        let agent = {
+            let session = open(None);
+            let prototype = session.run("prototype.library.import", json!({ "key": "ai-agent" })).unwrap()["prototypeId"].clone();
+            let agent = session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone();
+            for (key, value) in [("every", json!(7)), ("search", json!(true))] {
+                session.run("prototype.property.set", json!({ "instanceId": agent, "key": key, "value": value })).unwrap();
+            }
+            session.run("prototype.slot.set", json!({ "instanceId": agent, "key": "in", "value": "family of four" })).unwrap();
+            wait_for(&session, &|| !session.state.permissions.lock().unwrap().list().pending.is_empty());
+            let grant = session.state.permissions.lock().unwrap().list().pending[0].grant.clone();
+            session.run("permission.grant", json!({ "grant": grant })).unwrap();
+            wait_for(&session, &|| output(&session, &agent) == Some(json!("Menu 1")));
+            // a paused search is taken up again, with what it had said
+            let first = received.try_recv().unwrap();
+            assert!(first.contains("web_search_20260209"), "{first}");
+            assert!(received.try_recv().unwrap().contains("server_tool_use"));
+            // another input does not spend money before the schedule or the button
+            session.run("prototype.slot.set", json!({ "instanceId": agent, "key": "in", "value": "family of five" })).unwrap();
+            wait_for(&session, &|| session.script_output().to_string().contains("press Run now"));
+            assert!(received.try_recv().is_err());
+            session.run("document.save", json!({ "path": path.display().to_string() })).unwrap();
+            agent
+        };
+        // reopened: the answer is there and nothing is sent
+        let session = open(path.to_str());
+        wait_for(&session, &|| output(&session, &agent) == Some(json!("Menu 1")));
+        std::thread::sleep(Duration::from_millis(2500));
+        assert!(received.try_recv().is_err());
+        let pressed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+        session.run("prototype.property.set", json!({ "instanceId": agent, "key": "run", "value": pressed })).unwrap();
+        wait_for(&session, &|| !session.state.permissions.lock().unwrap().list().pending.is_empty() || output(&session, &agent) == Some(json!("Menu 2")));
+        let pending = session.state.permissions.lock().unwrap().list().pending.first().map(|p| p.grant.clone());
+        if let Some(grant) = pending {
+            session.run("permission.grant", json!({ "grant": grant })).unwrap();
+        }
+        wait_for(&session, &|| output(&session, &agent) == Some(json!("Menu 2")));
+        assert!(received.try_recv().unwrap().contains("family of five"));
+        std::fs::remove_file(path).ok();
+    }
+
     /// A tiny IMAP server for one mailbox with one message.
     fn stand_in_mailbox() -> (u16, std::sync::mpsc::Receiver<String>) {
         use std::io::{BufRead, BufReader, Read};

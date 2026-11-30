@@ -1004,7 +1004,17 @@ fn execute_host_call(me: &Supervisor, m: &HostCallMsg) {
         let m = m.clone();
         std::thread::spawn(move || {
             let name = capability_name(m.capability);
-            let outcome = capabilities::execute(me.env().as_ref(), name, &m.method, &m.params);
+            let outcome = if m.capability == Capability::Memory {
+                capabilities::memory::execute(me.env().as_ref(), &m.script_id, &m.method, &m.params).map(|(value, changed)| {
+                    if changed {
+                        // the document now has something to save
+                        me.env().emit(model::CHANGED_EVENT, json!({ "reason": "memory" }));
+                    }
+                    value
+                })
+            } else {
+                capabilities::execute(me.env().as_ref(), name, &m.method, &m.params)
+            };
             let (ok, result, error) = match outcome {
                 Ok(v) => (true, Some(v), None),
                 Err(e) => (false, None, Some(e)),
@@ -1064,6 +1074,7 @@ fn capability_name(c: Capability) -> &'static str {
         Capability::Ai => "ai",
         Capability::Mail => "mail",
         Capability::Table => "table",
+        Capability::Memory => "memory",
         Capability::Model => "model",
     }
 }

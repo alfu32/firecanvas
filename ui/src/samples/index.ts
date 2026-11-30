@@ -2,6 +2,7 @@
 
 import type { IconName } from "@/components/Icon";
 import { runCommand } from "@/ipc";
+import { familyRequest, shoppingRequest, weekendRequest } from "./requests";
 import { agenda, budget, chores, dueDates, invoice, kanban, mealPlan, timeline } from "./scripts";
 
 export const SAMPLE_GROUPS = ["Household", "Office", "Features"] as const;
@@ -64,7 +65,60 @@ const single = (
   },
 });
 
+const MENU_TASK = `You plan healthy meals for a family. First list, for each person, the daily energy, protein and key vitamins and minerals that public health bodies such as the WHO and EFSA recommend for their age. Then give a 7-day menu (breakfast, lunch, dinner and one snack) using food in season, with portions for this family, and one line per day on how it meets those needs. Respect every allergy and diet. Answer in plain text with headings and short bullet lists, without tables. End by saying that this is general guidance, not medical advice.`;
+
+const SHOPPING_TASK = `Make the shopping list for the menu: items with quantities, grouped by kind of food. Then search the web for up to three food retailers or markets that serve the location, including delivery that reaches it, and say what to buy at which, with prices only where you found them and the page you found them on. Never invent a shop, a price or opening hours; say what you could not verify. Answer in plain text with headings and short bullet lists, without tables.`;
+
+const WEEKEND_TASK = `Suggest six things to do on this weekend near the location, mixing indoor and outdoor, free and paid, and fitting the people and their wishes. Search the web for the weather forecast and for events on those dates. For each give where it is, why it suits them, the rough cost and how long it takes. Never invent events, places or hours; say what you could not verify. Answer in plain text with headings and short bullet lists, without tables.`;
+
+/** A scripted object placed and ready to be linked. */
+async function placeScripted(name: string, source: string, slots: string[], x: number, y: number): Promise<number> {
+  const made = await scripted(name, source, x, y);
+  for (const slot of slots) await declared(made.prototype, slot);
+  return made.instance;
+}
+
 export const SAMPLES: Sample[] = [
+  {
+    group: "Household",
+    id: "family-menu",
+    name: "Healthy family menu",
+    description: "A weekly menu for adults and children, then a shopping list for shops near you (uses your AI account)",
+    icon: "shape-ai-agent",
+    build: async () => {
+      // left to right: who and where, the menu, then the shopping
+      const home = await place("location", 20, 60);
+      const family = await placeScripted("Our family", familyRequest(), ["location", "request"], 330, 30);
+      const menu = await place("ai-agent", 700, 30, { task: MENU_TASK, every: 7 });
+      const menuText = await place("text-panel", 700, 240, { title: "This week's menu", width: 360, height: 300 });
+      const asking = await placeScripted("Shopping request", shoppingRequest(), ["menu", "location", "request"], 1100, 30);
+      const shop = await place("ai-agent", 1470, 30, { task: SHOPPING_TASK, search: true });
+      const list = await place("text-panel", 1470, 240, { title: "Shopping list", width: 400, height: 300 });
+      await link(home, "location", family, "location");
+      await link(home, "location", asking, "location");
+      await link(family, "request", menu, "in");
+      await link(menu, "out", menuText, "text");
+      await link(menu, "out", asking, "menu");
+      await link(asking, "request", shop, "in");
+      await link(shop, "out", list, "text");
+    },
+  },
+  {
+    group: "Household",
+    id: "weekend",
+    name: "Weekend ideas",
+    description: "Things to do near you this weekend, refreshed weekly (uses your AI account)",
+    icon: "shape-location",
+    build: async () => {
+      const home = await place("location", 20, 60);
+      const plan = await placeScripted("Our weekend", weekendRequest(), ["location", "request"], 330, 30);
+      const agent = await place("ai-agent", 700, 30, { task: WEEKEND_TASK, every: 7, search: true });
+      const ideas = await place("text-panel", 700, 240, { title: "This weekend", width: 480, height: 300 });
+      await link(home, "location", plan, "location");
+      await link(plan, "request", agent, "in");
+      await link(agent, "out", ideas, "text");
+    },
+  },
   {
     group: "Household",
     id: "budget",

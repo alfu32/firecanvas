@@ -122,7 +122,7 @@ interface DbApi {
  * The first use by a document asks the user for permission.
  */
 interface AiApi {
-  complete(request: { prompt: string; system?: string; account?: string; model?: string }): Promise<{ text: string; model: string; stopReason: string }>;
+  complete(request: { prompt: string; system?: string; account?: string; model?: string; /** Search the web (Claude accounts only). */ search?: boolean }): Promise<{ text: string; model: string; stopReason: string }>;
 }
 
 interface MailMessage {
@@ -178,6 +178,14 @@ interface TableApi {
   filter(source: unknown, conditions: string | string[], match?: "all" | "any"): TableRow[];
   /** `on`, one per line: `left column = right column` or a shared name. */
   join(left: unknown, right: unknown, on: string | string[], type?: "inner" | "left" | "right" | "full" | "semi" | "anti"): TableRow[];
+}
+
+/** What this object keeps in the document between runs. */
+interface MemoryApi {
+  /** The saved value, `null` when there is none. */
+  load<T = any>(): Promise<T | null>;
+  /** Keep a JSON value (at most 1 MB); `null` forgets. */
+  save(value: unknown): Promise<void>;
 }
 
 interface XmlElement {
@@ -253,6 +261,7 @@ interface HookArgs {
   http: HttpApi;
   fs: FsApi;
   table: TableApi;
+  memory: MemoryApi;
   db: DbApi;
   ai: AiApi;
   mail: MailApi;
@@ -304,6 +313,8 @@ declare function $TEXT(id: string, label?: string, defaultValue?: string): void;
 declare function $TEXTAREA(id: string, label?: string, defaultValue?: string): void;
 /** A place picked on a map: `{ name, lat, lon }`, `null` until picked. */
 declare function $LOCATION(id: string, label?: string, defaultValue?: { name?: string; lat: number; lon: number } | null): void;
+/** A button in Properties. Its value is the time of the last press (0: never). */
+declare function $BUTTON(id: string, label?: string): void;
 declare function $NUMBER(id: string, label?: string, defaultValue?: number): void;
 /** A yes / no property. */
 declare function $CHECKBOX(id: string, label?: string, defaultValue?: boolean): void;
