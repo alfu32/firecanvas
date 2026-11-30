@@ -9,28 +9,21 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.15.0)
+## In this release (v0.16.0)
 
-- **Family menu:** shown as a compact table, one row per day, with daily needs
-  per person. It can be **emailed with a calendar file** (`menu.ics`), and the
-  shopping list emailed too.
-- **Send email** box: sends text and calendar events through your mail
-  account when you press Send now, or on each change if you choose. A document
-  asks before sending to new recipients.
-- **Lines** have a handle on each end.
-- **Table** can wrap long text.
-- **macOS:** the app is signed with the publisher certificate (self-signed, not
-  notarized: allow it once under Privacy & Security).
-- Open the samples anew: saved documents keep their old objects.
-- Sending and the menu tables were tested against stand-in servers.
+- **Gmail and Microsoft mail:** add an account of that type under Objects ▸ Mail
+  accounts with your own app registration and sign in through your browser. The
+  Email and Send email objects work with it. Setup steps are in the README.
+- Tested against stand-in providers only: no real Google or Microsoft account
+  has signed in yet.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
 reach the runtime's own file and process APIs, including the files that hold
-your AI keys, API keys and mail passwords. Open only documents whose scripts you
-trust. This applies to `firecanvas run` and `--mcp` too: an agent connected over
-MCP can write and run scripts, so it can run any code as you. Connect only
-agents you trust with your account.
+your AI keys, API keys, mail passwords and mail sign-ins. Open only documents
+whose scripts you trust. This applies to `firecanvas run` and `--mcp` too: an
+agent connected over MCP can write and run scripts, so it can run any code as
+you. Connect only agents you trust with your account.
 
 **Not available yet:** screen capture.
 
