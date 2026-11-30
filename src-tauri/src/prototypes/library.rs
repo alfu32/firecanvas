@@ -1864,6 +1864,10 @@ fn script(b: &Builtin) -> String {
     let base = format!("{:?}", b.base).to_lowercase();
     let steps = b.hotspot.map(|s| format!(", {}", js(s.key))).unwrap_or_default();
     top.push(format!("$CONSTRUCTION({}{steps}); // clicks that place a new one", js(&base)));
+    // the provider's terms do not allow keeping these results
+    if volatile(b) {
+        top.push("$NOCACHE(); // results are not saved in the document".to_string());
+    }
     if !b.helpers.is_empty() {
         top.push(format!("\n{}", b.helpers));
     }
@@ -1927,6 +1931,11 @@ export function onUpdate(args: HookArgs) {{
     )
 }
 
+/// Built-ins whose results may not be stored (the provider's terms).
+fn volatile(b: &Builtin) -> bool {
+    b.key == "fuel-prices"
+}
+
 fn definition(b: &Builtin) -> Prototype {
     let fill = default_fill(b.category);
     let hotspots = b
@@ -1968,6 +1977,7 @@ fn definition(b: &Builtin) -> Prototype {
             .map(slot(SlotDirection::Input))
             .chain(b.outputs.iter().map(slot(SlotDirection::Output)))
             .collect(),
+        volatile: volatile(b),
         construction: Some(Construction {
             base: b.base,
             steps: b.hotspot.iter().map(|s| s.key.to_string()).collect(),

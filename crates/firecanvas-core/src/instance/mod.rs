@@ -78,6 +78,9 @@ pub struct InstanceNode {
     /// What the object's script keeps between runs (`args.memory`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory: Option<serde_json::Value>,
+    /// The last results of the object's outputs, shown again on opening.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub cache: HashMap<String, serde_json::Value>,
 }
 
 /// The result of a snapshot object's run (D-036), saved with the document.
@@ -104,6 +107,7 @@ impl Default for InstanceNode {
             slot_values: HashMap::new(),
             captured: None,
             memory: None,
+            cache: HashMap::new(),
         }
     }
 }

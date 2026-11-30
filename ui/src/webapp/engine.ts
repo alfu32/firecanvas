@@ -59,15 +59,25 @@ interface Script {
 }
 
 interface Running {
-  node: InstanceNode & { memory?: unknown; captured?: { draw?: DrawCmd[]; outputs?: Record<string, unknown> } };
+  node: InstanceNode & {
+    memory?: unknown;
+    cache?: Record<string, unknown>;
+    captured?: { draw?: DrawCmd[]; outputs?: Record<string, unknown> };
+  };
   proto: PrototypeSummary;
+  /** What others read. */
   outputs: Record<string, unknown>;
+  /** What the script writes into; kept between runs. */
+  draft: Record<string, unknown>;
   created: boolean;
   busy: boolean;
   again: boolean;
   epoch: string;
   cursors: Map<string, Cursor>;
   timer?: ReturnType<typeof setInterval>;
+  /** Results the file kept, and which outputs have since said something. */
+  fresh: Set<string>;
+  edited: boolean;
   /** Recent link-driven runs, to cut a loop that never settles. */
   runs: number[];
   /** The newest packets of linked streams not yet seen by the script. */
@@ -75,6 +85,11 @@ interface Running {
 }
 
 const MAX_RUNS_PER_SECOND = 60;
+
+/** Whether a value says nothing (as the desktop app judges it). */
+export const empty = (v: unknown) =>
+  v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length) ||
+  (typeof v === "object" && Array.isArray((v as { packets?: unknown[] }).packets) && !(v as { packets: unknown[] }).packets.length);
 
 const unavailable = (what: string) => () => Promise.reject(new Error(`${what} is not available in the web app`));
 
@@ -125,7 +140,11 @@ export class Engine {
       this.running.set(node.id, {
         node,
         proto,
-        outputs: {},
+        // the results the file kept
+        outputs: { ...(node as Running["node"]).cache },
+        draft: {},
+        fresh: new Set(),
+        edited: !!kept,
         created: false,
         busy: false,
         again: false,
@@ -188,6 +207,7 @@ export class Engine {
   edit(id: number, part: "propertyValues" | "slotValues" | "hotspotValues", key: string, value: unknown): void {
     const item = this.running.get(id);
     if (!item) return;
+    item.edited = true;
     Object.assign(item.node, { [part]: { ...item.node[part], [key]: value } });
     const kept = (this.services.load(`edit:${id}`) ?? {}) as Record<string, Record<string, unknown>>;
     kept[part] = { ...kept[part], [key]: value };
@@ -266,9 +286,9 @@ export class Engine {
       properties,
       hotspots,
       inputs: Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, latest(v)])),
-      outputs: item.outputs,
+      outputs: item.draft,
       emit: (slot: string, value: unknown) => {
-        item.outputs[slot] = emit(item.outputs[slot], item.epoch, value);
+        item.draft[slot] = emit(item.draft[slot], item.epoch, value);
       },
       receive: (slot: string) => {
         let cursor = item.cursors.get(slot);
@@ -344,6 +364,13 @@ export class Engine {
         const every = script.manifest.refreshMs ?? item.manifest.refreshMs;
         if (every) item.timer = setInterval(() => !item.busy && void this.run(id), Math.max(50, every));
       }
+      // nothing yet from an object that cannot work keeps its saved result
+      const next: Record<string, unknown> = { ...item.outputs, ...item.draft };
+      for (const [slot, saved] of Object.entries(item.node.cache ?? {})) {
+        if (!empty(item.draft[slot])) item.fresh.add(slot);
+        else if (!item.fresh.has(slot) && !item.edited) next[slot] = saved;
+      }
+      item.outputs = next;
       const draw = result.draw ?? this.shown.get(id)?.draw ?? [];
       this.shown.set(id, { draw, error: "" });
     } catch (e) {

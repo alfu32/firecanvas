@@ -25,7 +25,7 @@ use crate::registry::{
     InstanceAddChildArgs, LibraryImportArgs, InstanceDeleteArgs, InstanceTransformArgs, PathArgs,
     PropertySetArgs, PrototypeCreateArgs, PrototypeEditEnterArgs, PrototypeExplodeArgs,
     PrototypeInstantiateArgs, SelectionSetArgsCompat, InstanceConfigureArgs, LinkCreateArgs,
-    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs, PathCreateArgs, AiAccountArgs, AiAccountNameArgs, MailAccountArgs, ApiKeyArgs, PictureArgs, WebAppArgs};
+    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs, PathCreateArgs, AiAccountArgs, AiAccountNameArgs, MailAccountArgs, ApiKeyArgs, PictureArgs, WebAppArgs, ReportArgs};
 use crate::capabilities;
 use crate::history;
 use crate::script::protocol::ChangedTrigger;
@@ -430,6 +430,9 @@ pub fn prototype_property_set(
     let outcome =
         prototypes::property_set(&state, instance_id, prototype_id, &key, &value)?;
     dispatch_property_outcome(&supervisor, &outcome, &key);
+    if let Some(instance) = instance_id {
+        dispatch_slot_changes(&supervisor, prototypes::cache::release(&state, instance, &key));
+    }
     emit_changed_and_notify(&app, &supervisor, "prototype.property.set");
     match outcome {
         PropertySetOutcome::Instance(i) => Ok(json!({ "instanceId": i })),
@@ -726,6 +729,21 @@ fn dispatch_command(
             state.history.lock().expect("history mutex poisoned").end(&doc);
             drop(doc);
             emit_changed(&app, &id);
+            Ok(Value::Null)
+        }
+        "report.export" => {
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            let a: ReportArgs = from_args(args, &id)?;
+            let bytes = STANDARD.decode(&a.b64).map_err(|e| format!("invalid report: {e}"))?;
+            // each name must hold what it says
+            let lower = a.path.to_ascii_lowercase();
+            let fits = (lower.ends_with(".pdf") && bytes.starts_with(b"%PDF-"))
+                || (lower.ends_with(".png") && bytes.starts_with(b"\x89PNG"))
+                || (lower.ends_with(".md") && bytes.starts_with(b"# "));
+            if !fits {
+                return Err("a report is a .pdf, .png or .md file".into());
+            }
+            std::fs::write(&a.path, bytes).map_err(|e| format!("cannot write {}: {e}", a.path))?;
             Ok(Value::Null)
         }
         "webapp.export" => {
@@ -1046,6 +1064,9 @@ fn dispatch_command(
             let outcome =
                 prototypes::property_set(&state, a.instance_id, a.prototype_id, &a.key, &a.value)?;
             dispatch_property_outcome(&supervisor, &outcome, &a.key);
+            if let Some(instance) = a.instance_id {
+                dispatch_slot_changes(&supervisor, prototypes::cache::release(&state, instance, &a.key));
+            }
             emit_changed_and_notify(&app, &supervisor, &id);
             match outcome {
                 PropertySetOutcome::Instance(i) => Ok(json!({ "instanceId": i })),
@@ -1078,6 +1099,7 @@ fn dispatch_command(
             let a: SlotSetArgs = from_args(args, &id)?;
             let changed = prototypes::interface::slot_set(&state, a.instance_id, &a.key, &a.value)?;
             dispatch_slot_changes(&supervisor, changed);
+            dispatch_slot_changes(&supervisor, prototypes::cache::release(&state, a.instance_id, &a.key));
             emit_changed(&app, &id);
             Ok(Value::Null)
         }

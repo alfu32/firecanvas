@@ -11,6 +11,10 @@ only through what you set up or run in your documents.
 
 ## What stays on your computer
 
+**A saved document contains results**: what objects last produced, which can
+include email messages, query results, file contents and AI answers. Check it
+before you share the file.
+
 | Data | Where |
 |---|---|
 | Documents (`.fcx`) | Where you save them. They hold your drawings, object scripts and property values, database connection definitions, permissions asked for, places you picked, and results objects keep, such as AI answers and snapshots. Check a document before you share it |

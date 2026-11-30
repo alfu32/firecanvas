@@ -866,6 +866,26 @@ file and database access, scripted entities and component UI. Scripts run in
 the page itself without isolation. `webapp.export` writes only `.html` pages
 and is closed to MCP.
 
+**Reports (D-050).** `ui/src/report/` builds a report in the window and in
+exported web apps. Order: a selection, top to bottom (by y, then x); else
+drawings and objects nothing links into, top to bottom, each object followed
+depth first along its links (every element once; cycles start at the top),
+indented up to four levels. PDF and print: A4 pages (150 dpi) with each
+element's title and picture, tall ones continued; PDF wraps the pages as JPEG
+(text is not selectable). PNG: the pages in one picture. Markdown: nested
+quotes for depth, tables for elements with rows, else their text and an
+embedded picture. The window saves through `report.export` (`.pdf`, `.png`,
+`.md` whose content matches; closed to MCP); print uses the system dialog.
+
+**Kept results (D-051).** Saving writes each object's latest outputs into
+`InstanceNode.cache` (instance outputs up to 1 MB each; not for `$NOCACHE`
+objects such as Fuel prices); opening, and restarting after a permission
+change, start from them, so downstream objects show data before or without its
+source working. An empty result does not replace a kept one until the object has
+produced something since opening, or the user changed what it works from
+(appearance properties excluded). Undo does not roll results back. Web apps
+carry the results and follow the same rule.
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

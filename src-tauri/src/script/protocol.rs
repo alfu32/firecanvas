@@ -363,6 +363,8 @@ pub struct DeclarationsMsg {
     pub construction: Option<firecanvas_core::Construction>,
     #[serde(default)]
     pub snapshot: bool,
+    #[serde(default)]
+    pub volatile: bool,
 }
 
 /// One `$…` declaration (`script-runtime/src/declare.ts`).

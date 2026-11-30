@@ -50,7 +50,9 @@ pub fn open_document(state: &AppState, path: &Path) -> Result<(), String> {
     *state.file_path.lock().expect("path mutex poisoned") = Some(path.to_path_buf());
     state.selection.lock().expect("selection mutex poisoned").clear();
     state.script_frames.lock().expect("frames mutex poisoned").clear();
-    *state.slots.lock().expect("slots mutex poisoned") = Default::default();
+    // objects start with the results the file kept
+    let seeded = crate::prototypes::cache::seeded(&state.doc.lock().expect("document mutex poisoned"));
+    *state.slots.lock().expect("slots mutex poisoned") = seeded;
     state.permissions.lock().expect("permissions mutex poisoned").open(Some(path));
     state.history.lock().expect("history mutex poisoned").clear();
     Ok(())
@@ -68,6 +70,7 @@ pub fn save_document(state: &AppState, path: Option<&Path>) -> Result<String, St
             .clone()
             .ok_or_else(|| "no path given and document was never saved".to_string())?,
     };
+    crate::prototypes::cache::keep(state);
     let doc = state.doc.lock().expect("document mutex poisoned");
     save_document_file(&doc, &target)
         .map_err(|e| format!("failed to save {}: {e}", target.display()))?;

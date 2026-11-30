@@ -422,6 +422,15 @@ pub struct MailAccountArgs {
     pub address: Option<String>,
 }
 
+/// Arguments of `report.export`.
+#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+pub struct ReportArgs {
+    /// Where to write; ends in `.pdf`, `.png` or `.md`.
+    pub path: String,
+    /// The file, base64, as the window draws it.
+    pub b64: String,
+}
+
 /// Arguments of `webapp.export`.
 #[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
 pub struct WebAppArgs {
@@ -570,6 +579,13 @@ pub fn registry() -> &'static [Command] {
                 icon: "pen".into(),
                 category: "Entity".into(),
                 args: serde_json::to_value(schema_for!(PathCreateArgs)).expect("PathCreateArgs schema"),
+            },
+            Command {
+                id: "report.export".into(),
+                title: "Save a report".into(),
+                icon: "report-export".into(),
+                category: "Document".into(),
+                args: serde_json::to_value(schema_for!(ReportArgs)).expect("ReportArgs schema"),
             },
             Command {
                 id: "webapp.export".into(),

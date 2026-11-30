@@ -18,6 +18,7 @@ import {
   type BBox,
   type ResolvedOccurrence,
 } from "../canvas/instances";
+import { buildReport, printReport, type Format, type ReportSource } from "../report/render";
 import type { DrawCmd, PrototypeProperty } from "../types";
 import { Engine, type AppData } from "./engine";
 import { NO_CREDENTIALS, services, type Credentials } from "./services";
@@ -73,10 +74,13 @@ const view = el("canvas", { id: "view" });
 const panel = el("aside", { id: "panel", hidden: true });
 const keysButton = el("button", { type: "button", textContent: "Keys" });
 const fitButton = el("button", { type: "button", textContent: "Fit" });
-document.body.append(el("header", {}, el("strong", { textContent: data.name }), el("span", {}, "FireCanvas web app"), fitButton, keysButton), view, panel);
+const reportButton = el("button", { type: "button", textContent: "Report" });
+document.body.append(el("header", {}, el("strong", { textContent: data.name }), el("span", {}, "FireCanvas web app"), fitButton, reportButton, keysButton), view, panel);
 
 const camera = { pan_x: 0, pan_y: 0, zoom: 1 };
 let selected: number | null = null;
+/** What a report is limited to: shift+click adds and removes. */
+const picked = new Map<string, { kind: "object" | "drawing"; id: number; box: BBox }>();
 let queued = false;
 const redraw = () => {
   if (queued) return;
@@ -117,6 +121,11 @@ function paint() {
     for (const e of occ.entities) drawEntity(ctx, e, camera);
     const frame = drawn.get(occ.instanceId);
     if (frame) drawPlacedCmds(ctx, transformDrawCmds(frame, occ.hotspotTransforms, IDENTITY_PLACEMENT), occ.world, camera);
+  }
+  ctx.strokeStyle = "#ea580c";
+  ctx.lineWidth = 2;
+  for (const { box } of picked.values()) {
+    ctx.strokeRect((box.x + camera.pan_x) * camera.zoom - 3, (box.y + camera.pan_y) * camera.zoom - 3, box.w * camera.zoom + 6, box.h * camera.zoom + 6);
   }
   // links run from the right side of one object to the left side of the next
   for (const link of data.links) {
@@ -193,6 +202,19 @@ view.addEventListener("pointerdown", (ev) => {
     }
   }
   const hit = placed.find((o) => o.bbox && at.x >= o.bbox.x && at.x <= o.bbox.x + o.bbox.w && at.y >= o.bbox.y && at.y <= o.bbox.y + o.bbox.h);
+  if (ev.shiftKey) {
+    const inside = (b: BBox) => at.x >= b.x && at.x <= b.x + b.w && at.y >= b.y && at.y <= b.y + b.h;
+    const drawing = [...data.entities].reverse().find((e) => inside(entitiesBBox([e])!));
+    const found = hit
+      ? { kind: "object" as const, id: data.instances.find((r) => r.id === hit.instanceId || r.children?.some((c) => c.id === hit.instanceId))?.id ?? hit.instanceId, box: hit.bbox! }
+      : drawing && { kind: "drawing" as const, id: drawing.id, box: entitiesBBox([drawing])! };
+    if (found) {
+      const key = `${found.kind}:${found.id}`;
+      if (!picked.delete(key)) picked.set(key, found);
+      redraw();
+    }
+    return;
+  }
   drag = { kind: "pan", x: ev.clientX, y: ev.clientY, moved: false, pick: hit?.instanceId ?? null };
 });
 view.addEventListener("pointermove", (ev) => {
@@ -383,6 +405,59 @@ keysButton.onclick = () => {
     field("Remember in this browser", keep),
     save,
   );
+};
+
+const reportSource = (): ReportSource => ({
+  title: data.name,
+  entities: data.entities,
+  instances: data.instances,
+  prototypes: data.prototypes,
+  links: data.links,
+  frames: frames(),
+  values: (id) => ({ inputs: engine.inputs(id), outputs: engine.outputs(id) }),
+  selected: [...picked.values()],
+});
+
+function download(format: Format) {
+  const report = buildReport(reportSource(), format);
+  const url = URL.createObjectURL(new Blob([report.data as BlobPart], { type: report.type }));
+  const link = el("a", { href: url, download: `${data.name}-report.${report.extension}` });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+reportButton.onclick = () => {
+  selected = null;
+  stateBox = null;
+  const problem = el("p", { role: "alert" });
+  const button = (label: string, work: () => void | Promise<void>) =>
+    el("button", {
+      type: "button",
+      textContent: label,
+      onclick: async () => {
+        problem.textContent = "";
+        try {
+          await work();
+        } catch (e) {
+          problem.textContent = String((e as Error).message ?? e);
+        }
+      },
+    });
+  open(
+    el("h2", { textContent: "Report" }),
+    el("p", {
+      textContent: picked.size
+        ? `The ${picked.size} selected, from top to bottom.`
+        : "The whole drawing, branch by branch. Shift+click elements to report only those.",
+    }),
+    button("Save PDF", () => download("pdf")),
+    button("Save PNG picture", () => download("png")),
+    button("Save Markdown", () => download("md")),
+    button("Print", () => printReport(reportSource())),
+    ...(picked.size ? [button("Clear the selection", () => { picked.clear(); select(null); })] : []),
+    problem,
+  );
+  redraw();
 };
 
 fitButton.onclick = fit;

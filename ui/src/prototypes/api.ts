@@ -136,6 +136,7 @@ function normalizeProto(raw: unknown): PrototypeSummary | null {
       ? (r.slots as SlotDef[]).map((s) => ({ ...s, scope: scopeName(s.scope) }))
       : [],
     construction: (r.construction as PrototypeSummary["construction"]) ?? null,
+    volatile: r.volatile === true,
     snapshot: r.snapshot === true,
     // M16 (§5.4): recursive placement count + definition children — read
     // defensively; absent until the m16-backend lane lands.

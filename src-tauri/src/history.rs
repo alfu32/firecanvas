@@ -116,9 +116,10 @@ fn keep_declarations(restored: &mut Document, current: &Document) {
     // what objects remember (a paid answer) does not go back with an undo
     for id in all_nodes(restored) {
         let Some(now) = current.find_instance(id) else { continue };
-        let memory = now.memory.clone();
+        let (memory, cache) = (now.memory.clone(), now.cache.clone());
         if let Some(node) = restored.find_instance_mut(id) {
             node.memory = memory;
+            node.cache = cache;
         }
     }
     // a snapshot is taken once: going back a step must not take it again

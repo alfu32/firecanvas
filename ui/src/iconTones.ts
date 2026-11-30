@@ -7,7 +7,7 @@
 export type Tone = "file" | "draw" | "edit" | "remove" | "object" | "data" | "stream" | "shape" | "view";
 
 const NAMES: Record<Exclude<Tone, "shape">, string[]> = {
-  file: ["history-begin", "recapture", "history-clear", "history-end", "home", "new", "open", "save", "save-as", "export", "web-app", "undo", "redo", "revert", "download", "upload"],
+  file: ["history-begin", "recapture", "history-clear", "history-end", "home", "new", "open", "save", "save-as", "export", "web-app", "report", "report-export", "undo", "redo", "revert", "download", "upload"],
   draw: ["layers", "hotspot", "place", "cursor", "rect", "ellipse", "line", "ink", "pen", "text", "pencil", "shapes"],
   edit: ["input", "output", "select-set", "adjust", "configure", "transform", "property", "property-add", "slot-value", "rename", "plus", "duplicate", "copy", "select-all", "to-front", "to-back", "link", "unlink", "drag", "crosshair"],
   remove: ["stop", "delete-prototype", "delete-object", "database-delete", "shield-off", "shield-minus", "trash", "delete", "close", "x", "error"],

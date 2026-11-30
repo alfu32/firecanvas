@@ -36,6 +36,7 @@ import { LeftPanel } from "@/components/LeftPanel";
 import { AiAccountsDialog } from "@/components/AiAccountsDialog";
 import { ApiKeysDialog } from "@/components/ApiKeysDialog";
 import { CaptureDialog } from "@/components/CaptureDialog";
+import { ReportDialog } from "@/components/ReportDialog";
 import { HomeScreen } from "@/components/HomeScreen";
 import { MailAccountsDialog } from "@/components/MailAccountsDialog";
 import { Ribbon, TitleBar } from "@/components/Ribbon";
@@ -287,6 +288,7 @@ export function App() {
   const [mailOpen, setMailOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   // ---- Home screen (shown at start), recent files and icon style (#111)
   const [home, setHome] = useState(true);
   const [homeError, setHomeError] = useState<string | null>(null);
@@ -547,6 +549,7 @@ export function App() {
       openAiAccounts: () => setAiOpen(true),
       openApiKeys: () => setKeysOpen(true),
       openCapture: () => setCaptureOpen(true),
+      openReport: () => setReportOpen(true),
       openMailAccounts: () => setMailOpen(true),
       home,
       toggleHome: () => setHome((open) => !open),
@@ -779,6 +782,25 @@ export function App() {
         <AiAccountsDialog open={aiOpen} onOpenChange={setAiOpen} />
         <MailAccountsDialog open={mailOpen} onOpenChange={setMailOpen} />
         <ApiKeysDialog open={keysOpen} onOpenChange={setKeysOpen} />
+        <ReportDialog
+          open={reportOpen}
+          onOpenChange={setReportOpen}
+          source={() => {
+            if (!snapshot) return null;
+            const frames = snapshot.script_frames ?? [];
+            return {
+              title: (snapshot.path?.split(/[\\/]/).pop() ?? "drawing").replace(/\.fcx$/i, ""),
+              entities: snapshot.document.entities,
+              instances: snapshot.document.instances ?? [],
+              prototypes,
+              links: snapshot.document.links ?? [],
+              frames: new Map(frames.flatMap((f) => (f.entity_id == null && f.draw ? [[Number(f.script_id), f.draw] as const] : []))),
+              entityFrames: new Map(frames.flatMap((f) => (f.entity_id != null && f.draw ? [[f.entity_id, f.draw] as const] : []))),
+              values: (id) => snapshot.slot_values?.[String(id)] ?? {},
+              selected: selectionTargets.map((t) => ({ kind: t.type === "instance" ? ("object" as const) : ("drawing" as const), id: t.id })),
+            };
+          }}
+        />
         <CaptureDialog
           open={captureOpen}
           onOpenChange={setCaptureOpen}

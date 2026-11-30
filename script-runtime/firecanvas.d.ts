@@ -371,6 +371,8 @@ declare function $OUTPUT(id: string, label?: string, defaultValue?: unknown): vo
 declare function $REFRESH(ms: number): void;
 /** How clicks place a new object; then one click per hotspot id. */
 /** Run once when placed; keep the drawing and outputs until "Capture again". */
+/** Results are not saved in the document (for data that may not be stored). */
+declare function $NOCACHE(): void;
 declare function $SNAPSHOT(): void;
 declare function $CONSTRUCTION(base: "point" | "box" | "segment" | "circle", ...hotspotIds: string[]): void;
 

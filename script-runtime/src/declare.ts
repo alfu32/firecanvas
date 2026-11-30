@@ -62,6 +62,8 @@ export interface Manifest {
   construction: Construction | null;
   /** `$SNAPSHOT`: run once and keep the result. */
   snapshot?: boolean;
+  /** `$NOCACHE`: results are not saved in the document. */
+  volatile?: boolean;
 }
 
 /** Fastest allowed `$REFRESH` interval. */
@@ -278,6 +280,13 @@ export function $CONSTRUCTION(base: ConstructionBase, ...steps: string[]): void 
  * The object captures a moment: it runs once when placed, its drawing and
  * outputs are saved with the document, and it runs again only on request.
  */
+/** The object's results are not saved in the document (data that may not be stored). */
+export function $NOCACHE(): void {
+  const s = sink("$NOCACHE");
+  if (s.scope !== "prototype") throw new Error("$NOCACHE() belongs at the top level of the script");
+  s.manifest.volatile = true;
+}
+
 export function $SNAPSHOT(): void {
   const s = sink("$SNAPSHOT");
   if (s.scope !== "prototype") throw new Error("$SNAPSHOT() belongs at the top level of the script");
@@ -300,6 +309,7 @@ export const declarationGlobals = {
   $REFRESH,
   $CONSTRUCTION,
   $SNAPSHOT,
+  $NOCACHE,
   $HOTSPOT_SHAPE_CIRCLE,
   $HOTSPOT_SHAPE_RECTANGLE,
   $HOTSPOT_SHAPE_DIAMOND,

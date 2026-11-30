@@ -126,6 +126,7 @@ pub fn apply_declarations(state: &AppState, msg: &DeclarationsMsg) -> bool {
     next.slots = slots;
     next.construction = msg.construction.clone();
     next.snapshot = msg.snapshot;
+    next.volatile = msg.volatile;
     if next == before {
         return false;
     }
@@ -181,7 +182,7 @@ fn changed_inputs(before: &InputSnapshot, after: &InputSnapshot) -> Vec<(Instanc
 }
 
 /// Run a document edit and report which inputs it changed.
-fn tracking_inputs<T>(
+pub(super) fn tracking_inputs<T>(
     state: &AppState,
     edit: impl FnOnce(&mut Document, &mut SlotState) -> Result<T, String>,
 ) -> Result<(T, Vec<(InstanceId, String)>), String> {
@@ -206,6 +207,15 @@ pub fn apply_outputs(
         };
         for (key, value) in values {
             let Some(slot) = proto.slot(key, SlotDirection::Output) else { continue };
+            // nothing yet from a box that cannot work does not wipe its kept result
+            if super::cache::holds(doc, slots, instance, key, value) {
+                slots.held.insert((instance, key.clone()), value.clone());
+                continue;
+            }
+            slots.held.remove(&(instance, key.clone()));
+            if !super::cache::empty(value) {
+                slots.fresh.insert((instance, key.clone()));
+            }
             let reported = slots.reported.entry(instance).or_default();
             if reported.get(key) == Some(value) {
                 continue; // not a change made by this script

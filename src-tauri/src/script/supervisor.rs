@@ -174,7 +174,10 @@ impl Supervisor {
                 .lock()
                 .expect("frames mutex poisoned")
                 .clear();
-            *state.slots.lock().expect("slots mutex poisoned") = Default::default();
+            // a restart (a permission given or taken) keeps what there is
+            crate::prototypes::cache::keep(state);
+            let seeded = crate::prototypes::cache::seeded(&state.doc.lock().expect("document mutex poisoned"));
+            *state.slots.lock().expect("slots mutex poisoned") = seeded;
         });
         if let Err(e) = self.ensure_running() {
             log(&format!("respawn after document switch failed: {e}"));

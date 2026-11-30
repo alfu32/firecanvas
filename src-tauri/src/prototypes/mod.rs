@@ -43,6 +43,7 @@
 //!   outside targets are rejected with a clear error. Entity mutations are
 //!   confined in [`crate::ops`].
 
+pub mod cache;
 pub mod interface;
 pub mod library;
 #[cfg(test)]

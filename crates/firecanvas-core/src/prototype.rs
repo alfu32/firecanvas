@@ -58,6 +58,9 @@ pub struct Prototype {
     /// `$SNAPSHOT`: an instance runs once and keeps what it produced.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub snapshot: bool,
+    /// `$NOCACHE`: its results are not saved in the document.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub volatile: bool,
 }
 
 /// A slot's direction: inputs are fed by links, outputs feed them.

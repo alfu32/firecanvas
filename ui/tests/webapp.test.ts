@@ -67,6 +67,20 @@ describe("web app engine", () => {
     again.stop();
   });
 
+  test("keeps saved results until there is something new", async () => {
+    const d = data();
+    d.prototypes[0] = proto(1, `export function onCreate(args) { args.outputs.value = null; return []; }
+      export const onUpdate = onCreate;`, { slots: [slot("value", "output")] });
+    d.instances[0] = { id: 10, prototype: 1, cache: { value: 42 } } as never;
+    const engine = new Engine(d, fake());
+    engine.start();
+    await until(() => text(engine, 11) === "got 42");
+    expect(engine.outputs(10).value).toBe(42);
+    engine.edit(10, "propertyValues", "x", 1);
+    await until(() => engine.outputs(10).value === null);
+    engine.stop();
+  });
+
   test("shows saved snapshots and reports mistakes", async () => {
     const d = data();
     d.prototypes = [proto(1, "this is not code {"), { ...sink, snapshot: true }];

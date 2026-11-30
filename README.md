@@ -214,6 +214,22 @@ handles, and reuse them across the drawing. No other software is needed.
 
 ![The script editor with completion](packaging/store/msstore/screenshots/5-script.png)
 
+## Reports and printing
+
+**Report** (next to Export) prints, or saves as PDF, PNG or Markdown:
+
+- the elements you selected, from top to bottom; or
+- with nothing selected, the whole drawing, following each branch of the links to
+  its end, with indentation showing the tree.
+
+Exported web apps have the same **Report** button (Shift+click selects there).
+
+## Results are kept
+
+Saving a document also saves what each object last produced, so tables, answers
+and linked boxes show it again when you reopen, even before you allow access or
+while offline. Fuel prices are not kept (the provider does not allow it).
+
 ## Share a working web app
 
 **Web app** (next to Export) writes your drawing and its objects to a single

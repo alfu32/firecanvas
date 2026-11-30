@@ -85,7 +85,14 @@ export async function exportWebApp(snapshot: Snapshot, prototypes: PrototypeSumm
   if (!path) return;
   // loaded when wanted: it is as large as a library
   const { default: runtime } = await import("@/webapp/runtime.gen.js?raw");
-  await runCommand("webapp.export", { path, html: buildPage(appData(snapshot, prototypes, name), runtime) });
+  const data = appData(snapshot, prototypes, name);
+  // the results as they are now, where they may be kept
+  const volatile = new Set(prototypes.filter((p) => p.volatile).map((p) => p.id));
+  data.instances = data.instances.map((node) => ({
+    ...node,
+    cache: volatile.has(node.prototype) ? undefined : (snapshot.slot_values?.[String(node.id)]?.outputs ?? (node as { cache?: object }).cache),
+  }));
+  await runCommand("webapp.export", { path, html: buildPage(data, runtime) });
 }
 
 /** Ask for a file and write the document there. */

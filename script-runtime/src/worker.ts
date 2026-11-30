@@ -263,6 +263,7 @@ function manifestOf(inst: Instance): Manifest {
     refreshMs: inst.manifest.refreshMs ?? classManifest.refreshMs,
     construction: classManifest.construction,
     ...(classManifest.snapshot ? { snapshot: true } : {}),
+    ...(classManifest.volatile ? { volatile: true } : {}),
   };
 }
 

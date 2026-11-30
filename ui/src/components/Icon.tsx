@@ -67,6 +67,8 @@ export type IconName =
   | "mail-signin"
   | "picture-insert"
   | "web-app"
+  | "report"
+  | "report-export"
   | "api-key-list"
   | "api-key-save"
   | "api-key-delete"

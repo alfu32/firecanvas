@@ -395,6 +395,8 @@ export interface PrototypeSummary {
   construction?: Construction | null;
   /** `$SNAPSHOT`: instances run once and keep the result. */
   snapshot?: boolean;
+  /** `$NOCACHE`: results are not saved. */
+  volatile?: boolean;
 }
 
 /** `Entity.prototype` (core `PrototypeRef`) — Scripted instances only. */

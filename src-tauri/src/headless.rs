@@ -32,7 +32,7 @@ const USAGE: &str = "FireCanvas
 /// Commands an agent may not call: they widen what scripts, or a connection
 /// test, may reach. Only the user grants that.
 fn denied_to_agents(id: &str) -> bool {
-    id.starts_with("permission.") || id.starts_with("connection.") || id.starts_with("ai.") || id.starts_with("mail.") || id.starts_with("apikey.") || id.starts_with("webapp.")
+    id.starts_with("permission.") || id.starts_with("connection.") || id.starts_with("ai.") || id.starts_with("mail.") || id.starts_with("apikey.") || id.starts_with("webapp.") || id.starts_with("report.")
 }
 
 struct Headless {
@@ -376,6 +376,83 @@ mod tests {
         assert_eq!(entity["anchor"], json!({ "x": 9.5, "y": 19.5 }));
         assert_eq!(entity["data"]["b64"], png);
         assert!(session.run("capture.insert", json!({ "b64": "aGVsbG8=" })).is_err());
+    }
+
+    #[test]
+    fn results_are_kept_in_the_file_and_shown_again_without_working_them_out() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("fc-cache-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let data = folder.join("data.csv");
+        std::fs::write(&data, "item,qty\nDesk,2\n").unwrap();
+        let file = folder.join("doc.fcx");
+        let rows = json!([{ "item": "Desk", "qty": 2 }]);
+        let output = |session: &Session, id: &Value| {
+            let slots = session.state.slots.lock().unwrap();
+            slots.outputs.get(&id.as_u64().unwrap()).and_then(|m| m.get("rows")).cloned()
+        };
+        let wait_for = |session: &Session, what: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !what() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(what(), "{}", session.script_output());
+        };
+        let (source, chosen) = {
+            let session = Session::open(None, Duration::from_secs(20)).unwrap();
+            let place = |key: &str| {
+                let prototype = session.run("prototype.library.import", json!({ "key": key })).unwrap()["prototypeId"].clone();
+                session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone()
+            };
+            let (source, chosen) = (place("table-file"), place("table-select"));
+            session.run("link.create", json!({ "from": { "instance": source, "slot": "rows" }, "to": { "instance": chosen, "slot": "rows" } })).unwrap();
+            session.run("prototype.property.set", json!({ "instanceId": source, "key": "file", "value": data.display().to_string() })).unwrap();
+            wait_for(&session, &|| !session.state.permissions.lock().unwrap().list().pending.is_empty());
+            let grant = session.state.permissions.lock().unwrap().list().pending[0].grant.clone();
+            session.run("permission.grant", json!({ "grant": grant })).unwrap();
+            wait_for(&session, &|| output(&session, &chosen) == Some(rows.clone()));
+            session.run("document.save", json!({ "path": file.display().to_string() })).unwrap();
+            (source, chosen)
+        };
+        // reopened where the file cannot be read: no grant for this copy
+        let moved = folder.join("copy.fcx");
+        std::fs::rename(&file, &moved).unwrap();
+        std::fs::remove_file(&data).unwrap();
+        let session = Session::open(moved.to_str(), Duration::from_secs(20)).unwrap();
+        wait_for(&session, &|| session.script_output().to_string().contains("permission required"));
+        wait_for(&session, &|| session.script_output().to_string().contains("Desk"));
+        assert_eq!(output(&session, &source), Some(rows.clone()), "the source's empty answer does not wipe it");
+        assert_eq!(output(&session, &chosen), Some(rows.clone()));
+        session.run("document.save", json!({})).unwrap();
+        assert!(std::fs::read_to_string(&moved).unwrap().contains("Desk"));
+        // a change by the user makes an empty result count
+        session.run("prototype.property.set", json!({ "instanceId": source, "key": "file", "value": "" })).unwrap();
+        wait_for(&session, &|| output(&session, &source) == Some(json!([])));
+        session.run("document.save", json!({})).unwrap();
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(&moved).unwrap()).unwrap();
+        let nodes = saved.get("instances").or_else(|| saved.pointer("/document/instances")).and_then(Value::as_array).unwrap_or_else(|| panic!("{saved}"));
+        let kept = |id: &Value| nodes.iter().find(|n| n["id"] == *id).unwrap()["cache"].clone();
+        assert_eq!(kept(&source), Value::Null, "{saved}");
+        std::fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn a_report_is_written_only_as_what_its_name_says() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let session = Session::open(None, Duration::from_millis(200)).unwrap();
+        let folder = std::env::temp_dir().join(format!("fc-report-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let save = |name: &str, body: &str| {
+            session.run("report.export", json!({ "path": folder.join(name).display().to_string(), "b64": STANDARD.encode(body) }))
+        };
+        save("a.md", "# Report").unwrap();
+        save("a.pdf", "%PDF-1.4").unwrap();
+        assert!(save("a.sh", "# x").is_err() && save("a.pdf", "# x").is_err() && save("a.png", "%PDF-").is_err());
+        assert!(denied_to_agents("report.export"));
+        std::fs::remove_dir_all(folder).ok();
     }
 
     #[test]
@@ -837,7 +914,11 @@ mod tests {
         assert_eq!(names, ["Cheap", "Middle", "Dear"], "one currency, cheapest first");
         let shown = session.script_output().to_string();
         assert!(shown.contains("Google Maps") && !shown.contains("gk-secret"));
-        let saved = session.document().to_string();
+        let kept = std::env::temp_dir().join(format!("fc-fuel-{}.fcx", std::process::id()));
+        session.run("document.save", json!({ "path": kept.display().to_string() })).unwrap();
+        let saved = std::fs::read_to_string(&kept).unwrap();
+        std::fs::remove_file(kept).ok();
+        // the fuel box's results are not stored (the tables it feeds keep none either)
         assert!(!saved.contains("gk-secret") && !saved.contains("Cheap"), "{saved}");
     }
 

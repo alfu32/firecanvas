@@ -55,7 +55,7 @@ export function TitleBar({ groups, title, home }: { groups: Groups; title: strin
       {!home && (
         <>
           <Divider />
-          {buttons("document.new", "document.open", "document.save", "document.saveAs", "document.export", "document.exportApp")}
+          {buttons("document.new", "document.open", "document.save", "document.saveAs", "document.export", "document.report", "document.exportApp")}
           <Divider />
           {buttons("document.undo", "document.redo")}
         </>

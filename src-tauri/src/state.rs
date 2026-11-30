@@ -72,6 +72,12 @@ pub struct AppState {
 pub struct SlotState {
     pub outputs: firecanvas_core::OutputValues,
     pub reported: firecanvas_core::OutputValues,
+    /// Outputs that said something since the document was opened.
+    pub fresh: std::collections::HashSet<(firecanvas_core::InstanceId, String)>,
+    /// Empty results set aside in favour of kept ones.
+    pub held: HashMap<(firecanvas_core::InstanceId, String), serde_json::Value>,
+    /// Objects the user changed since then.
+    pub edited: std::collections::HashSet<firecanvas_core::InstanceId>,
 }
 
 impl AppState {
