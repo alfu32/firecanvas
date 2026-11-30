@@ -498,6 +498,12 @@ component (ui/src/components/Icon.tsx) references entries by name:
       </g>
     </symbol>
 
+    <symbol id="icon-picture-insert" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="7" width="13" height="12" rx="1.5" /><path d="M3 16l4-4 5 5M17 8h5M19.5 5.5v5" />
+      </g>
+    </symbol>
+
     <symbol id="icon-shape-line-chart" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3 3v18h18M6 16l4-5 3 3 6-8" />

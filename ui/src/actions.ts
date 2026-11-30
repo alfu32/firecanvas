@@ -86,6 +86,7 @@ export interface ActionContext {
   toggleHome: () => void;
   openAiAccounts: () => void;
   openApiKeys: () => void;
+  openCapture: () => void;
   openMailAccounts: () => void;
   colouredIcons: boolean;
   toggleIconStyle: () => void;
@@ -162,6 +163,7 @@ export function buildActionGroups(ctx: ActionContext) {
       tool(ctx, "ink", "Ink", "ink", "Freehand ink"),
       tool(ctx, "path", "Path", "pen", "Bézier path (pen)"),
       tool(ctx, "text", "Text", "text", "Text box"),
+      { id: "capture.window", label: "Screenshot", icon: "screenshot", title: "A picture of a window", run: ctx.openCapture },
     ],
   };
 

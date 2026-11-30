@@ -422,6 +422,20 @@ pub struct MailAccountArgs {
     pub address: Option<String>,
 }
 
+/// Arguments of `capture.insert`.
+#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+pub struct PictureArgs {
+    #[serde(default)]
+    pub name: String,
+    /// The PNG, base64.
+    pub b64: String,
+    /// The centre, in world coordinates.
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+}
+
 /// Arguments of `entity.create.path`.
 #[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
 pub struct PathCreateArgs {
@@ -547,6 +561,13 @@ pub fn registry() -> &'static [Command] {
                 icon: "pen".into(),
                 category: "Entity".into(),
                 args: serde_json::to_value(schema_for!(PathCreateArgs)).expect("PathCreateArgs schema"),
+            },
+            Command {
+                id: "capture.insert".into(),
+                title: "Insert a picture".into(),
+                icon: "picture-insert".into(),
+                category: "Entity".into(),
+                args: serde_json::to_value(schema_for!(PictureArgs)).expect("PictureArgs schema"),
             },
             Command {
                 id: "entity.create.text".into(),

@@ -25,7 +25,7 @@ use crate::registry::{
     InstanceAddChildArgs, LibraryImportArgs, InstanceDeleteArgs, InstanceTransformArgs, PathArgs,
     PropertySetArgs, PrototypeCreateArgs, PrototypeEditEnterArgs, PrototypeExplodeArgs,
     PrototypeInstantiateArgs, SelectionSetArgsCompat, InstanceConfigureArgs, LinkCreateArgs,
-    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs, PathCreateArgs, AiAccountArgs, AiAccountNameArgs, MailAccountArgs, ApiKeyArgs};
+    LinkDeleteArgs, SlotSetArgs, ConnectionNameArgs, PathCreateArgs, AiAccountArgs, AiAccountNameArgs, MailAccountArgs, ApiKeyArgs, PictureArgs};
 use crate::capabilities;
 use crate::history;
 use crate::script::protocol::ChangedTrigger;
@@ -727,6 +727,12 @@ fn dispatch_command(
             drop(doc);
             emit_changed(&app, &id);
             Ok(Value::Null)
+        }
+        "capture.insert" => {
+            let a: PictureArgs = from_args(args, &id)?;
+            let created = ops::insert_picture(&state, &a.name, &a.b64, a.x, a.y)?;
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(json!({ "id": created }))
         }
         "entity.create.rect" | "entity.create.ellipse" | "entity.create.line"
         | "entity.create.ink" | "entity.create.text" => {

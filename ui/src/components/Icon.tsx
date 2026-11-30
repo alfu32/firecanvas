@@ -65,6 +65,7 @@ export type IconName =
   | "shape-fuel-prices"
   | "api-key"
   | "mail-signin"
+  | "picture-insert"
   | "api-key-list"
   | "api-key-save"
   | "api-key-delete"

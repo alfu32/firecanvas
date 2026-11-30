@@ -24,6 +24,13 @@ The settings folder is `~/.config/firecanvas` on Linux (inside the snap's own
 home for the snap), `~/Library/Application Support/firecanvas` on macOS and
 `%APPDATA%\firecanvas` on Windows.
 
+## Screenshots
+
+FireCanvas looks at other windows only while you have the screenshot picker open,
+to list them and show previews. A picture you choose is stored in the document,
+so check it before you share the file. Scripts, the command line and the MCP
+server cannot take screenshots.
+
 ## When data is sent elsewhere
 
 When you use the location map, and when an object in a document sends data.

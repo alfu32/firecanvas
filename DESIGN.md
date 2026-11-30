@@ -840,6 +840,17 @@ Graph searches, and unread/age are applied to the first 50 results. The same
 Email and Send email boxes use every kind of account, with the same grants.
 Google Maps keeps its API key (OAuth there needs a far broader permission).
 
+**Window pictures (D-048, M11 in part).** Window commands
+`capture_windows`, `capture_thumbnail`, `capture_window`, `capture_system`
+(`src-tauri/src/capture/`), not in the registry, so closed to the CLI, MCP and
+scripts. X11: `_NET_CLIENT_LIST`, contents taken through the composite
+extension (covered windows included), else the screen area. Wayland: only
+X11 windows are listed; the xdg-desktop-portal screenshot dialog does the
+rest. Windows and macOS: `xcap`. The own window is left out. The registry
+command `capture.insert {name, b64, x, y}` puts a PNG (at most 18 MB) on the
+canvas as a `Screenshot` entity, at most 800 wide, keeping all pixels. Area
+capture (rectangle, circle, freeform) is not built (#50).
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…

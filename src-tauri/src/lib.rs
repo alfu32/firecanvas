@@ -12,6 +12,7 @@ mod commands;
 mod headless;
 mod history;
 mod ops;
+mod capture;
 mod map;
 mod prototypes;
 mod registry;
@@ -86,6 +87,10 @@ pub fn run() {
             commands::prototype_edit_exit,
             commands::prototype_explode,
             // the location picker's map (D-041)
+            capture::capture_windows,
+            capture::capture_thumbnail,
+            capture::capture_window,
+            capture::capture_system,
             map::map_tile,
             commands::open_sign_in,
             map::map_search,

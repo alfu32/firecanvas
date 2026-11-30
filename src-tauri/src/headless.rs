@@ -366,6 +366,19 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_goes_on_the_canvas_and_into_the_file() {
+        let session = Session::open(None, Duration::from_millis(200)).unwrap();
+        // 1 × 1 PNG
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        session.run("capture.insert", json!({ "name": "w", "b64": png, "x": 10, "y": 20 })).unwrap();
+        let entity = session.document()["entities"][0].clone();
+        assert_eq!(entity["kind"], "Screenshot");
+        assert_eq!(entity["anchor"], json!({ "x": 9.5, "y": 19.5 }));
+        assert_eq!(entity["data"]["b64"], png);
+        assert!(session.run("capture.insert", json!({ "b64": "aGVsbG8=" })).is_err());
+    }
+
+    #[test]
     fn a_line_is_reshaped_by_its_two_points() {
         let session = Session::open(None, Duration::from_millis(200)).unwrap();
         let id = session.run("entity.create.line", json!({ "x": 0, "y": 0, "w": 40, "h": 40, "points": [[0, 0], [40, 40]] })).unwrap()["id"].clone();

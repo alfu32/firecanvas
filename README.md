@@ -55,6 +55,14 @@ not medical advice.
 
 ![Diagram shapes with drag handles and properties](packaging/store/msstore/screenshots/4-diagram.png)
 
+## Screenshots of windows
+
+**Screenshot** (Home ▸ Draw) lists your open windows with previews; the one you
+pick is placed on the canvas and saved with the document. On Wayland (the usual
+Linux session today) applications may not look at other windows, so use **the
+system dialog** in the picker. macOS asks for the screen recording permission the
+first time.
+
 ## Make things live
 
 - Link an object's **outputs** to another's **inputs**: a slider drives a gauge,
@@ -245,7 +253,7 @@ FireCanvas has no account, analytics, advertising or update check. Data leaves
 your computer only through what your documents do. Keys and passwords are kept
 on your computer, unencrypted. See the [privacy notice](PRIVACY.md).
 
-Not available yet: screen capture.
+Not available yet: capturing a rectangle, circle or freehand area of the screen.
 
 ## Help
 

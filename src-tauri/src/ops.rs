@@ -233,6 +233,28 @@ pub fn create_entity_full(
     Ok(id)
 }
 
+/// Largest picture kept in a document, as base64 characters.
+const MAX_PICTURE: usize = 24 * 1024 * 1024;
+/// How wide a new picture appears; its pixels are all kept.
+const PICTURE_WIDTH: f32 = 800.0;
+
+/// Put a PNG picture on the canvas, centred on `(x, y)`.
+pub fn insert_picture(state: &AppState, name: &str, b64: &str, x: f32, y: f32) -> Result<EntityId, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    if b64.len() > MAX_PICTURE {
+        return Err("the picture is larger than 18 MB".into());
+    }
+    let bytes = STANDARD.decode(b64).map_err(|e| format!("invalid picture: {e}"))?;
+    let (width, height) = image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png)
+        .into_dimensions()
+        .map_err(|e| format!("the picture is not a PNG: {e}"))?;
+    let scale = (PICTURE_WIDTH / width as f32).min(1.0);
+    let size = Size::new(width as f32 * scale, height as f32 * scale);
+    let anchor = Point::new(x - size.width / 2.0, y - size.height / 2.0);
+    let name: String = name.chars().take(200).collect();
+    create_entity_full(state, "Screenshot", anchor, size, None, json!({ "name": name, "b64": b64 }), None)
+}
+
 /// Create a `Scripted` entity carrying `script` (used by `component.create`).
 pub fn create_scripted_entity(
     state: &AppState,

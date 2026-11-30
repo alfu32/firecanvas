@@ -49,6 +49,9 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- v0.17.0: window picker (#49, with the window list of #48). Tried on the
+  virtual X display only: Wayland portal, Windows, macOS and a real desktop are
+  untried. Next: #128 single-file web export.
 - #108 closed at the maintainer's request (2026-11-30); the four-port limit
   and switches toggled in Properties remain. Open: #128, #35, #48-#50, #89.
 - v0.16.0: Gmail (#129) and Microsoft (#130) sign-in. **Closed at the
