@@ -49,6 +49,9 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- Issue triage 2026-11-30: closed #10 and #47; `upcoming` #9 (line resize does
+  not work) and #108; `planned` #35, #48-#50, #89; `awaiting-maintainer` #72,
+  #74, #104, #109, #112. Nothing is in progress.
 - Maintainer's samples request: v0.12.0 location picker (#123, D-041); v0.13.0
   family menu and weekend ideas (#124, D-042), tried only against a stand-in
   AI server, so neither the prompts nor web search have met the real API; v0.14.0

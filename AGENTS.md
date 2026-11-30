@@ -28,6 +28,9 @@ repo, never only in chat. Concretely:
 
 0. **Tasks live in GitHub issues** (`alfu32/firecanvas`, D-027):
    - Before working on a ticket, add the `in-progress` label.
+   - Every open ticket carries its state: `in-progress` (being worked on),
+     `upcoming` (next in line), `planned` (agreed, unscheduled) or
+     `awaiting-maintainer` (needs the user to check, decide or act).
    - Close a ticket only when every item in it is done **and verified**;
      comment with the evidence (commit, tests run, what was seen working) and
      remove the label. Partly done = stays open, with a comment saying what is
