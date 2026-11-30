@@ -24,6 +24,8 @@ function typeOf(p: PrototypeProperty): string {
     case "multiline":
     case "color":
       return "string";
+    case "location":
+      return "{ name?: string; lat: number; lon: number } | null";
     default:
       return "any";
   }

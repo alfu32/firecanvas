@@ -12,7 +12,7 @@
 //! come back through `args.properties`, `args.hotspots` and `args.inputs`.
 
 export type Scope = "prototype" | "instance";
-export type PropertyKind = "text" | "multiline" | "number" | "boolean" | "color" | "enum";
+export type PropertyKind = "text" | "multiline" | "location" | "number" | "boolean" | "color" | "enum";
 export type HotspotShapeName = "circle" | "square" | "diamond" | "triangleUp" | "triangleDown";
 export type HotspotOperationName = "move" | "scale" | "rotate" | "stretch";
 /** How the first clicks of an interactive placement are read. */
@@ -143,6 +143,11 @@ export function $TEXT(id: string, label?: string, defaultValue = ""): void {
 /** Text of several lines: rows, lists, queries. */
 export function $TEXTAREA(id: string, label?: string, defaultValue = ""): void {
   property("$TEXTAREA", id, label, "multiline", String(defaultValue));
+}
+
+/** A place picked on a map: `{ name, lat, lon }`, `null` until picked. */
+export function $LOCATION(id: string, label?: string, defaultValue: { name?: string; lat: number; lon: number } | null = null): void {
+  property("$LOCATION", id, label, "location", defaultValue);
 }
 
 export function $NUMBER(id: string, label?: string, defaultValue = 0): void {
@@ -278,6 +283,7 @@ export function $SNAPSHOT(): void {
 export const declarationGlobals = {
   $TEXT,
   $TEXTAREA,
+  $LOCATION,
   $NUMBER,
   $CHECKBOX,
   $COLOR,

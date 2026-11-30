@@ -302,6 +302,8 @@ declare function $TEXT(id: string, label?: string, defaultValue?: string): void;
 /** A number property. */
 /** Text of several lines: rows, lists, queries. */
 declare function $TEXTAREA(id: string, label?: string, defaultValue?: string): void;
+/** A place picked on a map: `{ name, lat, lon }`, `null` until picked. */
+declare function $LOCATION(id: string, label?: string, defaultValue?: { name?: string; lat: number; lon: number } | null): void;
 declare function $NUMBER(id: string, label?: string, defaultValue?: number): void;
 /** A yes / no property. */
 declare function $CHECKBOX(id: string, label?: string, defaultValue?: boolean): void;

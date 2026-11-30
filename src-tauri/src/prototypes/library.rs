@@ -21,6 +21,8 @@ use crate::state::AppState;
 enum Prop {
     Number(&'static str, &'static str, f64),
     Text(&'static str, &'static str, &'static str),
+    /// A place picked on a map; unset at first.
+    Place(&'static str, &'static str),
     /// Text of several lines.
     Lines(&'static str, &'static str, &'static str),
     Color(&'static str, &'static str, &'static str),
@@ -616,6 +618,37 @@ const BUILTINS: &[Builtin] = &[
     canvas.rect(0, h / 2 - 3, x, 6, { fill: style.fill, radius: 3 }),
     canvas.circle(x, h / 2, 9, { fill: "#ffffffff", stroke: style.color, strokeWidth: style.width }),
     canvas.text(0, h / 2 - 14, `${args.properties.title}: ${value}`, { size: 13, color: "#0f172aff" }),
+  ];"##,
+    },
+    Builtin {
+        key: "location",
+        name: "Location",
+        category: INPUTS,
+        size: (260, 76),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Place("location", "Place")],
+        hotspot: None,
+        inputs: &[],
+        outputs: &[("location", "Location")],
+        refresh_ms: None,
+        helpers: "",
+        body: r##"const p = args.properties.location;
+  const set = !!p && Number.isFinite(p.lat) && Number.isFinite(p.lon);
+  args.outputs.location = set ? { name: p.name ?? "", lat: p.lat, lon: p.lon } : null;
+  const fit = Math.max(6, Math.floor((w - 52) / 6.8));
+  const clip = (t) => (t.length > fit ? t.slice(0, fit - 1) + "…" : t);
+  // "street, town, region, country": the first parts, then the rest
+  const parts = set ? String(p.name ?? "").split(",").map((s) => s.trim()).filter(Boolean) : [];
+  const title = parts.slice(0, 2).join(", ") || (set ? "Chosen place" : "No place yet");
+  const detail = set ? parts.slice(2).join(", ") : "Pick it on the map in Properties";
+  return [
+    canvas.rect(0, 0, w, h, { fill: "#ffffffff", stroke: style.color, strokeWidth: style.width, radius: 8 }),
+    canvas.path([[22, h / 2 + 14], [13, h / 2 - 2], [31, h / 2 - 2]], { fill: "#dc2626ff", closed: true }),
+    canvas.circle(22, h / 2 - 8, 11, { fill: "#dc2626ff" }),
+    canvas.circle(22, h / 2 - 8, 4, { fill: "#ffffffff" }),
+    canvas.text(44, 24, clip(title), { size: 13, color: "#0f172aff", weight: 700 }),
+    canvas.text(44, 43, clip(detail), { size: 10, color: "#475569ff" }),
+    canvas.text(44, 61, set ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : "", { size: 10, color: "#64748bff" }),
   ];"##,
     },
     Builtin {
@@ -1380,6 +1413,7 @@ fn declaration(prop: &Prop) -> String {
         Prop::Number(k, l, d) => format!("$NUMBER({}, {}, {});", js(k), js(l), number(d)),
         Prop::Text(k, l, d) => format!("$TEXT({}, {}, {});", js(k), js(l), js(d)),
         Prop::Lines(k, l, d) => format!("$TEXTAREA({}, {}, {});", js(k), js(l), js(d)),
+        Prop::Place(k, l) => format!("$LOCATION({}, {});", js(k), js(l)),
         Prop::Color(k, l, d) => format!("$COLOR({}, {}, {});", js(k), js(l), js(d)),
         Prop::Choice(k, l, choices) => {
             let list: Vec<String> = choices.iter().map(|c| js(c)).collect();
@@ -1394,6 +1428,7 @@ fn definition_property(prop: &Prop) -> PrototypeProperty {
         Prop::Number(k, l, d) => (k, l, PropKind::Number, number(d)),
         Prop::Text(k, l, d) => (k, l, PropKind::Text, json!(d)),
         Prop::Lines(k, l, d) => (k, l, PropKind::Multiline, json!(d)),
+        Prop::Place(k, l) => (k, l, PropKind::Location, Value::Null),
         Prop::Color(k, l, d) => (k, l, PropKind::Color, json!(d)),
         Prop::Choice(k, l, c) => {
             let options = c.iter().map(|s| s.to_string()).collect();

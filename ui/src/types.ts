@@ -265,7 +265,7 @@ export interface ViewportSize {
  * Property value kind (`firecanvas-core` `PropKind`, once `proto-core`
  * lands; `enum` carries its option list inside `options`).
  */
-export type PropKind = "number" | "text" | "multiline" | "boolean" | "color" | "enum" | string;
+export type PropKind = "number" | "text" | "multiline" | "location" | "boolean" | "color" | "enum" | string;
 
 /** A prototype-declared, instance-editable parameter (DESIGN §5.3). */
 export interface PrototypeProperty {

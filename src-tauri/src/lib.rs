@@ -12,6 +12,7 @@ mod commands;
 mod headless;
 mod history;
 mod ops;
+mod map;
 mod prototypes;
 mod registry;
 mod script;
@@ -52,6 +53,7 @@ pub fn run() {
                 .start(app.handle().clone());
             Ok(())
         })
+        .manage(map::Searches::default())
         .invoke_handler(tauri::generate_handler![
             commands::document_new,
             commands::document_open,
@@ -81,6 +83,10 @@ pub fn run() {
             commands::prototype_edit_enter,
             commands::prototype_edit_exit,
             commands::prototype_explode,
+            // the location picker's map (D-041)
+            map::map_tile,
+            map::map_search,
+            map::map_reverse,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {

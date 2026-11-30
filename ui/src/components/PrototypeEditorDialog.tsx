@@ -403,7 +403,7 @@ function HotspotTable({ hotspots, onChange }: { hotspots: HotspotDef[]; onChange
 
 // ------------------------------------------------------------ properties
 
-const KINDS = ["number", "text", "multiline", "boolean", "color", "enum"];
+const KINDS = ["number", "text", "multiline", "boolean", "color", "enum", "location"];
 
 /** A valid starting default for each value type. */
 function defaultFor(kind: string, options: string[]): unknown {

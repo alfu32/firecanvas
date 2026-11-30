@@ -1,6 +1,6 @@
 # FireCanvas privacy notice
 
-Last updated: 29 November 2026. Publisher: alfu32 / K3D0.
+Last updated: 30 November 2026. Publisher: alfu32 / K3D0.
 
 ## In short
 
@@ -17,6 +17,7 @@ only through what you set up or run in your documents.
 | AI keys and mail passwords | `ai-accounts.json` and `mail-accounts.json` in the application's settings folder, readable by your user account only on Linux and macOS. They are not written into documents. They are stored unencrypted |
 | Permissions you granted | `permissions.json` in the settings folder, per document path |
 | Recent files, theme, icon style, shortcuts | The application's local web storage |
+| Map tiles you looked at | Your cache folder, kept to avoid fetching them again |
 | The script runtime | A copy in your cache folder |
 
 The settings folder is `~/.config/firecanvas` on Linux (inside the snap's own
@@ -25,7 +26,18 @@ home for the snap), `~/Library/Application Support/firecanvas` on macOS and
 
 ## When data is sent elsewhere
 
-Only when an object in a document does it. Through the built-in interfaces
+When you use the location map, and when an object in a document sends data.
+
+**Location map.** Opening *Pick on the map* fetches the map from OpenStreetMap
+(`tile.openstreetmap.org`); searching, and accepting a point without a name,
+asks its search service (`nominatim.openstreetmap.org`). They receive your IP
+address, the application's name, the area you look at, what you type in the
+search and the point you choose. The
+[OpenStreetMap Foundation privacy policy](https://osmfoundation.org/wiki/Privacy_Policy)
+applies. The chosen place is saved in the document, and objects linked to it
+receive it.
+
+Through the built-in interfaces
 below, a document first asks your permission:
 
 - **Web requests**: the address you allow receives what the script sends.

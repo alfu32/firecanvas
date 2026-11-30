@@ -170,6 +170,8 @@ pub enum PropKind {
     Text,
     /// Text of several lines (`$TEXTAREA`).
     Multiline,
+    /// A place on the map (`$LOCATION`): `{ name, lat, lon }`, or unset.
+    Location,
     Boolean,
     /// Color value (string form, e.g. `"#rrggbb"` / `"#rrggbbaa"` — the
     /// editor's concern; the backend validates string-ness only).
@@ -333,6 +335,7 @@ impl PrototypeProperty {
     pub fn validate_value(&self, value: &serde_json::Value) -> Result<(), String> {
         let ok = match &self.kind {
             PropKind::Number => value.is_number(),
+            PropKind::Location => value.is_null() || is_place(value),
             PropKind::Text | PropKind::Multiline => value.is_string(),
             PropKind::Boolean => value.is_boolean(),
             // Color validation beyond "is a string" is an editor concern;
@@ -349,6 +352,7 @@ impl PrototypeProperty {
         }
         let kind_name = match &self.kind {
             PropKind::Number => "number",
+            PropKind::Location => "location",
             PropKind::Text => "text",
             PropKind::Multiline => "multiline",
             PropKind::Boolean => "boolean",
@@ -368,11 +372,28 @@ impl PrototypeProperty {
     }
 }
 
+/// `{ lat, lon }` within the globe; a name may come with it.
+fn is_place(value: &serde_json::Value) -> bool {
+    let within = |key: &str, limit: f64| value.get(key).and_then(serde_json::Value::as_f64).is_some_and(|v| v.abs() <= limit);
+    within("lat", 90.0) && within("lon", 180.0) && value.get("name").is_none_or(serde_json::Value::is_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Entity, EntityKind, Point, Size};
     use serde_json::json;
+
+    #[test]
+    fn a_location_is_a_point_on_the_globe_or_unset() {
+        let p = PrototypeProperty { key: "at".into(), kind: PropKind::Location, ..Default::default() };
+        for good in [json!(null), json!({ "lat": 46.7, "lon": 23.6, "name": "Cluj" }), json!({ "lat": -90, "lon": 180 })] {
+            assert!(p.validate_value(&good).is_ok(), "{good}");
+        }
+        for bad in [json!("Cluj"), json!({ "lat": 91, "lon": 0 }), json!({ "lat": 1 }), json!({ "lat": 1, "lon": 2, "name": 3 })] {
+            assert!(p.validate_value(&bad).is_err(), "{bad}");
+        }
+    }
 
     fn proto() -> Prototype {
         Prototype {

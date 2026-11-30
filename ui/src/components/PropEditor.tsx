@@ -1,11 +1,12 @@
 /**
  * Editors for declared property values, one per kind
- * (number / text / multiline / boolean / color / enum). Used by the instance
- * inspector.
+ * (number / text / multiline / location / boolean / color / enum). Used by the
+ * instance inspector.
  */
 
 import { useEffect, useState } from "react";
 
+import { LocationProp } from "@/components/LocationPicker";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -53,6 +54,8 @@ export function PropEditor({
         </Select>
       );
     }
+    case "location":
+      return <LocationProp value={value} onCommit={(v) => onCommit(v)} />;
     case "multiline":
       return <LinesProp value={value} onCommit={(v) => onCommit(v)} />;
     default:

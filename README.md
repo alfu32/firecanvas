@@ -81,6 +81,13 @@ Under the **Tables** tab:
 
 Tables read up to 10,000 rows and 256 columns from files up to 10 MB.
 
+## Pick places on a map
+
+The **Location** object (Insert ▸ Inputs) holds a place you choose on a map, by
+searching or clicking, and passes it to the objects you link.
+
+![Picking a location on the map](docs/screenshots/location.png)
+
 ## Connect to your data
 
 | Source | What it does | You provide |

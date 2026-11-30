@@ -755,6 +755,18 @@ Password sign-in only (no OAuth).
 `multiline` property, edited in a text area (Enter adds a line; leaving it or
 Ctrl+Enter saves). The samples take one entry per line (`;` still works).
 
+**Location properties (D-041).** `$LOCATION(id, label, default)` declares a
+property whose value is `{name, lat, lon}` or `null`. Its editor shows the place
+and a map dialog (`ui/src/components/LocationPicker.tsx`, projection in
+`ui/src/map/mercator.ts`): pan, zoom, click, search on Enter. The window
+commands `map_tile`, `map_search` and `map_reverse` (`src-tauri/src/map.rs`,
+not in the registry, so not offered to the CLI or MCP) call OpenStreetMap under
+its usage policies: a User-Agent naming FireCanvas, tiles cached a week with
+revalidation and only for the view shown, searches at most one a second, only
+on request, with answers remembered. `map.json` in the settings folder
+(`{"tiles": "…{z}/{x}/{y}…", "search": "…"}`) switches services without a
+release. The **Location** built-in (Inputs) outputs `location`.
+
 ### 8.3 Headless: command line and MCP (M13)
 
 `firecanvas commands`, `firecanvas run <id> [--doc f.fcx] [--arg k=v]…
