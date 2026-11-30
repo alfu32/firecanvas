@@ -13,7 +13,7 @@ use lettre::{Message, SmtpTransport, Transport};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::mail::Account;
+use super::mail::{Account, Provider};
 use super::{require, Grant};
 use crate::script::env::HostEnv;
 
@@ -149,15 +149,31 @@ pub fn send(env: &dyn HostEnv, params: &Value) -> Result<Value, String> {
     addresses.dedup();
     let list = addresses.join(", ");
     let (host, port) = account.smtp();
+    let server = match account.provider {
+        Provider::Imap => format!("{}@{host}:{port}", account.user),
+        _ => format!("{}@{}", account.user, account.host),
+    };
     require(
         env,
-        Grant::Send { account: account.name.clone(), server: format!("{}@{host}:{port}", account.user), to: list.clone() },
+        Grant::Send { account: account.name.clone(), server, to: list.clone() },
         format!("send e-mail from '{}' ({}) to {list}", account.name, account.sender()),
     )?;
     let mut allowed = Ok(());
     env.with_app_state(&mut |state| allowed = state.sent.count());
     allowed?;
-    transport(&account)?.send(&message).map_err(|e| format!("sending through {host} failed: {e}"))?;
+    if account.provider == Provider::Imap {
+        transport(&account)?.send(&message).map_err(|e| format!("sending through {host} failed: {e}"))?;
+    } else {
+        let token = super::mail::access(env, &account)?;
+        let api = super::oauth::endpoints(&account).api;
+        let attachments = request
+            .attachments
+            .iter()
+            .map(|a| (a.name.as_str(), if a.r#type.is_empty() { "text/plain; charset=utf-8" } else { a.r#type.as_str() }, a.content.as_str()))
+            .collect();
+        let outgoing = super::cloud_mail::Outgoing { to: &addresses, subject: &request.subject, text: &request.text, attachments, mime: message.formatted() };
+        super::cloud_mail::send(&account, &api, &token, &outgoing)?;
+    }
     Ok(json!({ "to": addresses }))
 }
 

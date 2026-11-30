@@ -106,8 +106,8 @@ searching or clicking, and passes it to the objects you link.
 | File | Reads a text file | A folder you allow |
 | Fuel prices | Stations near a place with their prices, from Google Maps | Your own Google Places API key (*Data ▸ API keys*). Requests may be billed to you; price data does not exist everywhere; no history is kept |
 | Database | Runs a query on SQLite, PostgreSQL, MySQL/MariaDB, SQL Server or H2 | A connection under *Data access* |
-| Email | Reads one mail folder with filters and emits the messages as a set; changes nothing | An IMAP account and password or app password. Providers that require OAuth, such as Microsoft 365, do not work |
-| Send email | Sends linked text, with a calendar file if events are linked, when you press **Send now** or on each change if you choose | A mail account with an SMTP server and password or app password. Providers that require OAuth do not work yet |
+| Email | Reads one mail folder with filters and emits the messages as a set; changes nothing | A mail account: Gmail or Microsoft (signed in, see below), or IMAP with a password or app password |
+| Send email | Sends linked text, with a calendar file if events are linked, when you press **Send now** or on each change if you choose | The same mail accounts; IMAP accounts send through SMTP |
 | AI agent | Sends inputs to a language model with your task, on each new input or on a schedule, optionally with web search, and keeps the last answer | Your own API key (Anthropic, OpenAI or a compatible server). Requests may be billed to you |
 
 A document asks your permission before it reaches any of these.
@@ -141,6 +141,48 @@ A document asks your permission before it reaches any of these.
 
 The status line on the box says what is wrong, for example a missing account or a
 refused key.
+
+## Connect Gmail or Microsoft mail
+
+Google and Microsoft require every application to identify itself with a
+registration. You create your own once; FireCanvas ships none. The names of
+buttons in their consoles change from time to time.
+
+### Gmail
+
+1. In the [Google Cloud console](https://console.cloud.google.com/) create a
+   project and enable the **Gmail API**.
+2. Configure the consent screen (*Google Auth Platform*) as **External**, and add
+   your address.
+3. Create an **OAuth client** of type **Desktop app**; copy its client ID and
+   client secret.
+4. Publishing status: an app left in **Testing** must be signed in again every 7
+   days. Google's [verification exemptions](https://support.google.com/cloud/answer/13464323)
+   cover personal use and fewer than 100 users; expect an "unverified app"
+   warning unless the project is in Personal mode.
+5. In FireCanvas: **Objects ▸ Mail accounts**, type **Google (Gmail)**, enter a
+   name, the ID and the secret, **Add account**, then **Sign in** and finish in
+   your browser.
+
+FireCanvas asks to read your mail and to send mail (`gmail.readonly`,
+`gmail.send`).
+
+### Microsoft (Exchange Online, Outlook.com)
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com/) open
+   **App registrations ▸ New registration**, and choose which accounts may use it.
+2. Under **Authentication** add the platform **Mobile and desktop applications**
+   with the redirect address `http://localhost`, and allow public client flows.
+3. Under **API permissions** add the delegated Microsoft Graph permissions
+   `User.Read`, `Mail.Read`, `Mail.Send` and `offline_access`. A work account may
+   need an administrator's approval.
+4. Copy the **Application (client) ID**.
+5. In FireCanvas: **Objects ▸ Mail accounts**, type **Microsoft**, enter a name
+   and the ID (and your directory ID for a single-organisation app), **Add
+   account**, then **Sign in**.
+
+This reaches Exchange Online and Outlook.com, not an Exchange server run on your
+own premises.
 
 ## Email the menu and shopping list
 

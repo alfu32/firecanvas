@@ -128,7 +128,7 @@ interface AiApi {
 }
 
 interface MailMessage {
-  uid: number;
+  uid: number | string;
   from: string;
   to: string;
   subject: string;

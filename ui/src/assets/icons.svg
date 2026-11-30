@@ -492,6 +492,12 @@ component (ui/src/components/Icon.tsx) references entries by name:
       </g>
     </symbol>
 
+    <symbol id="icon-mail-signin" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="6" width="13" height="11" rx="1.5" /><path d="M3 8l6.5 4.5L16 8M18 12h4M20 10l2 2-2 2" />
+      </g>
+    </symbol>
+
     <symbol id="icon-shape-line-chart" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3 3v18h18M6 16l4-5 3 3 6-8" />

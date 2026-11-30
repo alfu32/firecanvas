@@ -55,7 +55,7 @@ pub struct AppState {
     /// The user's AI accounts (D-037): of this computer, not of a document.
     pub ai: Mutex<crate::capabilities::ai::Accounts>,
     /// The user's mail accounts (D-038), likewise of this computer.
-    pub mail: Mutex<crate::capabilities::mail::Accounts>,
+    pub mail: std::sync::Arc<Mutex<crate::capabilities::mail::Accounts>>,
     /// Messages sent lately (D-046).
     pub sent: crate::capabilities::send::Sent,
     /// API keys for web requests (D-043).

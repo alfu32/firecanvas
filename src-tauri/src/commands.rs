@@ -1136,7 +1136,13 @@ fn dispatch_command(
             .expect("accounts serialize")),
         "mail.account.save" => {
             let a: MailAccountArgs = from_args(args, &id)?;
-            {
+            let provider = serde_json::from_value(json!(a.provider.as_deref().unwrap_or("imap")))
+                .map_err(|_| "the provider is imap, google or microsoft".to_string())?;
+            if provider != crate::capabilities::mail::Provider::Imap {
+                state.mail.lock().expect("mail mutex poisoned").save_signed(
+                    &a.name, provider, a.client_id.as_deref().unwrap_or(""), a.client_secret.as_deref(), a.tenant.as_deref().unwrap_or(""),
+                )?;
+            } else {
                 let mut mail = state.mail.lock().expect("mail mutex poisoned");
                 mail.save(&a.name, &a.host, a.port, &a.user, a.password.as_deref())?;
                 if a.smtp_host.is_some() || a.smtp_port.is_some() || a.address.is_some() {
@@ -1146,6 +1152,11 @@ fn dispatch_command(
             }
             emit_changed_and_notify(&app, &supervisor, &id);
             Ok(Value::Null)
+        }
+        "mail.account.signin" => {
+            let a: AiAccountNameArgs = from_args(args, &id)?;
+            let url = crate::capabilities::mail::sign_in(state.mail.clone(), a.name.trim())?;
+            Ok(json!({ "url": url }))
         }
         "mail.account.delete" => {
             let a: AiAccountNameArgs = from_args(args, &id)?;
@@ -1283,6 +1294,16 @@ fn dispatch_hotspot_outcome(
 fn from_args<T: serde::de::DeserializeOwned>(args: Option<Value>, id: &str) -> Result<T, String> {
     let value = args.unwrap_or(json!({}));
     serde_json::from_value(value).map_err(|e| format!("command '{id}': {e}"))
+}
+
+/// Open a provider's sign-in page in the user's browser; nothing else.
+#[tauri::command]
+pub fn open_sign_in(url: String) -> Result<(), String> {
+    let known = ["https://accounts.google.com/", "https://login.microsoftonline.com/"];
+    if !known.iter().any(|k| url.starts_with(k)) {
+        return Err("only a provider's sign-in page is opened".into());
+    }
+    open::that_detached(url).map_err(|e| format!("cannot open the browser: {e}"))
 }
 
 #[cfg(test)]

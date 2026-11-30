@@ -749,7 +749,7 @@ one IMAP folder over TLS through an account kept like the AI ones
 each; filter strings travel as IMAP literals. Plain connections only to a
 server on this computer. A document needs the user's grant per account and
 server. The **Email** built-in polls and emits the whole set when it changes.
-Password sign-in only (no OAuth).
+IMAP accounts sign in with a password; Google and Microsoft accounts with OAuth (D-047).
 
 **Multi-line properties.** `$TEXTAREA(id, label, default)` declares a
 `multiline` property, edited in a text area (Enter adds a line; leaving it or
@@ -825,6 +825,20 @@ itself when its content changed and `auto` is on (off at first), attaching
 linked events as `.ics`; what it sent is remembered. The family menu sample
 adds a *Menu calendar* object (meal times; the week starts the Monday on or
 after the day the menu arrived) and two send boxes.
+
+**Signed-in mail accounts (D-047).** A mail account is `imap`, `google` or
+`microsoft`. The last two keep the user's own client registration;
+`mail.account.signin` returns the provider's address (opened by the window
+command `open_sign_in`, which opens only those two hosts) and waits up to five
+minutes on a loopback port (`127.0.0.1` for Google, `localhost` for
+Microsoft) for a code with the right `state`; the code is exchanged with PKCE
+(`capabilities/oauth.rs`). The refresh token is kept in `mail-accounts.json`,
+access tokens in memory. `capabilities/cloud_mail.rs` serves `mail.search` and
+`mail.send` through the Gmail API (`gmail.readonly`, `gmail.send`) or Microsoft
+Graph (`Mail.Read`, `Mail.Send`); no redirects are followed. With text filters
+Graph searches, and unread/age are applied to the first 50 results. The same
+Email and Send email boxes use every kind of account, with the same grants.
+Google Maps keeps its API key (OAuth there needs a far broader permission).
 
 ### 8.3 Headless: command line and MCP (M13)
 

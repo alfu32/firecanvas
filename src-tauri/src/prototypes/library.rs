@@ -1577,7 +1577,7 @@ const BUILTINS: &[Builtin] = &[
     } catch (e) {
       s.error = String(e.message ?? e);
       // waiting for the user: nothing has left, so try again
-      s.blocked = /^(permission required|name a mail account|no mail account)|sender address/.test(s.error);
+      s.blocked = /^(permission required|name a mail account|no mail account|sign in to)|sender address|sign in again/.test(s.error);
       if (!s.blocked) {
         s.wanted = false;
         s.failed = content;
@@ -1752,7 +1752,7 @@ const BUILTINS: &[Builtin] = &[
     } catch (e) {
       s.status = String(e.message ?? e);
       s.failed = true;
-      s.blocked = s.status.startsWith("permission required");
+      s.blocked = /^(permission required|sign in to)|sign in again/.test(s.status);
     } finally {
       s.busy = false;
     }

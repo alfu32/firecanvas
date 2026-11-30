@@ -14,6 +14,8 @@ mod http;
 pub mod permissions;
 mod table;
 pub mod send;
+mod cloud_mail;
+pub mod oauth;
 
 use std::path::PathBuf;
 

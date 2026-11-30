@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { runCommand } from "@/ipc";
+import { invoke } from "@tauri-apps/api/core";
 
 interface Account {
   name: string;
@@ -22,9 +23,38 @@ interface Account {
   smtpHost: string;
   smtpPort: number;
   address: string;
+  provider: "imap" | "google" | "microsoft";
+  clientId: string;
+  tenant: string;
+  signedIn: boolean;
+  signingIn: boolean;
+  problem: string;
 }
 
-const EMPTY = { name: "", host: "", port: "993", user: "", password: "", smtpHost: "", smtpPort: "", address: "" };
+const PROVIDERS = [
+  ["imap", "IMAP and SMTP (password)"],
+  ["google", "Google (Gmail)"],
+  ["microsoft", "Microsoft (Exchange, Outlook)"],
+] as const;
+
+const EMPTY = {
+  name: "", host: "", port: "993", user: "", password: "", smtpHost: "", smtpPort: "", address: "",
+  provider: "imap" as Account["provider"], clientId: "", clientSecret: "", tenant: "",
+};
+
+/** What a signed-in account needs: the user's own app registration. */
+const SIGNED_FIELDS = {
+  google: [
+    ["name", "Name", "gmail", "text"],
+    ["clientId", "Client ID", "…apps.googleusercontent.com", "text"],
+    ["clientSecret", "Client secret", "", "password"],
+  ],
+  microsoft: [
+    ["name", "Name", "outlook", "text"],
+    ["clientId", "Application ID", "00000000-0000-0000-0000-000000000000", "text"],
+    ["tenant", "Directory", "empty: any account", "text"],
+  ],
+} as const;
 
 const FIELDS = [
   ["name", "Name", "work", "text"],
@@ -65,6 +95,27 @@ export function MailAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
       .catch((err) => setError(String(err)));
 
   const existing = accounts.some((a) => a.name === form.name.trim());
+  const signed = form.provider === "imap" ? null : form.provider;
+  const [link, setLink] = useState("");
+  const waiting = accounts.some((a) => a.signingIn);
+
+  // the browser answers the application, not this window: look again
+  useEffect(() => {
+    if (!open || !waiting) return;
+    const timer = setInterval(reload, 1500);
+    return () => clearInterval(timer);
+  }, [open, waiting, reload]);
+
+  const signIn = (name: string) =>
+    runCommand("mail.account.signin", { name })
+      .then((out) => {
+        const { url } = out as { url: string };
+        setLink(url);
+        setError(null);
+        reload();
+        return invoke("open_sign_in", { url });
+      })
+      .catch((err) => setError(String(err)));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -72,18 +123,25 @@ export function MailAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
         <DialogHeader>
           <DialogTitle>Mail accounts</DialogTitle>
           <DialogDescription>
-            Email boxes read over IMAP without changing the mailbox; sending uses SMTP. Both are encrypted. Many
-            providers need an app password. The
-            password is kept in a private file of your user account — not in documents, and not shown again.
+            For Gmail and Microsoft, register an app of your own and sign in (see the README). Other mailboxes use IMAP
+            and SMTP, often with an app password. Reading changes nothing. Passwords and sign-ins are kept in a private
+            file of your user account — not in documents, and not shown again.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-1">
           {accounts.map((a) => (
             <div key={a.name} className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-xs">
               <span className="font-medium">{a.name}</span>
-              <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                {a.user} · {a.host}:{a.port} {a.hasPassword ? "· password stored" : ""}
+              <span className="min-w-0 flex-1 truncate text-muted-foreground" title={a.problem}>
+                {a.provider === "imap"
+                  ? `${a.user} · ${a.host}:${a.port} ${a.hasPassword ? "· password stored" : ""}`
+                  : `${a.host} · ${a.signingIn ? "waiting for the browser…" : a.signedIn ? a.user : a.problem || "not signed in"}`}
               </span>
+              {a.provider !== "imap" && !a.signingIn && (
+                <Button variant="outline" size="sm" className="h-6 text-xs" onClick={() => void signIn(a.name)}>
+                  {a.signedIn ? "Sign in again" : "Sign in"}
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 size="sm"
@@ -92,6 +150,7 @@ export function MailAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
                   setForm({
                     name: a.name, host: a.host, port: String(a.port), user: a.user, password: "",
                     smtpHost: a.smtpHost, smtpPort: a.smtpPort ? String(a.smtpPort) : "", address: a.address,
+                    provider: a.provider, clientId: a.clientId, clientSecret: "", tenant: a.tenant,
                   })
                 }
               >
@@ -109,30 +168,60 @@ export function MailAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
           ))}
           {accounts.length === 0 && <p className="text-xs text-muted-foreground">No account yet.</p>}
         </div>
+        {waiting && link && (
+          <p className="text-xs text-muted-foreground">
+            Finish signing in in your browser. If it did not open, copy this address:
+            <input readOnly className="mt-1 w-full rounded-md border bg-transparent px-2 py-1 font-mono text-[11px]" value={link} onFocus={(e) => e.target.select()} />
+          </p>
+        )}
         <form
           className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 text-xs"
           onSubmit={(e) => {
             e.preventDefault();
-            void run("mail.account.save", {
-              name: form.name,
-              host: form.host,
-              port: Number(form.port) || 993,
-              user: form.user,
-              smtpHost: form.smtpHost,
-              smtpPort: Number(form.smtpPort) || 0,
-              address: form.address,
-              ...(form.password ? { password: form.password } : {}),
-            });
+            void run(
+              "mail.account.save",
+              signed
+                ? {
+                    name: form.name,
+                    provider: signed,
+                    clientId: form.clientId,
+                    tenant: form.tenant,
+                    ...(form.clientSecret ? { clientSecret: form.clientSecret } : {}),
+                  }
+                : {
+                    name: form.name,
+                    host: form.host,
+                    port: Number(form.port) || 993,
+                    user: form.user,
+                    smtpHost: form.smtpHost,
+                    smtpPort: Number(form.smtpPort) || 0,
+                    address: form.address,
+                    ...(form.password ? { password: form.password } : {}),
+                  },
+            );
           }}
         >
-          {FIELDS.map(([key, label, placeholder, type]) => (
+          <label htmlFor="mail-provider">Type</label>
+          <select
+            id="mail-provider"
+            className="h-7 appearance-none rounded-md border bg-background px-2 text-xs text-foreground"
+            value={form.provider}
+            onChange={(e) => setForm((f) => ({ ...f, provider: e.target.value as Account["provider"] }))}
+          >
+            {PROVIDERS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          {(signed ? SIGNED_FIELDS[signed] : FIELDS).map(([key, label, placeholder, type]) => (
             <label key={key} className="contents">
               <span>{label}</span>
               <Input
                 type={type}
                 autoComplete="off"
                 className="h-7 text-xs"
-                placeholder={key === "password" && existing ? "leave empty to keep the stored password" : placeholder}
+                placeholder={(key === "password" || key === "clientSecret") && existing ? "leave empty to keep the stored one" : placeholder}
                 value={form[key]}
                 onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
               />

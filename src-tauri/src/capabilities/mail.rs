@@ -6,7 +6,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -20,10 +20,23 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_MESSAGES: u64 = 50;
 /// Bytes of one message that are fetched, and characters of its text kept.
 const MAX_FETCH: usize = 256 * 1024;
-const MAX_TEXT: usize = 4000;
+pub(super) const MAX_TEXT: usize = 4000;
+
+/// How an account is reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    /// IMAP and SMTP with a password.
+    #[default]
+    Imap,
+    /// Gmail, signed in with Google.
+    Google,
+    /// Exchange Online or Outlook, signed in with Microsoft.
+    Microsoft,
+}
 
 /// A mail account as stored on this computer.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
     pub name: String,
@@ -40,6 +53,22 @@ pub struct Account {
     /// The sender address; empty: the user name.
     #[serde(default)]
     pub address: String,
+    #[serde(default)]
+    pub provider: Provider,
+    /// The user's own app registration (signed-in accounts).
+    #[serde(default)]
+    pub client_id: String,
+    #[serde(default)]
+    pub client_secret: String,
+    /// Microsoft only: the directory; empty: any account.
+    #[serde(default)]
+    pub tenant: String,
+    /// What signing in gave; empty until then.
+    #[serde(default)]
+    pub refresh_token: String,
+    /// Tests stand in for the provider here; never stored.
+    #[serde(skip)]
+    pub service: Option<String>,
 }
 
 impl Account {
@@ -70,6 +99,13 @@ pub struct AccountView {
     pub smtp_host: String,
     pub smtp_port: u16,
     pub address: String,
+    pub provider: Provider,
+    pub client_id: String,
+    pub tenant: String,
+    pub signed_in: bool,
+    /// A sign-in waiting for the browser, or why the last one failed.
+    pub signing_in: bool,
+    pub problem: String,
 }
 
 #[derive(Debug, Default)]
@@ -77,6 +113,10 @@ pub struct Accounts {
     /// `None` = this run only (tests).
     pub store: Option<PathBuf>,
     memory: Vec<Account>,
+    /// Sign-ins under way or failed: account name → problem (`None`: waiting).
+    pub attempts: std::collections::HashMap<String, Option<String>>,
+    /// Access tokens still good.
+    pub tokens: Arc<super::oauth::Cache>,
 }
 
 impl Accounts {
@@ -95,13 +135,19 @@ impl Accounts {
             .into_iter()
             .map(|a| AccountView {
                 has_password: !a.password.is_empty(),
-                name: a.name,
                 host: a.host,
                 port: a.port,
                 user: a.user,
                 smtp_host: a.smtp_host,
                 smtp_port: a.smtp_port,
+                provider: a.provider,
+                client_id: a.client_id,
+                tenant: a.tenant,
+                signed_in: !a.refresh_token.is_empty(),
+                signing_in: self.attempts.get(&a.name) == Some(&None),
+                problem: self.attempts.get(&a.name).cloned().flatten().unwrap_or_default(),
                 address: a.address,
+                name: a.name,
             })
             .collect()
     }
@@ -131,7 +177,7 @@ impl Accounts {
                 None => return Err("enter the password".into()),
             },
         };
-        all.push(Account { name: name.into(), host: host.into(), port, user: user.into(), password, smtp_host, smtp_port, address });
+        all.push(Account { name: name.into(), host: host.into(), port, user: user.into(), password, smtp_host, smtp_port, address, ..Default::default() });
         all.sort_by(|a, b| a.name.cmp(&b.name));
         self.write(all)
     }
@@ -157,7 +203,55 @@ impl Accounts {
         self.write(all)
     }
 
+    /// Add or replace an account that signs in with a provider. A changed
+    /// registration forgets the sign-in; an empty secret keeps the stored one.
+    pub fn save_signed(&mut self, name: &str, provider: Provider, client_id: &str, client_secret: Option<&str>, tenant: &str) -> Result<(), String> {
+        let (name, client_id, tenant) = (name.trim(), client_id.trim(), tenant.trim());
+        if name.is_empty() || client_id.is_empty() {
+            return Err("an account needs a name and the client ID of your app registration".into());
+        }
+        if !tenant.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')) {
+            return Err("the directory is an ID or a domain name".into());
+        }
+        let mut all = self.all();
+        let old = all.iter().position(|a| a.name == name).map(|i| all.remove(i));
+        let same = old.as_ref().filter(|o| o.provider == provider && o.client_id == client_id && o.tenant == tenant);
+        let secret = match client_secret.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(new) => new.to_string(),
+            None => same.map_or_else(String::new, |o| o.client_secret.clone()),
+        };
+        let kept = same.filter(|o| o.client_secret == secret);
+        let host = match provider {
+            Provider::Microsoft => "Microsoft",
+            _ => "Google",
+        };
+        all.push(Account {
+            name: name.into(),
+            provider,
+            client_id: client_id.into(),
+            client_secret: secret,
+            tenant: tenant.into(),
+            host: host.into(),
+            user: kept.map_or_else(String::new, |o| o.user.clone()),
+            refresh_token: kept.map_or_else(String::new, |o| o.refresh_token.clone()),
+            service: old.as_ref().and_then(|o| o.service.clone()),
+            ..Default::default()
+        });
+        all.sort_by(|a, b| a.name.cmp(&b.name));
+        self.attempts.remove(name);
+        self.write(all)
+    }
+
+    /// Change a stored account.
+    pub fn update(&mut self, name: &str, change: impl FnOnce(&mut Account)) -> Result<(), String> {
+        let mut all = self.all();
+        let account = all.iter_mut().find(|a| a.name == name).ok_or_else(|| format!("no mail account named '{name}'"))?;
+        change(account);
+        self.write(all)
+    }
+
     pub fn delete(&mut self, name: &str) -> Result<(), String> {
+        self.attempts.remove(name);
         let mut all = self.all();
         all.retain(|a| a.name != name);
         self.write(all)
@@ -370,7 +464,7 @@ fn people(list: Option<mail_parser::AddressList>) -> String {
         .join(", ")
 }
 
-fn describe(uid: u64, unread: bool, raw: &[u8]) -> Value {
+pub(super) fn describe(uid: u64, unread: bool, raw: &[u8]) -> Value {
     let parsed = mail_parser::MessageParser::default().parse(raw);
     let Some(message) = parsed else { return json!({ "uid": uid, "unread": unread, "subject": "(unreadable)" }) };
     let body = message.body_text(0).map(|t| t.trim().chars().take(MAX_TEXT).collect::<String>());
@@ -417,6 +511,67 @@ fn read(account: &Account, filter: &Filter, today: i64) -> Result<Vec<Value>, St
     Ok(messages)
 }
 
+/// An access token for a signed-in account, keeping a renewed sign-in.
+pub(super) fn access(env: &dyn HostEnv, account: &Account) -> Result<String, String> {
+    let mut cache = None;
+    env.with_app_state(&mut |state| cache = Some(state.mail.lock().expect("mail mutex poisoned").tokens.clone()));
+    // asked without holding the accounts: it may take a while
+    let (token, renewed) = cache.ok_or("no application state")?.access(account)?;
+    if let Some(renewed) = renewed {
+        let mut saved = Ok(());
+        env.with_app_state(&mut |state| {
+            saved = state.mail.lock().expect("mail mutex poisoned").update(&account.name, |a| a.refresh_token = renewed.clone());
+        });
+        saved?;
+    }
+    Ok(token)
+}
+
+/// Sign in to an account: returns the address for the browser. The answer is
+/// waited for in the background; the account list says how it went.
+pub fn sign_in(accounts: Arc<Mutex<Accounts>>, name: &str) -> Result<String, String> {
+    let account = {
+        let mut mail = accounts.lock().expect("mail mutex poisoned");
+        let account = mail.find(name)?;
+        if account.provider == Provider::Imap {
+            return Err("this account uses a password".into());
+        }
+        if mail.attempts.get(&account.name) == Some(&None) {
+            return Err("a sign-in to this account is already waiting in the browser".into());
+        }
+        mail.attempts.insert(account.name.clone(), None);
+        account
+    };
+    let pending = super::oauth::begin(&account).inspect_err(|_| {
+        accounts.lock().expect("mail mutex poisoned").attempts.remove(&account.name);
+    })?;
+    let url = pending.url.clone();
+    std::thread::spawn(move || {
+        // deleting or saving the account drops the attempt
+        let dropped = || accounts.lock().expect("mail mutex poisoned").attempts.get(&account.name) != Some(&None);
+        let outcome = pending.finish(&account, dropped).and_then(|tokens| {
+            let refresh = tokens.refresh.ok_or("the provider gave no lasting sign-in")?;
+            let api = super::oauth::endpoints(&account).api;
+            let user = super::cloud_mail::who(&account, &api, &tokens.access)?;
+            Ok((refresh, user))
+        });
+        if !dropped() {
+            let mut mail = accounts.lock().expect("mail mutex poisoned");
+            let saved = outcome.and_then(|(refresh, user)| {
+                mail.update(&account.name, |a| {
+                    a.refresh_token = refresh;
+                    a.user = user;
+                })
+            });
+            match saved {
+                Ok(()) => mail.attempts.remove(&account.name),
+                Err(problem) => mail.attempts.insert(account.name.clone(), Some(problem)),
+            };
+        }
+    });
+    Ok(url)
+}
+
 pub fn search(env: &dyn HostEnv, params: &Value) -> Result<Value, String> {
     let filter: Filter = serde_json::from_value(params.clone()).map_err(|e| format!("invalid mail filter: {e}"))?;
     let mut found: Result<Account, String> = Err("no application state".into());
@@ -426,13 +581,27 @@ pub fn search(env: &dyn HostEnv, params: &Value) -> Result<Value, String> {
     let account = found?;
     require(
         env,
-        Grant::Mail { account: account.name.clone(), server: format!("{}@{}:{}", account.user, account.host, account.port) },
+        Grant::Mail {
+            account: account.name.clone(),
+            server: match account.provider {
+                Provider::Imap => format!("{}@{}:{}", account.user, account.host, account.port),
+                _ => format!("{}@{}", account.user, account.host),
+            },
+        },
         format!("read the mail of '{}' ({} at {})", account.name, account.user, account.host),
     )?;
     let today = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| (d.as_secs() / 86_400) as i64);
-    Ok(json!({ "messages": read(&account, &filter, today)? }))
+    let messages = match account.provider {
+        Provider::Imap => read(&account, &filter, today)?,
+        _ => {
+            let token = access(env, &account)?;
+            let api = super::oauth::endpoints(&account).api;
+            super::cloud_mail::search(&account, &api, &token, &filter, today)?
+        }
+    };
+    Ok(json!({ "messages": messages }))
 }
 
 #[cfg(test)]

@@ -915,6 +915,137 @@ mod tests {
         assert!(!session.document().to_string().contains("pw-secret"));
     }
 
+    /// Stands in for a provider: its token address and its mail interface.
+    fn stand_in_provider() -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::Read;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (sent, received) = std::sync::mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0; 4096];
+                loop {
+                    let n = stream.read(&mut buffer).unwrap();
+                    request.extend_from_slice(&buffer[..n]);
+                    let text = String::from_utf8_lossy(&request);
+                    let Some(end) = text.find("\r\n\r\n") else { continue };
+                    let length: usize = text
+                        .lines()
+                        .find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap()))
+                        .unwrap_or(0);
+                    if n == 0 || request.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+                let request = String::from_utf8_lossy(&request).into_owned();
+                sent.send(request.clone()).unwrap();
+                let line = request.lines().next().unwrap().to_string();
+                let mail = "From: Ana <ana@example.com>\r\nSubject: Quarterly figures\r\n\r\nThe figures are ready.\r\n";
+                let body = if line.starts_with("POST /token") {
+                    json!({ "access_token": "at-secret", "refresh_token": "rt-secret", "expires_in": 3600 }).to_string()
+                } else if line.contains("/users/me/profile") {
+                    json!({ "emailAddress": "me@gmail.example" }).to_string()
+                } else if line.contains("/me/mailFolders/inbox/messages") {
+                    json!({ "value": [{ "id": "AAMk1", "subject": "Quarterly figures", "isRead": false, "receivedDateTime": "2026-11-30T08:00:00Z",
+                        "from": { "emailAddress": { "name": "Ana", "address": "ana@example.com" } }, "toRecipients": [], "body": { "content": "The figures are ready." } }] }).to_string()
+                } else if line.contains("/v1.0/me/sendMail") {
+                    String::new()
+                } else if line.contains("/v1.0/me") {
+                    json!({ "mail": "me@outlook.example" }).to_string()
+                } else if line.contains("/messages/send") {
+                    json!({ "id": "sent1" }).to_string()
+                } else if line.contains("/messages/abc") {
+                    use base64::Engine;
+                    json!({ "labelIds": ["INBOX", "UNREAD"], "raw": base64::engine::general_purpose::URL_SAFE.encode(mail) }).to_string()
+                } else {
+                    json!({ "messages": [{ "id": "abc" }] }).to_string()
+                };
+                let status = if line.contains("sendMail") { "202 Accepted" } else { "200 OK" };
+                write!(stream, "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        (base, received)
+    }
+
+    #[test]
+    fn signed_in_accounts_read_and_send_through_their_provider() {
+        use std::io::Read;
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        for (provider, user) in [("google", "me@gmail.example"), ("microsoft", "me@outlook.example")] {
+            let (base, received) = stand_in_provider();
+            let session = Session::open(None, Duration::from_secs(20)).unwrap();
+            // never the real user's account file
+            session.state.mail.lock().unwrap().store = None;
+            session
+                .run("mail.account.save", json!({ "name": "work", "provider": provider, "clientId": "client-1", "clientSecret": "cs-secret" }))
+                .unwrap();
+            session.state.mail.lock().unwrap().update("work", |a| a.service = Some(base.clone())).unwrap();
+            let url = session.run("mail.account.signin", json!({ "name": "work" })).unwrap()["url"].as_str().unwrap().to_string();
+            let url = url::Url::parse(&url).unwrap();
+            let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+            let back = url::Url::parse(&query["redirect_uri"]).unwrap();
+            let visit = |path: String| {
+                let mut stream = std::net::TcpStream::connect(("127.0.0.1", back.port().unwrap())).unwrap();
+                write!(stream, "GET {path} HTTP/1.1\r\nhost: localhost\r\n\r\n").unwrap();
+                let mut answer = String::new();
+                stream.read_to_string(&mut answer).unwrap();
+                answer
+            };
+            // a request without the right state changes nothing
+            assert!(visit("/?code=evil&state=wrong".into()).starts_with("HTTP/1.1 404"));
+            assert!(visit(format!("/?code=the-code&state={}", query["state"])).contains("Signed in"));
+            let listed = || session.run("mail.account.list", json!({})).unwrap();
+            let wait_for = |what: &dyn Fn() -> bool| {
+                let deadline = Instant::now() + Duration::from_secs(20);
+                while !what() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                assert!(what(), "{provider}: {} {}", listed(), session.script_output());
+            };
+            wait_for(&|| listed()[0]["signedIn"] == true);
+            assert_eq!(listed()[0]["user"], user);
+            assert!(!listed().to_string().contains("secret"), "{}", listed());
+            let exchange = received.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(exchange.contains("code=the-code") && exchange.contains("code_verifier="), "{exchange}");
+            assert_eq!(exchange.contains("client_secret=cs-secret"), provider == "google");
+
+            let place = |key: &str| {
+                let prototype = session.run("prototype.library.import", json!({ "key": key })).unwrap()["prototypeId"].clone();
+                session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone()
+            };
+            let allow = || {
+                wait_for(&|| !session.state.permissions.lock().unwrap().list().pending.is_empty());
+                let grant = session.state.permissions.lock().unwrap().list().pending[0].grant.clone();
+                session.run("permission.grant", json!({ "grant": grant })).unwrap();
+            };
+            place("email");
+            allow();
+            wait_for(&|| session.script_output().to_string().contains("Quarterly figures"));
+            let send = place("send-email");
+            session.run("prototype.slot.set", json!({ "instanceId": send, "key": "text", "value": "The list" })).unwrap();
+            session.run("prototype.property.set", json!({ "instanceId": send, "key": "to", "value": "ben@example.com" })).unwrap();
+            session.run("prototype.property.set", json!({ "instanceId": send, "key": "run", "value": 1000 })).unwrap();
+            allow();
+            wait_for(&|| session.script_output().to_string().contains("sent to ben@example.com"));
+            let requests: Vec<String> = received.try_iter().collect();
+            let all = requests.join("\n");
+            assert!(all.contains("Bearer at-secret"), "{all}");
+            let sent = requests.iter().find(|r| r.contains("/messages/send") || r.contains("/sendMail")).unwrap();
+            if provider == "google" {
+                assert!(sent.contains("\"raw\""), "{sent}");
+            } else {
+                assert!(sent.contains("ben@example.com") && sent.contains("The list"), "{sent}");
+            }
+            let document = session.document().to_string();
+            assert!(!document.contains("secret") && !session.script_output().to_string().contains("-secret"));
+        }
+    }
+
     /// A tiny IMAP server for one mailbox with one message.
     fn stand_in_mailbox() -> (u16, std::sync::mpsc::Receiver<String>) {
         use std::io::{BufRead, BufReader, Read};

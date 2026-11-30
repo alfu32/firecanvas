@@ -12,7 +12,7 @@ const NAMES: Record<Exclude<Tone, "shape">, string[]> = {
   edit: ["input", "output", "select-set", "adjust", "configure", "transform", "property", "property-add", "slot-value", "rename", "plus", "duplicate", "copy", "select-all", "to-front", "to-back", "link", "unlink", "drag", "crosshair"],
   remove: ["stop", "delete-prototype", "delete-object", "database-delete", "shield-off", "shield-minus", "trash", "delete", "close", "x", "error"],
   object: ["component-add", "new-prototype", "library", "library-add", "prototype-list", "prototype-save", "tree", "add-child", "edit-exit", "play", "prototype", "prototype-new", "from-selection", "edit-in-place", "explode", "script", "components"],
-  data: ["database-save", "mail", "mail-list", "mail-save", "mail-delete", "ai", "ai-list", "ai-save", "ai-delete", "api-key", "api-key-list", "api-key-save", "api-key-delete", "database-test", "database-add", "shield-check", "screenshot", "database", "key", "shield", "refresh", "table", "image"],
+  data: ["database-save", "mail", "mail-list", "mail-save", "mail-delete", "ai", "ai-list", "ai-save", "ai-delete", "api-key", "mail-signin", "api-key-list", "api-key-save", "api-key-delete", "database-test", "database-add", "shield-check", "screenshot", "database", "key", "shield", "refresh", "table", "image"],
   stream: [
     "interval", "switch", "map", "filter", "scan", "take", "skip", "distinct", "pairwise", "buffer",
     "delay", "debounce", "throttle", "duplicate", "log", "merge", "zip", "combine-latest",

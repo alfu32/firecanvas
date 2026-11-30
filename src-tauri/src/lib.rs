@@ -87,6 +87,7 @@ pub fn run() {
             commands::prototype_explode,
             // the location picker's map (D-041)
             map::map_tile,
+            commands::open_sign_in,
             map::map_search,
             map::map_reverse,
         ])

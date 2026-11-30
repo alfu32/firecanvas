@@ -14,7 +14,7 @@ only through what you set up or run in your documents.
 | Data | Where |
 |---|---|
 | Documents (`.fcx`) | Where you save them. They hold your drawings, object scripts and property values, database connection definitions, permissions asked for, places you picked, and results objects keep, such as AI answers and snapshots. Check a document before you share it |
-| AI keys, mail passwords and web service keys | `ai-accounts.json`, `mail-accounts.json` and `api-keys.json` in the application's settings folder, readable by your user account only on Linux and macOS. They are not written into documents. They are stored unencrypted |
+| AI keys, mail passwords and sign-ins, and web service keys | `ai-accounts.json`, `mail-accounts.json` and `api-keys.json` in the application's settings folder, readable by your user account only on Linux and macOS. They are not written into documents. They are stored unencrypted |
 | Permissions you granted | `permissions.json` in the settings folder, per document path |
 | Recent files, theme, icon style, shortcuts | The application's local web storage |
 | Map tiles you looked at | Your cache folder, kept to avoid fetching them again |
@@ -50,6 +50,12 @@ below, a document first asks your permission:
   the web* the provider also searches for what the task needs, which can include
   what the input says, such as your location. That provider's
   terms and privacy policy apply, and it may charge you.
+- **Gmail and Microsoft accounts**: you sign in on the provider's own page, with
+  your own app registration. FireCanvas keeps the resulting token on your
+  computer and uses it to read the folder an email box names and to send what a
+  send box is given. Mail goes between your computer and Google or Microsoft;
+  the publisher receives nothing. Their privacy policies apply. You can withdraw
+  access in your Google or Microsoft account settings.
 - **Sending email**: the subject, text and attachments you connect go to the
   recipients you enter, through your mail provider's server. Those recipients may
   be third parties.

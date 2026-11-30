@@ -394,9 +394,21 @@ pub struct ApiKeyArgs {
 #[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
 pub struct MailAccountArgs {
     pub name: String,
+    /// `imap` (default, with a password), `google` or `microsoft` (signed in).
+    pub provider: Option<String>,
+    /// The client ID of your app registration (signed-in accounts).
+    #[serde(rename = "clientId")]
+    pub client_id: Option<String>,
+    /// Google's client secret; omit to keep the stored one.
+    #[serde(rename = "clientSecret")]
+    pub client_secret: Option<String>,
+    /// Microsoft directory ID or domain; empty: any account.
+    pub tenant: Option<String>,
     /// The IMAP server (TLS).
+    #[serde(default)]
     pub host: String,
     pub port: Option<u16>,
+    #[serde(default)]
     pub user: String,
     /// Password or app password; omit to keep the stored one.
     pub password: Option<String>,
@@ -785,6 +797,13 @@ pub fn registry() -> &'static [Command] {
                 icon: "mail-save".into(),
                 category: "Data".into(),
                 args: serde_json::to_value(schema_for!(MailAccountArgs)).expect("MailAccountArgs schema"),
+            },
+            Command {
+                id: "mail.account.signin".into(),
+                title: "Sign in to a mail account".into(),
+                icon: "mail-signin".into(),
+                category: "Data".into(),
+                args: serde_json::to_value(schema_for!(AiAccountNameArgs)).expect("AiAccountNameArgs schema"),
             },
             Command {
                 id: "mail.account.delete".into(),
