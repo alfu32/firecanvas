@@ -50,7 +50,8 @@ first, then the code. Architecture & milestone definitions live in
 ## In progress / half-done
 
 - v0.15.0: line end handles (#9), compact menu tables (#126), macOS signing
-  (#74), listing (#112). Next: #127 email the menu (.ics) and shopping list.
+  (#74), listing (#112). Next: #127 email the menu (.ics) and shopping list,
+  then #129 Gmail and #130 Exchange sign-in (D-045), then #128 web export.
 - 2026-11-30: line end handles (#9) and macOS signing (#74) committed; signing
   is being verified by a workflow test run. Next: refresh the store listing
   with the newest features (#112), then release v0.14.1.
