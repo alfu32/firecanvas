@@ -9,21 +9,23 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.17.0)
+## In this release (v0.18.0)
 
-- **Screenshot** (Home ▸ Draw): pick one of your open windows from a grid or
-  list with previews; its picture goes on the canvas and is saved with the
-  document. On Wayland use the system dialog offered in the picker.
-- Tested on a virtual Linux (X11) display only; Windows, macOS, Wayland and a
-  real desktop are untried.
+- **Web app export:** *Web app* (next to Export) saves your drawing and its
+  objects as one HTML file that runs in a browser, without a server. Visitors
+  type their own keys. The file contains your document's data: check it before
+  sharing.
+- Not in the web app yet: mail, Google or Microsoft sign-in, spreadsheet files,
+  local files and databases. Tried in Chrome; AI requests from the page and
+  other browsers are untried.
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
 reach the runtime's own file and process APIs, including the files that hold
 your AI keys, API keys, mail passwords and mail sign-ins. Open only documents
-whose scripts you trust. This applies to `firecanvas run` and `--mcp` too: an
-agent connected over MCP can write and run scripts, so it can run any code as
-you. Connect only agents you trust with your account.
+and web apps whose scripts you trust. This applies to `firecanvas run` and
+`--mcp` too: an agent connected over MCP can write and run scripts, so it can
+run any code as you. Connect only agents you trust with your account.
 
 **Not available yet:** capturing a rectangle, circle or freehand screen area.
 
