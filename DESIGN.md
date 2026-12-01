@@ -1043,3 +1043,11 @@ green check for 1.4 s after it finishes, nothing otherwise
 the backend counts capability calls in flight per script id
 (`ScriptFrameState.busy`, sent with `script-frames`); in the web export the
 engine's running flag is used.
+
+### Zoom and pan painting (D-052)
+
+`syncCamera` keeps the newest camera in a ref and commits it to React state once
+per animation frame, so a burst of wheel events costs one render and one paint.
+While painting, `setCullView` gives `drawEntity` the viewport; rect, ellipse,
+path, line and ink entities outside it (plus a margin for strokes and arrow
+heads) are skipped. The export paints with no viewport set, so nothing is cut.

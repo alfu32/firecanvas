@@ -16,6 +16,7 @@ import type { DrawCmd, Entity } from "@/types";
 import type { Cam, AnyHandle } from "./editing";
 import { handleScreenPositions, worldToScreen } from "./editing";
 import { lineEnds } from "./lineEnds";
+import { entityLocalBounds } from "./instances";
 import { entityCenter, rotateAround, entityPoints, type WorldPoint } from "./hittest";
 import type { Curve } from "./ports";
 
@@ -131,8 +132,39 @@ export function drawGrid(
 
 // ------------------------------------------------------------------ entity
 
+/**
+ * Viewport (CSS px) outside which simple entities are not painted. Set by the
+ * canvas view around its paint, null otherwise (exports paint everything).
+ */
+let cullView: { w: number; h: number } | null = null;
+export function setCullView(view: { w: number; h: number } | null) {
+  cullView = view;
+}
+
+const CULLABLE = new Set(["Rect", "Ellipse", "Path", "Line", "Ink"]);
+// world bounds per entity object: independent of the camera, so computed once
+const boundsCache = new WeakMap<Entity, [number, number, number, number]>();
+
+/** True when a simple entity lies wholly outside the viewport. */
+export function isCulled(e: Entity, cam: Cam): boolean {
+  if (!cullView || !CULLABLE.has(e.kind)) return false;
+  let b = boundsCache.get(e);
+  if (!b) {
+    b = entityLocalBounds(e);
+    boundsCache.set(e, b);
+  }
+  // margin: stroke, arrow heads and line caps
+  const m = 48 + e.style.stroke_width * cam.zoom;
+  const x0 = (b[0] + cam.pan_x) * cam.zoom;
+  const y0 = (b[1] + cam.pan_y) * cam.zoom;
+  const x1 = (b[2] + cam.pan_x) * cam.zoom;
+  const y1 = (b[3] + cam.pan_y) * cam.zoom;
+  return x1 < -m || y1 < -m || x0 > cullView.w + m || y0 > cullView.h + m;
+}
+
 /** Rotation-aware entity painting (transform around the bounds center). */
 export function drawEntity(ctx: CanvasRenderingContext2D, e: Entity, cam: Cam) {
+  if (isCulled(e, cam)) return;
   ctx.save();
   ctx.globalAlpha = e.style.opacity;
 

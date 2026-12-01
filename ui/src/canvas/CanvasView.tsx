@@ -88,6 +88,7 @@ import {
   drawPort,
   drawScriptErrorBadge,
   drawSelectionOverlay,
+  setCullView,
   type HotspotHandle,
 } from "./draw";
 import {
@@ -382,7 +383,10 @@ export function CanvasView({
   const dragRef = useRef<Drag | null>(null);
   const spaceRef = useRef(false);
   const cameraRef = useRef(camera);
-  cameraRef.current = camera;
+  // a camera waiting for the next animation frame is newer than the state
+  const pendingCamera = useRef<typeof camera | null>(null);
+  const cameraFrame = useRef(0);
+  if (!pendingCamera.current) cameraRef.current = camera;
 
   // ---- initial + backend-driven camera sync (skipped during gestures)
   useEffect(() => {
@@ -676,6 +680,7 @@ export function CanvasView({
     ctx.fillRect(0, 0, w, h);
 
     drawGrid(ctx, camera, w, h, snap ? SNAP_GRID : null);
+    setCullView({ w, h });
 
     const docEntities = snapshot?.document.entities ?? [];
     const selection = snapshot?.selection ?? [];
@@ -714,7 +719,7 @@ export function CanvasView({
     const painted = activeEntities.map(applyPreview).map(paths.preview);
     for (const e of painted) {
       // a scripted entity's own frame replaces the placeholder box
-      if (e.kind === "Scripted" && snapshot?.script_frames?.some((f) => f.entity_id === e.id && f.draw?.length)) continue;
+      if (e.kind === "Scripted" && (frameByEntity.get(e.id)?.draw?.length ?? 0) > 0) continue;
       if (e.id === textEdit?.id) continue; // the text box on top shows it
       drawEntity(ctx, e, camera);
     }
@@ -907,6 +912,7 @@ export function CanvasView({
     if (tool === "insert" && insertPrototype && insertCursor) {
       drawInsertPreview(ctx, insertPrototype.drawing ?? [], insertCursor, camera, dashPhase);
     }
+    setCullView(null);
     screen.setTransform(1, 0, 0, 1, 0, 0);
     screen.drawImage(buffer, 0, 0);
   }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag, textEdit, handleBox, surface, paths.version, activityTick, activity]);
@@ -915,7 +921,18 @@ export function CanvasView({
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncCamera = useCallback((cam: typeof camera) => {
     cameraDirty.current = true;
-    setCamera(cam);
+    // many wheel/pointer events can arrive per frame: keep the newest camera
+    // and render once per animation frame (#135)
+    cameraRef.current = cam;
+    pendingCamera.current = cam;
+    if (!cameraFrame.current) {
+      cameraFrame.current = requestAnimationFrame(() => {
+        cameraFrame.current = 0;
+        const next = pendingCamera.current;
+        pendingCamera.current = null;
+        if (next) setCamera(next);
+      });
+    }
     if (cameraTimer.current) clearTimeout(cameraTimer.current);
     cameraTimer.current = setTimeout(() => {
       cameraDirty.current = false;
