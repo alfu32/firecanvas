@@ -1005,6 +1005,7 @@ fn execute_host_call(me: &Supervisor, m: &HostCallMsg) {
     if m.capability != Capability::Model {
         let me = me.clone();
         let m = m.clone();
+        set_busy(&me, &m.script_id, 1);
         std::thread::spawn(move || {
             let name = capability_name(m.capability);
             let outcome = if m.capability == Capability::Memory {
@@ -1028,6 +1029,7 @@ fn execute_host_call(me: &Supervisor, m: &HostCallMsg) {
             if let Err(e) = me.inner.send(&BackendMessage::HostCallResult(reply)) {
                 log(&format!("cannot reply to host_call {}: {e}", m.id));
             }
+            set_busy(&me, &m.script_id, -1);
         });
         return;
     }
@@ -1068,6 +1070,23 @@ fn execute_host_call(me: &Supervisor, m: &HostCallMsg) {
                 }
             }
         }
+    }
+}
+
+/// Count one more (`+1`) or one fewer (`-1`) long-running operation for a
+/// script id and tell the front-end (`script-frames`), which shows a loader
+/// while the count is above zero.
+fn set_busy(me: &Supervisor, script_id: &str, delta: i32) {
+    let mut payload: Option<Value> = None;
+    me.env().with_app_state(&mut |state| {
+        let mut frames = state.script_frames.lock().expect("frames mutex poisoned");
+        let entry = frames.entry(script_id.to_string()).or_default();
+        entry.script_id = script_id.to_string();
+        entry.busy = (entry.busy as i64 + delta as i64).max(0) as u32;
+        payload = Some(serde_json::to_value(&*entry).expect("ScriptFrameState serializes"));
+    });
+    if let Some(payload) = payload {
+        me.env().emit("script-frames", payload);
     }
 }
 

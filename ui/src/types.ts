@@ -228,6 +228,8 @@ export interface ScriptFrameState {
   /** Host-side structural-diff verdict (D-010). */
   last_changed: boolean;
   error?: ScriptErrorState | null;
+  /** Long-running asynchronous operations in flight for this object. */
+  busy?: number;
 }
 
 // --------------------------------------------------- script drawables (core)

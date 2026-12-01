@@ -3,6 +3,7 @@
  * properties of the object clicked, and the visitor's keys.
  */
 
+import { ActivityTracker, drawActivityBadge } from "../canvas/activity";
 import { CANVAS_BG, drawEntity, drawLink, drawPlacedCmds } from "../canvas/draw";
 import {
   anchorOffset,
@@ -85,6 +86,7 @@ let selected: number | null = null;
 /** What a report is limited to: shift+click adds and removes. */
 const picked = new Map<string, { kind: "object" | "drawing"; id: number; box: BBox }>();
 let queued = false;
+const activity = new ActivityTracker();
 const redraw = () => {
   if (queued) return;
   queued = true;
@@ -150,7 +152,19 @@ function paint() {
     const bend = Math.max(40, Math.abs(to.x - from.x) / 2);
     drawLink(ctx, [[from.x, from.y], [from.x + bend, from.y], [to.x - bend, to.y], [to.x, to.y]], camera);
   }
+  const now = performance.now();
   for (const occ of placed) {
+    const key = String(occ.instanceId);
+    activity.set(key, engine.isBusy(occ.instanceId), now);
+    if (occ.bbox) {
+      drawActivityBadge(
+        ctx,
+        { x: (occ.bbox.x + camera.pan_x) * camera.zoom, y: (occ.bbox.y + camera.pan_y) * camera.zoom, w: occ.bbox.w * camera.zoom },
+        activity.state(key, now),
+        now,
+        activity.fade(key, now),
+      );
+    }
     const error = engine.shown.get(occ.instanceId)?.error;
     if (error && occ.bbox) {
       ctx.fillStyle = "#b91c1c";
@@ -173,6 +187,7 @@ function paint() {
       ctx.stroke();
     }
   }
+  if (activity.animating(now)) redraw();
 }
 
 function handles(occ: ResolvedOccurrence) {

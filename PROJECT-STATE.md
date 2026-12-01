@@ -155,6 +155,12 @@ path inside a prototype drawing, exporting one).
 
 ## Session log (newest first)
 
+- **2026-12-02:** activity indicators on boxes (D-051): spinner while an object
+  has a capability call (request, file, query, mail, AI) in flight, green
+  check on finish, quiet otherwise; same in the web export. Uncommitted at
+  this entry; checked with `bun test` (77) and a UI build; **not yet seen on
+  screen** in the app or an exported page.
+
 - **2026-11-29 (later):** new icon (#105), v0.5.0 released, snap uploaded to
   edge; script errors reach their object and mark the source line (#31);
   go-to-definition (#30, #28 verified).

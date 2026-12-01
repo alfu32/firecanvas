@@ -1033,3 +1033,13 @@ struct Command {
   (§5); component templates fill in commented/sample/mandatory stubs
   (§5); icon sheet for all buttons (§4.1); UI-agnostic command registry
   serving buttons, command panel, MCP and headless invocation (§8.1).
+
+### Activity indicators
+
+An object that waits on a long-running asynchronous operation shows a small
+badge at its top-right corner: a spinning ring once it has waited 200 ms, a
+green check for 1.4 s after it finishes, nothing otherwise
+(`ui/src/canvas/activity.ts`, shared by the app and the web export). In the app
+the backend counts capability calls in flight per script id
+(`ScriptFrameState.busy`, sent with `script-frames`); in the web export the
+engine's running flag is used.

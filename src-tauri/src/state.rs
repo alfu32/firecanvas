@@ -157,6 +157,14 @@ pub struct ScriptFrameState {
     /// Current failure state, if any (error badge).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<ScriptErrorState>,
+    /// Long-running asynchronous operations (requests, files, queries, mail,
+    /// AI) this object has in flight; the canvas shows a loader while > 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub busy: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Snapshot handed to the front-end for painting (`document.get`).

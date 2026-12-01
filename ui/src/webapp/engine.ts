@@ -181,6 +181,11 @@ export class Engine {
     for (const item of this.running.values()) clearInterval(item.timer);
   }
 
+  /** Whether an object is running now (the page shows a loader). */
+  isBusy(id: number): boolean {
+    return this.running.get(id)?.busy ?? false;
+  }
+
   has(id: number): boolean {
     return this.running.has(id);
   }
@@ -363,6 +368,7 @@ export class Engine {
       return;
     }
     item.busy = true;
+    this.changed();
     const before = JSON.stringify(item.outputs);
     try {
       const script = this.script(item.proto);
