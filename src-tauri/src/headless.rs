@@ -820,6 +820,77 @@ mod tests {
         std::fs::remove_dir_all(folder).ok();
     }
 
+    #[test]
+    fn a_table_file_inserts_updates_and_never_appends_twice() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("fc-upsert-e2e-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let data = folder.join("stock.csv");
+        std::fs::write(&data, "item,qty,price\nDesk,2,10.50\n").unwrap();
+        let file = folder.join("doc.fcx");
+        let text = || std::fs::read_to_string(&data).unwrap();
+        let wait_for = |session: &Session, what: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !what() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(what(), "{}\n{}", text(), session.script_output());
+        };
+        let pending = |session: &Session| session.state.permissions.lock().unwrap().list().pending;
+        let allow = |session: &Session, verb: &str| {
+            wait_for(session, &|| pending(session).iter().any(|r| r.label.starts_with(verb)));
+            let grant = pending(session).into_iter().find(|r| r.label.starts_with(verb)).unwrap().grant;
+            session.run("permission.grant", json!({ "grant": grant })).unwrap();
+        };
+        // several refreshes of the box
+        let settle = || std::thread::sleep(Duration::from_millis(3500));
+        {
+            let session = Session::open(None, Duration::from_secs(20)).unwrap();
+            // grants of this test never reach the user's own file
+            session.state.permissions.lock().unwrap().store = None;
+            let place = |key: &str| {
+                let prototype = session.run("prototype.library.import", json!({ "key": key })).unwrap()["prototypeId"].clone();
+                session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone()
+            };
+            let set = |id: &Value, key: &str, value: &str| {
+                session.run("prototype.property.set", json!({ "instanceId": id, "key": key, "value": value })).unwrap();
+            };
+            let (source, target) = (place("table-parse"), place("table-file"));
+            set(&source, "content", "item,qty\nDesk,5\nLamp,2");
+            set(&target, "file", &data.display().to_string());
+            set(&target, "key", "item");
+            session.run("link.create", json!({ "from": { "instance": source, "slot": "rows" }, "to": { "instance": target, "slot": "records" } })).unwrap();
+            allow(&session, "read files in");
+            allow(&session, "write files in");
+            // Desk is updated in the supplied column only, Lamp is added
+            wait_for(&session, &|| text() == "item,qty,price\nDesk,5,10.50\nLamp,2,\n");
+            set(&source, "content", "item,qty\nLamp,3");
+            wait_for(&session, &|| text() == "item,qty,price\nDesk,5,10.50\nLamp,3,\n");
+            // without a key: added once, however often the box runs
+            set(&target, "key", "");
+            set(&source, "content", "item,qty\nMug,1");
+            let added = "item,qty,price\nDesk,5,10.50\nLamp,3,\nMug,1,\n";
+            wait_for(&session, &|| text() == added);
+            set(&source, "content", "item,qty\nMug,1\n");
+            settle();
+            assert_eq!(text(), added);
+            wait_for(&session, &|| session.script_output().to_string().contains("wrote 1 new"));
+            session.run("document.save", json!({ "path": file.display().to_string() })).unwrap();
+        }
+        let added = text();
+        let session = Session::open(file.to_str(), Duration::from_secs(20)).unwrap();
+        session.state.permissions.lock().unwrap().store = None;
+        allow(&session, "read files in");
+        wait_for(&session, &|| session.script_output().to_string().contains("3 rows") || session.script_output().to_string().contains("4 rows"));
+        settle();
+        assert_eq!(text(), added, "opening the document writes nothing");
+        assert!(!pending(&session).iter().any(|r| r.label.starts_with("write")), "no write was even tried");
+        std::fs::remove_dir_all(folder).ok();
+    }
+
     /// Stands in for Claude: the first answer pauses, as a search may.
     fn stand_in_claude() -> (String, std::sync::mpsc::Receiver<String>) {
         use std::io::Read;

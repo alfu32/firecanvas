@@ -28,6 +28,7 @@ import { Icon } from "@/components/Icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PropEditor } from "@/components/PropEditor";
+import { columnsOf } from "@/components/reference";
 import {
   Tooltip,
   TooltipContent,
@@ -191,7 +192,14 @@ export function InstanceEditor({
         </div>
       </Section>
 
-      {prototype && <InstanceProperties instance={instance} prototype={prototype} onCommandRun={onCommandRun} />}
+      {prototype && (
+        <InstanceProperties
+          instance={instance}
+          prototype={prototype}
+          columns={columnsOf(snapshot?.slot_values?.[String(instance.id)]?.outputs)}
+          onCommandRun={onCommandRun}
+        />
+      )}
 
       {prototype && (prototype.slots?.length ?? 0) > 0 && (
         <InstanceSlots
@@ -222,10 +230,12 @@ export function InstanceEditor({
 function InstanceProperties({
   instance,
   prototype,
+  columns,
   onCommandRun,
 }: {
   instance: InstanceNode;
   prototype: PrototypeSummary;
+  columns: string[];
   onCommandRun: () => void;
 }) {
   const properties = (prototype.properties ?? []) as PrototypeProperty[];
@@ -266,7 +276,7 @@ function InstanceProperties({
                 </span>
               )}
             </div>
-            <PropEditor prop={prop} value={value} onCommit={commit} />
+            <PropEditor prop={prop} value={value} onCommit={commit} columns={columns} />
           </div>
         );
       })}

@@ -1,5 +1,5 @@
-//! `table` — rows and columns. Reading files and parsing content runs in the
-//! backend; select, filter and join are plain functions over rows (objects
+//! `table` — rows and columns. Reading and writing files and parsing content
+//! runs in the backend; select, filter and join are plain functions over rows (objects
 //! whose keys are the column names).
 
 import { hostCall } from "./bridge.ts";
@@ -248,6 +248,22 @@ export function join(left: unknown, right: unknown, on: unknown, type: JoinType 
   return out;
 }
 
+export interface Upserted {
+  inserted: number;
+  updated: number;
+  unchanged: number;
+  /** The file was replaced; false when it already said all of this. */
+  written: boolean;
+}
+
+/**
+ * Insert or update records in a CSV or TSV file: with `key` (column names) a
+ * record updates the row with the same values, else it is added.
+ */
+export function upsert(path: string, records: unknown, options: TableOptions & { key?: string | string[] } = {}): Promise<Upserted> {
+  return hostCall("table", "upsert", { path, records, options }, 60_000) as Promise<Upserted>;
+}
+
 /** A file in a folder the user allowed. */
 export function read(path: string, options: TableOptions = {}): Promise<Table> {
   return hostCall("table", "read", { path, options }, 60_000) as Promise<Table>;
@@ -258,4 +274,4 @@ export function parse(data: unknown, options: TableOptions = {}): Promise<Table>
   return hostCall("table", "parse", { data, options }, 60_000) as Promise<Table>;
 }
 
-export const table = { read, parse, rows, columns, select, filter, join } as const;
+export const table = { read, upsert, parse, rows, columns, select, filter, join } as const;

@@ -627,6 +627,32 @@ order (`serde_json` with `preserve_order`).
     keys compare exactly (trimmed), empty keys match nothing, clashing right
     columns become `right.name`, at most 100 000 rows.
 
+**Writing (D-060).** `args.table.upsert(path, records, options)`
+(`capabilities/table/write.rs`): CSV and TSV in UTF-8 only; xlsx, xls, ods and
+HTML are refused (the readers give values only, a rewrite would lose
+formatting, formulas and other sheets). Needs read and write grants of the
+folder; the file must exist and have its header line. `options.key` names the
+primary key columns: a record updates the row with the same key, in the
+supplied columns only (`null` empties a cell), else it is added; without a key
+it is added. Nothing is written when two rows share a key, a record lacks a key
+value or names an unknown column, or nothing differs. Untouched rows keep their
+bytes, as do BOM, line ends and delimiter; the result is parsed again before it
+replaces the file through a temporary file and rename (permissions kept; hard
+links and ownership are not). Numbers and booleans compare by value, text
+exactly; rows with an empty key part match nothing. Values are written as
+given, so text beginning with `=` is a formula to a spreadsheet program.
+
+**Table file** has an input `records` (an object or a list) and a property
+`key` (`$REFERENCE(.., "column")`: names separated by commas, ticked from a
+dropdown of the headers). It keeps in the object's memory (in the document) a
+fingerprint of what it last wrote for this file: the same value arriving again,
+also after reopening, is not written, so a value equal to the previous one is
+written once. A value that could not be written is retried (permission: every
+3 s, else every refresh) until a newer value replaces it. The memory persists
+with the document: if the document is closed without saving after a write,
+the value can be written again. Copies of the prototype already in a document
+keep their old source and have no input.
+
 Built-ins (ribbon tab **Tables**): **Table file**, **Table from content**,
 **Table** (viewer: column choice, first row), **Select columns**, **Filter
 rows**, **Join tables** (without a choice it joins on the first shared

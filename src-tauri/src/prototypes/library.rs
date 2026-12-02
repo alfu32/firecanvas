@@ -225,8 +225,80 @@ function framed(args, w, h, style, work) {
     return card(args, w, h, style, "", String(e.message ?? e));
   }
 }
+/// Writing what arrives on `records` into the file (D-060). What was last
+/// written is kept with the object, so that opening the document again, or the
+/// same value arriving again, writes nothing.
+const mark = (value) => {
+  const text = JSON.stringify(value);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16) + ":" + text.length;
+};
+const writes = new Map();
+async function upsert(args, file, options, every) {
+  let s = writes.get(args.id);
+  if (!s) {
+    s = { pending: [], at: 0, error: "", note: "", first: true };
+    writes.set(args.id, s);
+    s.loading = args.memory.load();
+  }
+  const memory = await s.loading;
+  const key = String(args.properties.key ?? "").trim();
+  const target = JSON.stringify([file, options.sheet, options.header, options.delimiter]);
+  if (s.target !== target) {
+    s.target = target;
+    s.last = memory?.target === target ? memory.mark : undefined;
+    s.first = true;
+  }
+  // a changed setting is worth another try at once
+  const settings = JSON.stringify([target, options.format, key]);
+  if (s.settings !== settings) {
+    s.settings = settings;
+    s.at = 0;
+  }
+  let arrived = args.receive("records")
+    .filter((v) => v !== null && v !== undefined && !(Array.isArray(v) && !v.length))
+    .map((value) => ({ value, mark: mark(value) }));
+  if (arrived.length) {
+    // after opening: what was written before arrives again
+    if (s.first) arrived = arrived.slice(arrived.map((a) => a.mark).lastIndexOf(s.last) + 1);
+    s.first = false;
+    // a newer value replaces one the file refused
+    if (arrived.length && s.error && !s.error.startsWith("permission required")) {
+      s.pending = [];
+      s.error = "";
+      s.at = 0;
+    }
+    for (const a of arrived) {
+      if (a.mark !== (s.pending.length ? s.pending[s.pending.length - 1].mark : s.last)) s.pending.push(a);
+    }
+    if (s.pending.length > 1000) s.pending = s.pending.slice(-1000);
+  }
+  const wait = !s.error ? 0 : s.error.startsWith("permission required") ? 3000 : every;
+  if (s.pending.length && !s.busy && Date.now() - s.at >= wait) {
+    s.busy = true;
+    s.at = Date.now();
+    const batch = s.pending.slice();
+    try {
+      const done = await args.table.upsert(file, batch.flatMap((b) => b.value), { ...options, key });
+      s.pending = s.pending.slice(batch.length);
+      s.last = batch[batch.length - 1].mark;
+      s.error = "";
+      s.note = `wrote ${done.inserted} new, ${done.updated} changed`;
+      await args.memory.save({ target, mark: s.last });
+      s.loading = Promise.resolve({ target, mark: s.last });
+      // show what the file holds now
+      if (done.written) cache.delete(args.id);
+    } catch (e) {
+      s.error = String(e.message ?? e);
+    } finally {
+      s.busy = false;
+    }
+  }
+  return s;
+}
 /// A box that loads a table: again when `key` changes or `every` has passed.
-async function source(args, key, every, load, hint, w, h, style) {
+async function source(args, key, every, load, hint, w, h, style, written) {
   let last = cache.get(args.id);
   // after a refused permission, try again soon
   const wait = last?.error?.startsWith("permission required") ? 3000 : every;
@@ -243,9 +315,9 @@ async function source(args, key, every, load, hint, w, h, style) {
   args.outputs.rows = table?.rows ?? [];
   if (!key) return card(args, w, h, style, "", "", []).concat(canvas.text(10, 44, clip(hint, w - 10), { size: 11, color: "#64748bff" }));
   const note = table
-    ? [table.sheet, `${table.rows.length} rows${table.truncated ? " (cut off)" : ""}`].filter(Boolean).join(" · ")
+    ? [written?.note, table.sheet, `${table.rows.length} rows${table.truncated ? " (cut off)" : ""}`].filter(Boolean).join(" · ")
     : "";
-  return card(args, w, h, style, note, last?.error ?? "", table?.rows ?? []);
+  return card(args, w, h, style, note, written?.error || last?.error || "", table?.rows ?? []);
 }"##;
 
 /// The `run` input of the boxes that have a run button: any change of its
@@ -1093,16 +1165,19 @@ const BUILTINS: &[Builtin] = &[
         category: TABLES,
         size: (320, 150),
         base: ConstructionBase::Box,
-        properties: &[Prop::Text("title", "Title", "Table file"), Prop::File("file", "File path (csv, xlsx, xls, ods, html)", TABLE_FILES), Prop::Choice("format", "Format", &["auto", "csv", "tsv", "xlsx", "xls", "ods", "html"]), Prop::Text("sheet", "Sheet or table (name or number)", ""), Prop::Check("header", "First row names the columns", true), Prop::Text("delimiter", "CSV delimiter (empty: guessed)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
+        properties: &[Prop::Text("title", "Title", "Table file"), Prop::File("file", "File path (csv, xlsx, xls, ods, html)", TABLE_FILES), Prop::Choice("format", "Format", &["auto", "csv", "tsv", "xlsx", "xls", "ods", "html"]), Prop::Text("sheet", "Sheet or table (name or number)", ""), Prop::Check("header", "First row names the columns", true), Prop::Text("delimiter", "CSV delimiter (empty: guessed)", ""), Prop::Number("interval", "Refresh every (s)", 30.0), Prop::Reference("key", "column", "Primary key columns (empty: always add)")],
         hotspot: None,
-        inputs: &[],
+        inputs: &[("records", "Records to write")],
         outputs: &[("rows", "Rows")],
         refresh_ms: Some(1000),
         helpers: TABLE,
         body: r##"const file = String(args.properties.file ?? "").trim();
   const every = Math.max(1, num("interval", 30)) * 1000;
   const options = reading(args);
-  return await source(args, file && JSON.stringify([file, options]), every, () => args.table.read(file, options), "set the file in Properties", w, h, style);"##,
+  // nothing is written until something is linked and the file is named
+  const linked = args.inputs.records !== undefined && args.inputs.records !== null;
+  const written = file && linked ? await upsert(args, file, options, every) : undefined;
+  return await source(args, file && JSON.stringify([file, options]), every, () => args.table.read(file, options), "set the file in Properties", w, h, style, written);"##,
     },
     Builtin {
         key: "table-parse",
@@ -2208,10 +2283,10 @@ mod tests {
             })
             .collect();
         found.sort();
-        for target in ["apikey", "ai-account", "mail-account", "db-connection"] {
+        for target in ["apikey", "ai-account", "mail-account", "db-connection", "column"] {
             assert!(found.iter().any(|f| f.ends_with(target)), "{target}: {found:?}");
         }
-        assert_eq!(found.len(), 5, "{found:?}");
+        assert_eq!(found.len(), 6, "{found:?}");
     }
 
     #[test]

@@ -13,7 +13,7 @@
 
 export type Scope = "prototype" | "instance";
 export type PathTarget = "file" | "folder" | "save-file";
-export type ReferenceTarget = "apikey" | "ai-account" | "mail-account" | "db-connection";
+export type ReferenceTarget = "apikey" | "ai-account" | "mail-account" | "db-connection" | "column";
 export type PropertyKind = "text" | "multiline" | "location" | "button" | "number" | "boolean" | "color" | "enum";
 export type HotspotShapeName = "circle" | "square" | "diamond" | "triangleUp" | "triangleDown";
 export type HotspotOperationName = "move" | "scale" | "rotate" | "stretch";
@@ -152,9 +152,12 @@ export function $TEXT(id: string, label?: string, defaultValue = ""): void {
   property("$TEXT", id, label, "text", String(defaultValue));
 }
 
-const REFERENCES: ReferenceTarget[] = ["apikey", "ai-account", "mail-account", "db-connection"];
+const REFERENCES: ReferenceTarget[] = ["apikey", "ai-account", "mail-account", "db-connection", "column"];
 
-/** The name of a stored entry; the editor lists the existing ones. */
+/**
+ * The name of a stored entry; the editor lists the existing ones. `column`:
+ * names of the columns the object reports (its `headers` or `rows` output).
+ */
 export function $REFERENCE(id: string, target: ReferenceTarget, label?: string, defaultValue = ""): void {
   if (!REFERENCES.includes(target)) {
     throw new Error(`$REFERENCE('${id}'): the target is one of ${REFERENCES.join(", ")}`);

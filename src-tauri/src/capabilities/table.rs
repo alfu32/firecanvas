@@ -1,6 +1,7 @@
 //! `table.*`: rows and columns out of CSV / TSV, Excel (xlsx, xls),
 //! OpenDocument (ods) and HTML tables. `read` takes a file (read permission as
-//! for `fs`), `parse` takes content a script already has.
+//! for `fs`), `parse` takes content a script already has, `upsert` writes
+//! records into a CSV or TSV file (write permission, `table/write.rs`).
 
 use std::io::Cursor;
 
@@ -11,6 +12,8 @@ use serde_json::{json, Map, Number, Value};
 
 use super::files;
 use crate::script::env::HostEnv;
+
+mod write;
 
 const MAX_ROWS: usize = 10_000;
 const MAX_COLUMNS: usize = 256;
@@ -24,6 +27,7 @@ pub fn execute(env: &dyn HostEnv, method: &str, params: &Value) -> Result<Value,
             let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
             parse(&bytes, &options, &extension).map_err(|e| format!("{}: {e}", path.display()))
         }
+        "upsert" => write::execute(env, params),
         "parse" => {
             let data = params.get("data").ok_or("there is nothing to parse")?;
             parse(&content(data)?, &options, "")
@@ -137,21 +141,7 @@ fn shape(mut grid: Grid, header: bool, format: &str) -> Value {
     let width = grid.rows.iter().map(Vec::len).max().unwrap_or(0);
     let mut rows = grid.rows.into_iter();
     let first = if header { rows.next().unwrap_or_default() } else { Vec::new() };
-    let mut columns: Vec<String> = Vec::with_capacity(width);
-    for i in 0..width {
-        let base = match first.get(i) {
-            Some(Value::String(s)) if !s.trim().is_empty() => s.trim().to_string(),
-            Some(Value::Null) | Some(Value::String(_)) | None => format!("column {}", i + 1),
-            Some(other) => other.to_string(),
-        };
-        let mut name = base.clone();
-        let mut n = 2;
-        while columns.contains(&name) {
-            name = format!("{base} {n}");
-            n += 1;
-        }
-        columns.push(name);
-    }
+    let columns = column_names(&first, width);
     grid.truncated |= rows.len() > MAX_ROWS;
     let rows: Vec<Value> = rows
         .take(MAX_ROWS)
@@ -170,6 +160,26 @@ fn shape(mut grid: Grid, header: bool, format: &str) -> Value {
         "sheets": grid.sheets,
         "truncated": grid.truncated,
     })
+}
+
+/// The names of `width` columns from the cells of the header row.
+fn column_names(first: &[Value], width: usize) -> Vec<String> {
+    let mut columns: Vec<String> = Vec::with_capacity(width);
+    for i in 0..width {
+        let base = match first.get(i) {
+            Some(Value::String(s)) if !s.trim().is_empty() => s.trim().to_string(),
+            Some(Value::Null) | Some(Value::String(_)) | None => format!("column {}", i + 1),
+            Some(other) => other.to_string(),
+        };
+        let mut name = base.clone();
+        let mut n = 2;
+        while columns.contains(&name) {
+            name = format!("{base} {n}");
+            n += 1;
+        }
+        columns.push(name);
+    }
+    columns
 }
 
 /// The index of the sheet / table the user asked for.

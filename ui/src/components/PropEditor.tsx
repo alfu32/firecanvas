@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from "react";
 
+import { ColumnsProp } from "@/components/ColumnsProp";
 import { LocationProp } from "@/components/LocationPicker";
 import { pathOf } from "@/components/paths";
 import { PathProp } from "@/components/PathProp";
@@ -27,11 +28,17 @@ export function PropEditor({
   prop,
   value,
   onCommit,
+  columns = [],
 }: {
   prop: PrototypeProperty;
   value: unknown;
   onCommit: (v: unknown) => void;
+  /** Columns of the object's table, for `column` references. */
+  columns?: string[];
 }) {
+  if (prop.kind === "text" && prop.reference === "column") {
+    return <ColumnsProp label={prop.label || prop.key} value={value} columns={columns} onCommit={onCommit} />;
+  }
   const reference = referenceOf(prop);
   if (reference) {
     return <ReferenceProp target={reference} label={prop.label || prop.key} value={value} onCommit={onCommit} />;

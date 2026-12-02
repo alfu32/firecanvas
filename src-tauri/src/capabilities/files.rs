@@ -36,7 +36,7 @@ fn real_path(path: &Path) -> Result<PathBuf, String> {
 
 /// Resolve a script path and require a grant covering it. `folder` is what the
 /// user is asked for when none does.
-fn authorize(env: &dyn HostEnv, raw: &str, write: bool, is_dir: bool) -> Result<PathBuf, String> {
+pub(super) fn authorize(env: &dyn HostEnv, raw: &str, write: bool, is_dir: bool) -> Result<PathBuf, String> {
     let mut path = PathBuf::from(raw);
     if path.is_relative() {
         let mut base = None;

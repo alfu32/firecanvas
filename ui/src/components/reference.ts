@@ -38,6 +38,36 @@ export interface ReferenceEntry {
   detail: string;
 }
 
+/**
+ * `column` references name columns of the object's own table: the headers it
+ * reports, else the keys of its first row.
+ */
+export function columnsOf(outputs: Record<string, unknown> | undefined): string[] {
+  const headers = outputs?.headers;
+  if (Array.isArray(headers)) return headers.map(String);
+  const first = Array.isArray(outputs?.rows) ? outputs.rows[0] : null;
+  return first && typeof first === "object" ? Object.keys(first) : [];
+}
+
+const quoted = (name: string) => (/[,"\n]/.test(name) ? `"${name.replaceAll('"', '""')}"` : name);
+
+/** The stored text (comma separated, quoted when needed) → names. */
+export function columnList(value: string): string[] {
+  const found = value.match(/("(?:[^"]|"")*"|[^,\n])+/g) ?? [];
+  return found
+    .map((s) => s.trim())
+    .map((s) => (s.length > 1 && s.startsWith('"') && s.endsWith('"') ? s.slice(1, -1).replaceAll('""', '"') : s))
+    .filter(Boolean);
+}
+
+/** Add the column or take it away; the order is the table's. */
+export function toggleColumn(value: string, name: string, columns: string[]): string {
+  const chosen = new Set(columnList(value));
+  if (!chosen.delete(name)) chosen.add(name);
+  const rank = (n: string) => (columns.indexOf(n) + 1 || columns.length + 1);
+  return [...chosen].sort((a, b) => rank(a) - rank(b)).map(quoted).join(", ");
+}
+
 /** The backend's list → name and one non-secret detail. */
 export function entriesOf(target: ReferenceTarget, listed: unknown): ReferenceEntry[] {
   const rows = Array.isArray(listed) ? (listed as Record<string, unknown>[]) : [];

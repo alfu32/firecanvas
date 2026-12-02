@@ -88,7 +88,7 @@ Under the **Tables** tab:
 
 | Box | What it does |
 |---|---|
-| Table file | Reads a CSV, TSV, Excel (`.xlsx`, `.xls`), OpenDocument (`.ods`) or HTML file, in a folder you allow |
+| Table file | Reads a CSV, TSV, Excel (`.xlsx`, `.xls`), OpenDocument (`.ods`) or HTML file, in a folder you allow. Records linked into it are added to a CSV or TSV file, or update rows by a primary key |
 | Table from content | Turns pasted or linked CSV, HTML or spreadsheet data into a table |
 | Table | Shows rows; choose columns and the first row shown |
 | Select columns | Keeps, orders and renames columns: `*`, `name`, `name as Title`, `-name` |

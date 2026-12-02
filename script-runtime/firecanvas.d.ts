@@ -188,6 +188,8 @@ interface Table {
 interface TableApi {
   /** A file in a folder the user allowed. */
   read(path: string, options?: TableOptions): Promise<Table>;
+  /** Insert or update records in a CSV / TSV file (asks to write). With `key`, a record updates the row with the same values; else it is added. */
+  upsert(path: string, records: TableRow | TableRow[], options?: TableOptions & { key?: string | string[] }): Promise<{ inserted: number; updated: number; unchanged: number; written: boolean }>;
   /** Text, base64, a `data:` URL, `{ base64 }` or a list of bytes. */
   parse(data: unknown, options?: TableOptions): Promise<Table>;
   /** Rows from a list, a query result or a `{ columns, rows }` table. */
@@ -347,7 +349,7 @@ declare function $TEXT(id: string, label?: string, defaultValue?: string): void;
  * The name of a stored API key, AI account, mail account or database
  * connection. Properties lists the existing ones; the value is the name only.
  */
-declare function $REFERENCE(id: string, target: "apikey" | "ai-account" | "mail-account" | "db-connection", label?: string, defaultValue?: string): void;
+declare function $REFERENCE(id: string, target: "apikey" | "ai-account" | "mail-account" | "db-connection" | "column", label?: string, defaultValue?: string): void;
 /**
  * A path with Browse in Properties; `extensions` such as `["csv"]` filter the
  * picker. It grants nothing: reading or writing still asks the user.

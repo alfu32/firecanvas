@@ -21,9 +21,9 @@ first, then the code. Architecture & milestone definitions live in
 ## Verification commands
 
 - Core: `cargo test -p firecanvas-core` (52)
-- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (166)
+- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (174)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
-- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (99 tests)
+- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (101 tests)
 - Script host: `cd script-runtime && bun test` (155)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
   with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
@@ -48,6 +48,11 @@ first, then the code. Architecture & milestone definitions live in
   shows "Connection refused" unless Vite runs.
 
 ## In progress / half-done
+
+- #143 table file input with primary key (D-060): built; unit tests and an e2e
+  test with the real sidecar (insert, update, repeat, reopen). **Not tried:**
+  the real window (the column dropdown included), the web app (writing is
+  refused there), Windows, macOS, files saved by Excel. Open for the maintainer.
 
 - #142 path fields (D-059): built and tested; Table file's Browse tried in the
   real window on a virtual X display (filter, pick, permission prompt still
@@ -184,6 +189,12 @@ path inside a prototype drawing, exporting one).
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- **2026-12-03:** table file writes records (#143, D-060): `table.upsert`,
+  `records` input, `key` property with a header dropdown. Checked: `cargo test
+  -p firecanvas` (173 pass, 1 ignored; `e2e_every_builtin_prototype_draws`
+  timed out once under load and passed twice alone), UI tsc/build and tests
+  (101), script-runtime tests (155).
 
 - **2026-12-03:** path fields (#142, D-059): `$PATH`, Browse, extensions.
   Checked: core tests (52), `cargo test -p firecanvas` (166, 1 ignored), UI

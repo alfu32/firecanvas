@@ -474,6 +474,7 @@ function PropertyTable({
                 {REFERENCES[t].noun}
               </option>
             ))}
+            <option value={`${REF}column`}>column names</option>
             {PATH_TARGETS.map((t) => (
               <option key={t} value={`${REF}${t}`}>
                 {PATHS[t].noun}

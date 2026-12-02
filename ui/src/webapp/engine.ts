@@ -319,6 +319,7 @@ export class Engine {
         parse: (data: unknown, options?: Record<string, unknown>) => this.services.parseTable(data, options),
         read: async (path: string, options?: Record<string, unknown>) =>
           (this.services.readTable ?? unavailable("reading files"))(path, options),
+        upsert: async () => unavailable("writing files")(),
       },
       report: {
         make: async (request: Record<string, unknown> = {}) => {
