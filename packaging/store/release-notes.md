@@ -9,22 +9,20 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.24.0)
+## In this release (v0.25.0)
 
-- **Play and Stop in the title bar**, after undo and redo. **Play** runs the
-  selected boxes that have a run button, or all of them when none is selected;
-  its tooltip says which. **Stop** aborts what is waiting on a request, query,
-  mail, AI call or report, and is enabled only while something is waiting.
-- Stopped boxes lose their loader ring (no green check) and show a brief grey
-  mark. Work already done cannot be undone: a mail that was sent stays sent, and
-  the request itself is not cancelled, its answer is thrown away.
-- *Run selected* and *Run all* moved from the Objects ribbon to the title bar;
-  they remain in the command panel. New commands *Stop selected* and *Stop all*
-  also work from the command line and MCP.
-- Stop while a call is running was tested without the window (a slow request
-  aborted, its late answer ignored); the window screenshot shows it idle.
+- **Pick stored keys, accounts and connections from a list:** fields that name an
+  API key, AI account, mail account or database connection are searchable lists
+  with *Add new…*. A name that no longer exists is marked as missing. Only the
+  name is stored in the document.
+- **Browse for files:** file, folder and save path fields have a *Browse…*
+  button and can still be typed. Choosing a path grants no access: the read and
+  write permission prompts still appear.
+- Web apps offer the browser's file chooser for file fields.
+- A box using these new field types does not run in older versions.
 
-![Play and Stop in the title bar](https://raw.githubusercontent.com/alfu32/firecanvas/v0.24.0/docs/screenshots/titlebar-run.png)
+![Choosing an API key from a searchable list](https://raw.githubusercontent.com/alfu32/firecanvas/v0.25.0/docs/screenshots/key-picker.png)
+![A file field with a Browse button](https://raw.githubusercontent.com/alfu32/firecanvas/v0.25.0/docs/screenshots/path-picker.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
