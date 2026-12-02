@@ -9,24 +9,22 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.23.0)
+## In this release (v0.24.0)
 
-- **Run buttons on boxes:** AI agent, Send email, Report and Fuel prices show a
-  small ▶ button above their top-right corner. Pressing it does what the button
-  in Properties does, and the loader ring shows at once.
-- **Run selected** and **Run all** (Objects ribbon, command panel, command line
-  and MCP) press the run buttons of the selected or all boxes.
-- **Run input:** those boxes accept a signal on a new `run` input; any change
-  of its value counts as one press. Opening or linking a document never presses.
-- **Push button** (Stream sources): a momentary push button. Link its `pulse`
-  output (it counts the pushes) to a box's `run` input; `down` is true while held.
-- Web apps get the ▶ buttons, the run input and the Push button too. Export
-  again to get them.
-- Add new objects to get the run input and the Push button; documents keep their
-  earlier versions of objects.
+- **Play and Stop in the title bar**, after undo and redo. **Play** runs the
+  selected boxes that have a run button, or all of them when none is selected;
+  its tooltip says which. **Stop** aborts what is waiting on a request, query,
+  mail, AI call or report, and is enabled only while something is waiting.
+- Stopped boxes lose their loader ring (no green check) and show a brief grey
+  mark. Work already done cannot be undone: a mail that was sent stays sent, and
+  the request itself is not cancelled, its answer is thrown away.
+- *Run selected* and *Run all* moved from the Objects ribbon to the title bar;
+  they remain in the command panel. New commands *Stop selected* and *Stop all*
+  also work from the command line and MCP.
+- Stop while a call is running was tested without the window (a slow request
+  aborted, its late answer ignored); the window screenshot shows it idle.
 
-![Press the play button on a box and the ring shows](https://raw.githubusercontent.com/alfu32/firecanvas/v0.23.0/docs/screenshots/run-button.png)
-![A push button held down, linked to a report](https://raw.githubusercontent.com/alfu32/firecanvas/v0.23.0/docs/screenshots/run-pushbutton.png)
+![Play and Stop in the title bar](https://raw.githubusercontent.com/alfu32/firecanvas/v0.24.0/docs/screenshots/titlebar-run.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
