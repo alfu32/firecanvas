@@ -8,6 +8,7 @@ import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plug
 
 import type { IconName } from "@/components/Icon";
 import type { AppTheme } from "@/theme";
+import type { RunControl } from "@/canvas/runControl";
 import type { SelectionTarget } from "@/types";
 
 /** Canvas tools; "select" is the default (DESIGN.md §4). */
@@ -92,6 +93,8 @@ export interface ActionContext {
   openMailAccounts: () => void;
   colouredIcons: boolean;
   toggleIconStyle: () => void;
+  /** The title-bar Play / Stop state (#139); absent = nothing can run. */
+  run?: RunControl;
 }
 
 /** A built-in shape's own icon (`shape-<library key>` in the sprite). */
@@ -151,6 +154,22 @@ export function buildActionGroups(ctx: ActionContext) {
       { id: "document.export", label: "Export", icon: "export", title: "Export as PNG, JPEG, GIF, PDF or HTML", run: ctx.exportDocument },
       { id: "document.report", label: "Report", icon: "report", title: "Print or export a report (PDF, PNG, Markdown)", run: ctx.openReport },
       { id: "document.exportApp", label: "Web app", icon: "web-app", title: "Export a working web app (one HTML file)", run: ctx.exportWebApp },
+      {
+        id: "run.play",
+        label: "Play",
+        icon: "run-play",
+        title: ctx.run?.play.title ?? "Nothing here can run: no object has a run action",
+        disabled: ctx.run?.play.disabled ?? true,
+        run: () => ctx.run && !ctx.run.play.disabled && ctx.dispatch(ctx.run.play.command),
+      },
+      {
+        id: "run.stop",
+        label: "Stop",
+        icon: "run-stop",
+        title: ctx.run?.stop.title ?? "Nothing is running",
+        disabled: ctx.run?.stop.disabled ?? true,
+        run: () => ctx.run && !ctx.run.stop.disabled && ctx.dispatch(ctx.run.stop.command),
+      },
       { id: "document.undo", label: "Undo", icon: "undo", title: "Undo (Ctrl+Z)", disabled: !ctx.canUndo, run: () => ctx.dispatch("document.undo") },
       { id: "document.redo", label: "Redo", icon: "redo", title: "Redo (Ctrl+Shift+Z or Ctrl+Y)", disabled: !ctx.canRedo, run: () => ctx.dispatch("document.redo") },
     ],
@@ -260,15 +279,6 @@ export function buildActionGroups(ctx: ActionContext) {
         disabled: !instance?.explodable,
         run: () => instance && ctx.dispatch("prototype.explode", { instanceId: instance.id }),
       },
-      {
-        id: "instance.run_selected",
-        label: "Run selected",
-        icon: "run-selected",
-        title: "Press the run button of the selected objects that have one",
-        disabled: !ctx.targets.some((t) => t.type === "instance"),
-        run: () => ctx.dispatch("instance.run_selected"),
-      },
-      { id: "instance.run_all", label: "Run all", icon: "run-all", title: "Press the run button of every object that has one", run: () => ctx.dispatch("instance.run_all") },
       { id: "component.create", label: "Components", icon: "components", title: "Scripted component templates", run: ctx.openComponents },
     ],
   };
@@ -316,6 +326,24 @@ export function buildActionGroups(ctx: ActionContext) {
     ],
   };
 
+  // The run commands live in the command panel and the left panel; the
+  // title bar carries the Play / Stop buttons (#139).
+  const run: ActionGroup = {
+    id: "run",
+    label: "Run",
+    actions: [
+      {
+        id: "instance.run_selected",
+        label: "Run selected",
+        icon: "run-selected",
+        title: "Press the run button of the selected objects that have one",
+        disabled: !ctx.targets.some((t) => t.type === "instance"),
+        run: () => ctx.dispatch("instance.run_selected"),
+      },
+      { id: "instance.run_all", label: "Run all", icon: "run-all", title: "Press the run button of every object that has one", run: () => ctx.dispatch("instance.run_all") },
+    ],
+  };
+
   const data: ActionGroup = {
     id: "data",
     label: "Data",
@@ -327,5 +355,5 @@ export function buildActionGroups(ctx: ActionContext) {
     ],
   };
 
-  return { file, draw, edit, objects, data, shapes, view };
+  return { file, draw, edit, objects, run, data, shapes, view };
 }

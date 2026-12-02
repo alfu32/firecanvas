@@ -662,7 +662,7 @@ export function CanvasView({
     if (activity.animating(now)) overlayRaf.current = requestAnimationFrame(paintOverlay);
   }, [activity, viewport.width, viewport.height]);
   useEffect(() => {
-    for (const f of snapshot?.script_frames ?? []) activity.set(f.script_id, (f.busy ?? 0) > 0);
+    for (const f of snapshot?.script_frames ?? []) activity.feed(f.script_id, (f.busy ?? 0) > 0, f.aborted ?? 0);
     if (!overlayRaf.current) overlayRaf.current = requestAnimationFrame(paintOverlay);
   }, [snapshot?.script_frames, activity, paintOverlay]);
   // ---- run buttons (#137): a play button above boxes whose prototype has a

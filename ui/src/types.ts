@@ -230,6 +230,8 @@ export interface ScriptFrameState {
   error?: ScriptErrorState | null;
   /** Long-running asynchronous operations in flight for this object. */
   busy?: number;
+  /** Counts the user's aborts of this object's calls (#139). */
+  aborted?: number;
 }
 
 // --------------------------------------------------- script drawables (core)

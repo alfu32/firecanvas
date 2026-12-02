@@ -14,13 +14,31 @@ export const SHOW_AFTER_MS = 200;
 /** A pressed run button shows the ring at once, for at least this long. */
 export const PRESS_MS = 600;
 
-export type Activity = "busy" | "done" | "quiet";
+export type Activity = "busy" | "done" | "aborted" | "quiet";
 
 /** Tracks when each id last stopped being busy, so "done" can fade out. */
 export class ActivityTracker {
   private readonly busy = new Map<string, number>();
   private readonly finished = new Map<string, number>();
   private readonly pressed = new Map<string, number>();
+  private readonly stopped = new Map<string, number>();
+  private readonly abortCount = new Map<string, number>();
+
+  /** The user stopped this id: no ring, no check, a quiet "aborted" mark. */
+  abort(id: string, now = performance.now()): void {
+    this.busy.delete(id);
+    this.pressed.delete(id);
+    this.finished.delete(id);
+    this.stopped.set(id, now);
+  }
+
+  /** Feed the busy state and abort count of an id; a grown count is an abort. */
+  feed(id: string, busy: boolean, aborted: number, now = performance.now()): void {
+    const last = this.abortCount.get(id);
+    this.abortCount.set(id, aborted);
+    if (last !== undefined && aborted > last) this.abort(id, now);
+    else this.set(id, busy, now);
+  }
 
   /** The user just pressed a run button: show activity before the call starts. */
   press(id: string, now = performance.now()): void {
@@ -54,6 +72,8 @@ export class ActivityTracker {
   state(id: string, now = performance.now()): Activity {
     if (this.settle(id, now)) return "busy";
     const since = this.busy.get(id);
+    const stoppedAt = this.stopped.get(id);
+    if (since === undefined && stoppedAt !== undefined && now - stoppedAt < DONE_MS) return "aborted";
     if (since !== undefined) return now - since >= SHOW_AFTER_MS ? "busy" : "quiet";
     const at = this.finished.get(id);
     if (at !== undefined && now - at < DONE_MS) return "done";
@@ -65,13 +85,14 @@ export class ActivityTracker {
   animating(now = performance.now()): boolean {
     for (const id of [...this.pressed.keys()]) this.settle(id, now);
     if (this.busy.size > 0 || this.pressed.size > 0) return true;
+    for (const at of this.stopped.values()) if (now - at < DONE_MS) return true;
     for (const at of this.finished.values()) if (now - at < DONE_MS) return true;
     return false;
   }
 
   /** Age of a finished id in 0..1 (for fading), or 0. */
   fade(id: string, now = performance.now()): number {
-    const at = this.finished.get(id);
+    const at = this.finished.get(id) ?? this.stopped.get(id);
     return at === undefined ? 0 : Math.min(1, (now - at) / DONE_MS);
   }
 }
@@ -106,6 +127,14 @@ export function drawActivityBadge(
     ctx.arc(cx, cy, r, a, a + Math.PI * 1.1);
     ctx.strokeStyle = "#2563eb";
     ctx.stroke();
+  } else if (state === "aborted") {
+    ctx.globalAlpha = 1 - fade * fade;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = "#94a3b8";
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(cx - 2.6, cy - 2.6, 5.2, 5.2);
   } else {
     ctx.globalAlpha = 1 - fade * fade;
     ctx.beginPath();

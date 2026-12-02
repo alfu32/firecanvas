@@ -41,6 +41,8 @@ import { askedFor, asFile, buildReport } from "@/report/render";
 import { reportSource } from "@/report/source";
 import { HomeScreen } from "@/components/HomeScreen";
 import { MailAccountsDialog } from "@/components/MailAccountsDialog";
+import { runButtonOf } from "@/canvas/runButton";
+import { runControl } from "@/canvas/runControl";
 import { Ribbon, TitleBar } from "@/components/Ribbon";
 import { forget, loadRecent, remember } from "@/recent";
 import { SAMPLES } from "@/samples";
@@ -550,6 +552,17 @@ export function App() {
     [prototypes, constructProtoId],
   );
 
+  const runControlState = useMemo(() => {
+    const withRun = (ids: number[]) => ids.filter((id) => {
+      const node = snapshot?.document.instances?.find((n) => n.id === id);
+      return node && runButtonOf(prototypes.find((p) => p.id === node.prototype)?.properties);
+    });
+    const runnable = new Set(withRun((snapshot?.document.instances ?? []).map((n) => n.id)).map(String));
+    const selected = new Set((snapshot?.selectionTargets ?? []).map((t) => String(t.id)));
+    const busy = new Set((snapshot?.script_frames ?? []).filter((f) => (f.busy ?? 0) > 0).map((f) => f.script_id));
+    return runControl({ runnable, selected, busy });
+  }, [snapshot?.document.instances, snapshot?.selectionTargets, snapshot?.script_frames, prototypes]);
+
   const actionsFor = (targets: SelectionTarget[], instance: SelectedInstance | null) =>
     buildActionGroups({
       path: snapshot?.path ?? null,
@@ -600,6 +613,7 @@ export function App() {
       nextTheme: () => setTheme(themeToggleMeta(theme).next),
       leftPanel,
       toggleLeftPanel,
+      run: runControlState,
     });
   const groups = actionsFor(selectionTargets, singleInstance);
 
@@ -730,7 +744,7 @@ export function App() {
             {leftPanel && (
               <>
                 <ResizablePanel id="tools" order={1} defaultSize={15} minSize={10} maxSize={30}>
-                  <LeftPanel groups={[groups.draw, groups.edit, groups.objects, groups.data, ...groups.shapes, groups.view]} />
+                  <LeftPanel groups={[groups.draw, groups.edit, groups.objects, groups.run, groups.data, ...groups.shapes, groups.view]} />
                 </ResizablePanel>
                 <ResizableHandle withHandle />
               </>

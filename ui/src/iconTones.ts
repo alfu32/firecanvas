@@ -10,8 +10,8 @@ const NAMES: Record<Exclude<Tone, "shape">, string[]> = {
   file: ["history-begin", "recapture", "history-clear", "history-end", "home", "new", "open", "save", "save-as", "export", "web-app", "report", "report-export", "undo", "redo", "revert", "download", "upload"],
   draw: ["layers", "hotspot", "place", "cursor", "rect", "ellipse", "line", "ink", "pen", "text", "pencil", "shapes"],
   edit: ["input", "output", "select-set", "adjust", "configure", "transform", "property", "property-add", "slot-value", "rename", "plus", "duplicate", "copy", "select-all", "to-front", "to-back", "link", "unlink", "drag", "crosshair"],
-  remove: ["stop", "delete-prototype", "delete-object", "database-delete", "shield-off", "shield-minus", "trash", "delete", "close", "x", "error"],
-  object: ["component-add", "new-prototype", "library", "library-add", "prototype-list", "prototype-save", "tree", "add-child", "edit-exit", "play", "prototype", "prototype-new", "from-selection", "edit-in-place", "explode", "script", "components", "run-selected", "run-all"],
+  remove: ["stop", "run-stop", "stop-selected", "stop-all", "delete-prototype", "delete-object", "database-delete", "shield-off", "shield-minus", "trash", "delete", "close", "x", "error"],
+  object: ["component-add", "new-prototype", "library", "library-add", "prototype-list", "prototype-save", "tree", "add-child", "edit-exit", "play", "prototype", "prototype-new", "from-selection", "edit-in-place", "explode", "script", "components", "run-selected", "run-all", "run-play"],
   data: ["database-save", "mail", "mail-list", "mail-save", "mail-delete", "ai", "ai-list", "ai-save", "ai-delete", "api-key", "mail-signin", "picture-insert", "api-key-list", "api-key-save", "api-key-delete", "database-test", "database-add", "shield-check", "screenshot", "database", "key", "shield", "refresh", "table", "image"],
   stream: [
     "interval", "switch", "push-button", "map", "filter", "scan", "take", "skip", "distinct", "pairwise", "buffer",

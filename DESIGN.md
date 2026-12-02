@@ -1060,7 +1060,8 @@ compare it with the press they remember.
   shows at once and stays at least 600 ms, then a green check if no call took over.
 - **Commands** `instance.run_selected` ("Run selected": refused when no selected
   object has a run button) and `instance.run_all` (root objects only), in the
-  registry, the Objects ribbon group, the left panel, the command panel, CLI and MCP.
+  registry, the left panel, the command panel, CLI and MCP (not the Objects ribbon
+  group any more: the title bar has Play, below).
 - **Run input**: those four prototypes have an input slot `run`. Any change of its
   value (stream packets unwrapped, `runSignal` in `library.rs`) counts as one press;
   the first value seen only sets the starting point, so opening a document or
@@ -1072,6 +1073,32 @@ compare it with the press they remember.
   button property `press` is pressed on the round button it draws (centre, 5 units
   beyond its radius; the margin still selects and drags): pointer down sets `press`
   and `down`, pointer up (or cancel) clears `down`. Link `pulse` to a `run` input.
+
+### Title-bar Play and Stop, abort (D-057)
+
+Two buttons in the top icon row after undo / redo, thin dispatch to the registry
+(`ui/src/canvas/runControl.ts` decides, `ui/src/actions.ts` `run.play` / `run.stop`).
+- **Play** runs the selected objects that have a run action (`instance.run_selected`),
+  else all (`instance.run_all`); disabled when no object has one; the tooltip says
+  which and how many.
+- **Stop** is enabled only while some object is busy (the #134 `busy` counts):
+  `instance.stop` when a selected object is busy, else `instance.stop_all`.
+  Calls already finished and side effects already done (a sent mail) cannot be
+  undone; the tooltip says so.
+- **Abort** (`Supervisor::abort(ids | None)` in `script/supervisor.rs`): a global and
+  a per-script abort counter; a non-model host call remembers them when it starts.
+  When its thread finishes and a counter moved, the result is dropped, the script
+  gets the error `aborted` (so its `await` settles) and the busy count is not
+  decremented again. `abort` zeroes `busy`, bumps `ScriptFrameState.aborted` and
+  emits `script-frames`. The calls themselves are not interrupted (no capability
+  has a cancel flag), only their result is discarded. A script error `aborted`
+  leaves no error badge (`store_error`).
+- **Registry**: `instance.stop` (refused with nothing selected) and
+  `instance.stop_all`, returning `{ stopped: [ids] }`, also for CLI and MCP.
+- **Canvas**: `ActivityTracker.feed` treats a grown `aborted` count as an abort: the
+  ring ends, no green check, and a grey square mark fades out in 1.4 s.
+- **Run controls left the Objects ribbon group**; "Run selected" / "Run all" stay
+  in the left panel (group `run`) and the command panel.
 
 ### Zoom and pan painting (D-055)
 

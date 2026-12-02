@@ -58,6 +58,8 @@ export function TitleBar({ groups, title, home }: { groups: Groups; title: strin
           {buttons("document.new", "document.open", "document.save", "document.saveAs", "document.export", "document.report", "document.exportApp")}
           <Divider />
           {buttons("document.undo", "document.redo")}
+          <Divider />
+          {buttons("run.play", "run.stop")}
         </>
       )}
       <span className="min-w-0 flex-1 truncate px-3 text-center font-mono text-[11px] text-muted-foreground">

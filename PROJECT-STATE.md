@@ -21,9 +21,9 @@ first, then the code. Architecture & milestone definitions live in
 ## Verification commands
 
 - Core: `cargo test -p firecanvas-core` (50)
-- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (160)
+- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (164)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
-- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (86 tests)
+- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (92 tests)
 - Script host: `cd script-runtime && bun test` (153)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
   with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
@@ -48,6 +48,9 @@ first, then the code. Architecture & milestone definitions live in
   shows "Connection refused" unless Vite runs.
 
 ## In progress / half-done
+
+- #139 title-bar Play / Stop (D-057): built and tested as in the session log; the
+  issue stays open for the maintainer to try (Stop during a real slow call).
 
 - #137 run controls (D-056): stage A (box play button, Run selected / Run all) and
   stage B (`run` input on four prototypes, Push button) are built and checked with
@@ -167,6 +170,16 @@ path inside a prototype drawing, exporting one).
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- **2026-12-02:** title-bar Play and Stop (#139, D-057): `instance.stop` /
+  `instance.stop_all`, `Supervisor::abort`, `ScriptFrameState.aborted`, tracker
+  abort path, Run selected / Run all moved out of the Objects ribbon. Checked:
+  ui tsc/tests (92)/build, `cargo test -p firecanvas` (164, including a real
+  Bun sidecar test where a slow fetch is aborted and its late reply ignored),
+  script-runtime tests (153), screenshot `docs/screenshots/titlebar-run.png`
+  (virtual X display; Play enabled with a Report box, Stop dimmed). **Not
+  checked:** Stop enabled in the real window during a slow call (not
+  photographed), the web export, a real desktop, Windows, macOS. #139 stays open.
 
 - **2026-12-02:** run controls (#137, D-056): play button on boxes with a `run`
   button property (app and web export), `instance.run_selected` / `instance.run_all`
