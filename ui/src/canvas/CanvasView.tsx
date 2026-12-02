@@ -631,20 +631,37 @@ export function CanvasView({
     [tool, selectedInstances, instanceHotspotHandles, instanceNodeById, prototypes, preview],
   );
 
-  // ---- activity indicators: boxes waiting on a long-running operation
+  // ---- activity indicators: boxes waiting on a long-running operation.
+  // They animate on their own small overlay canvas, so a spinning ring never
+  // repaints the whole drawing.
   const activity = useRef(new ActivityTracker()).current;
-  const [activityTick, setActivityTick] = useState(0);
+  const overlayRef = useRef<HTMLCanvasElement | null>(null);
+  const badgesRef = useRef(new Map<string, { x: number; y: number; w: number }>());
+  const overlayRaf = useRef(0);
+  const paintOverlay = useCallback(() => {
+    overlayRaf.current = 0;
+    const cv = overlayRef.current;
+    const ctx = cv?.getContext("2d");
+    if (!cv || !ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    const [pw, ph] = [Math.round(viewport.width * dpr), Math.round(viewport.height * dpr)];
+    if (cv.width !== pw || cv.height !== ph) {
+      cv.width = pw;
+      cv.height = ph;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, viewport.width, viewport.height);
+    const now = performance.now();
+    for (const [id, box] of badgesRef.current) {
+      drawActivityBadge(ctx, box, activity.state(id, now), now, activity.fade(id, now));
+    }
+    if (activity.animating(now)) overlayRaf.current = requestAnimationFrame(paintOverlay);
+  }, [activity, viewport.width, viewport.height]);
   useEffect(() => {
     for (const f of snapshot?.script_frames ?? []) activity.set(f.script_id, (f.busy ?? 0) > 0);
-    if (!activity.animating()) return;
-    let raf = 0;
-    const step = () => {
-      setActivityTick((t) => t + 1);
-      if (activity.animating()) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [snapshot?.script_frames, activity]);
+    if (!overlayRaf.current) overlayRaf.current = requestAnimationFrame(paintOverlay);
+  }, [snapshot?.script_frames, activity, paintOverlay]);
+  useEffect(() => () => cancelAnimationFrame(overlayRaf.current), []);
 
   // ---- painting
   useEffect(() => {
@@ -680,6 +697,7 @@ export function CanvasView({
     ctx.fillRect(0, 0, w, h);
 
     drawGrid(ctx, camera, w, h, snap ? SNAP_GRID : null);
+    const badges = new Map<string, { x: number; y: number; w: number }>();
     setCullView({ w, h });
 
     const docEntities = snapshot?.document.entities ?? [];
@@ -766,11 +784,8 @@ export function CanvasView({
       }
       {
         const b = occ.bbox ?? { x: occ.world.origin[0], y: occ.world.origin[1], w: 0, h: 0 };
-        const id = String(occ.instanceId);
-        const now = performance.now();
-        const state = activity.state(id, now);
         const s = worldToScreen({ x: b.x, y: b.y }, camera);
-        drawActivityBadge(ctx, { x: s.x, y: s.y, w: b.w * camera.zoom }, state, now, activity.fade(id, now));
+        badges.set(String(occ.instanceId), { x: s.x, y: s.y, w: b.w * camera.zoom });
       }
       // §5.4: a cyclic placement surfaces as an error badge — never a hang
       if (occ.broken && occ.bbox) {
@@ -896,12 +911,12 @@ export function CanvasView({
         drawScriptErrorBadge(ctx, e, camera);
       }
       if (e.kind === "Scripted") {
-        const id = String(e.id);
-        const now = performance.now();
         const s = worldToScreen(e.anchor, camera);
-        drawActivityBadge(ctx, { x: s.x, y: s.y, w: e.size.width * camera.zoom }, activity.state(id, now), now, activity.fade(id, now));
+        badges.set(String(e.id), { x: s.x, y: s.y, w: e.size.width * camera.zoom });
       }
     }
+    badgesRef.current = badges;
+    if (!overlayRaf.current) overlayRaf.current = requestAnimationFrame(paintOverlay);
 
     paths.draw(ctx, camera);
     if (marquee) drawMarquee(ctx, marquee, camera, dashPhase, marquee.crossing);
@@ -915,7 +930,7 @@ export function CanvasView({
     setCullView(null);
     screen.setTransform(1, 0, 0, 1, 0, 0);
     screen.drawImage(buffer, 0, 0);
-  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag, textEdit, handleBox, surface, paths.version, activityTick, activity]);
+  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag, textEdit, handleBox, surface, paths.version, paintOverlay]);
 
   // ---- debounced camera sync to backend
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1801,6 +1816,11 @@ export function CanvasView({
         onPointerCancel={onPointerCancel}
         onDoubleClick={onDoubleClick}
         onContextMenu={handleContextMenu}
+      />
+      <canvas
+        ref={overlayRef}
+        className="pointer-events-none absolute inset-0 h-full w-full"
+        style={{ width: "100%", height: "100%" }}
       />
       {textEdit && editedEntity && (
         <textarea
