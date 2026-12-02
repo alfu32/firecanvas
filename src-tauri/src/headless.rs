@@ -491,6 +491,20 @@ mod tests {
     }
 
     #[test]
+    fn stop_and_stop_all_are_registry_commands() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        let listed = session.run("command.list", json!({})).map(|v| v.to_string()).unwrap_or_default();
+        assert!(listed.is_empty() || (listed.contains("instance.stop\"") && listed.contains("instance.stop_all")), "{listed}");
+        // nothing selected: stop is refused; stop all has nothing to stop
+        assert!(session.run("instance.stop", json!({})).is_err());
+        assert_eq!(session.run("instance.stop_all", json!({})).unwrap()["stopped"], json!([]));
+    }
+
+    #[test]
     fn a_push_button_pulse_presses_the_linked_box() {
         if std::process::Command::new("bun").arg("--version").output().is_err() {
             eprintln!("skipping: bun not available");

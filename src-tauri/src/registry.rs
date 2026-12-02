@@ -793,6 +793,20 @@ pub fn registry() -> &'static [Command] {
                 args: serde_json::json!({}),
             },
             Command {
+                id: "instance.stop".into(),
+                title: "Stop selected".into(),
+                icon: "stop-selected".into(),
+                category: "Instances".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
+                id: "instance.stop_all".into(),
+                title: "Stop all".into(),
+                icon: "stop-all".into(),
+                category: "Instances".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
                 id: "prototype.hotspot.set".into(),
                 title: "Move hotspot".into(),
                 icon: "hotspot".into(),

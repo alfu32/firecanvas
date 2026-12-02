@@ -161,6 +161,10 @@ pub struct ScriptFrameState {
     /// AI) this object has in flight; the canvas shows a loader while > 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub busy: u32,
+    /// How many times a user abort stopped this object's calls (#139); the
+    /// canvas drops the waiting ring without a check mark when it grows.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub aborted: u32,
 }
 
 fn is_zero(n: &u32) -> bool {

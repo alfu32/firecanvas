@@ -80,6 +80,27 @@ struct Inner {
     stopping: AtomicBool,
     /// Link-driven re-runs per instance in the current one-second window.
     slot_runs: Mutex<HashMap<InstanceId, (Instant, u32)>>,
+    /// Abort counters (#139): a call that started before its script's counter
+    /// (or the global one) moved is aborted, and its late result is dropped.
+    aborts: Aborts,
+}
+
+/// How many times everything, and each script, was aborted.
+#[derive(Default)]
+struct Aborts {
+    all: AtomicU64,
+    scripts: Mutex<HashMap<String, u64>>,
+}
+
+impl Aborts {
+    /// The counters a call starting now is measured against.
+    fn mark(&self, script_id: &str) -> (u64, u64) {
+        let own = self.scripts.lock().expect("aborts mutex poisoned").get(script_id).copied().unwrap_or(0);
+        (self.all.load(Ordering::SeqCst), own)
+    }
+    fn aborted_since(&self, script_id: &str, mark: (u64, u64)) -> bool {
+        self.mark(script_id) != mark
+    }
 }
 
 impl Inner {
@@ -119,6 +140,7 @@ impl Supervisor {
                 generation: AtomicU64::new(0),
                 stopping: AtomicBool::new(false),
                 slot_runs: Mutex::new(HashMap::new()),
+                aborts: Aborts::default(),
             }),
         }
     }
@@ -506,6 +528,43 @@ impl Supervisor {
         }
     }
 
+    /// Abort what is in flight (#139): the given scripts, or all of them when
+    /// `None`. The calls keep running on their threads (nothing can undo a sent
+    /// mail), but their results are dropped: the waiting script gets the error
+    /// `aborted` instead, and the busy counts go to zero at once. Returns the
+    /// scripts that were busy.
+    pub fn abort(&self, script_ids: Option<&[String]>) -> Vec<String> {
+        match script_ids {
+            None => {
+                self.inner.aborts.all.fetch_add(1, Ordering::SeqCst);
+            }
+            Some(ids) => {
+                let mut map = self.inner.aborts.scripts.lock().expect("aborts mutex poisoned");
+                for id in ids {
+                    *map.entry(id.clone()).or_insert(0) += 1;
+                }
+            }
+        }
+        let mut payloads: Vec<Value> = Vec::new();
+        let mut stopped = Vec::new();
+        self.inner.env.with_app_state(&mut |state| {
+            let mut frames = state.script_frames.lock().expect("frames mutex poisoned");
+            for (id, entry) in frames.iter_mut() {
+                if entry.busy == 0 || script_ids.is_some_and(|ids| !ids.contains(id)) {
+                    continue;
+                }
+                entry.busy = 0;
+                entry.aborted += 1;
+                stopped.push(id.clone());
+                payloads.push(serde_json::to_value(&*entry).expect("ScriptFrameState serializes"));
+            }
+        });
+        for payload in payloads {
+            self.inner.env.emit("script-frames", payload);
+        }
+        stopped
+    }
+
     /// Drop one script instance (`stop_script`) and forget its frames/errors.
     pub fn stop_entity(&self, id: EntityId) -> Result<(), String> {
         self.inner
@@ -882,7 +941,9 @@ fn store_error(me: &Supervisor, m: &ErrorMessage) {
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_else(|| "host".to_string());
-    if let Some(script_id) = &m.script_id {
+    // a call the user stopped is not a failure: no badge (#139)
+    let quiet = m.message.trim() == "aborted" || m.message.ends_with(": aborted");
+    if let Some(script_id) = m.script_id.as_ref().filter(|_| !quiet) {
         let mut payload: Option<Value> = None;
         me.env().with_app_state(&mut |state| {
             let doc = state.doc.lock().expect("document mutex poisoned");
@@ -1006,6 +1067,7 @@ fn execute_host_call(me: &Supervisor, m: &HostCallMsg) {
         let me = me.clone();
         let m = m.clone();
         set_busy(&me, &m.script_id, 1);
+        let mark = me.inner.aborts.mark(&m.script_id);
         std::thread::spawn(move || {
             let name = capability_name(m.capability);
             let outcome = if m.capability == Capability::Memory {
@@ -1021,7 +1083,9 @@ fn execute_host_call(me: &Supervisor, m: &HostCallMsg) {
             } else {
                 capabilities::execute(me.env().as_ref(), name, &m.method, &m.params)
             };
+            let aborted = me.inner.aborts.aborted_since(&m.script_id, mark);
             let (ok, result, error) = match outcome {
+                _ if aborted => (false, None, Some("aborted".to_string())),
                 Ok(v) => (true, Some(v), None),
                 Err(e) => (false, None, Some(e)),
             };
@@ -1029,7 +1093,10 @@ fn execute_host_call(me: &Supervisor, m: &HostCallMsg) {
             if let Err(e) = me.inner.send(&BackendMessage::HostCallResult(reply)) {
                 log(&format!("cannot reply to host_call {}: {e}", m.id));
             }
-            set_busy(&me, &m.script_id, -1);
+            // an abort already zeroed the count
+            if !aborted {
+                set_busy(&me, &m.script_id, -1);
+            }
         });
         return;
     }
@@ -1842,6 +1909,99 @@ export default Gauge;
             })
             .collect::<Vec<_>>()
             .join("|")
+    }
+
+    #[test]
+    fn e2e_abort_drops_a_slow_call_and_ignores_its_late_reply() {
+        use std::io::{Read, Write};
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping e2e: bun not available");
+            return;
+        }
+        // a server that answers only after a second
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(2) {
+                let mut stream = stream.unwrap();
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                std::thread::sleep(Duration::from_millis(1500));
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+            }
+        });
+        let env = Arc::new(TestEnv::new());
+        let source = format!(
+            r#"
+            import {{ canvas, http }} from "firecanvas";
+            export async function onCreate() {{
+              try {{
+                const r = await http.fetch("http://127.0.0.1:{port}/slow");
+                return canvas.text(0, 0, "got " + r.status);
+              }} catch (e) {{
+                return canvas.text(0, 0, "failed " + e.message);
+              }}
+            }}
+            "#
+        );
+        let proto = crate::prototypes::library::create_blank(&env.state, "Slow");
+        env.state.doc.lock().unwrap().prototype_mut(proto).unwrap().source = source;
+        let id = crate::prototypes::instantiate(&env.state, proto, 0.0, 0.0).unwrap();
+        let sup = test_supervisor(&env);
+        sup.ensure_running().expect("sidecar spawns");
+        wait_for("the permission request", || !env.state.permissions.lock().unwrap().list().pending.is_empty());
+        let grant = env.state.permissions.lock().unwrap().list().pending[0].grant.clone();
+        env.state.permissions.lock().unwrap().grant(grant, None).unwrap();
+        sup.restart_for_document();
+        let busy = |env: &TestEnv| {
+            env.state.script_frames.lock().unwrap().get(&id.to_string()).map_or(0, |f| f.busy)
+        };
+        wait_for("the call to be in flight", || busy(&env) == 1);
+        let stopped = sup.abort(None);
+        assert_eq!(stopped, vec![id.to_string()]);
+        assert_eq!(busy(&env), 0, "the busy count is zeroed at once");
+        assert_eq!(env.state.script_frames.lock().unwrap().get(&id.to_string()).unwrap().aborted, 1);
+        wait_for("the script to settle with the abort", || frame_text(&env, id) == "failed aborted");
+        // the slow server answers later: nothing changes, the count stays zero
+        std::thread::sleep(Duration::from_millis(2000));
+        assert_eq!(frame_text(&env, id), "failed aborted");
+        assert_eq!(busy(&env), 0);
+        sup.shutdown();
+    }
+
+    #[test]
+    fn abort_of_selected_scripts_only_counts_their_calls() {
+        let env = Arc::new(TestEnv::new());
+        let sup = test_supervisor(&env);
+        {
+            let mut frames = env.state.script_frames.lock().unwrap();
+            for (id, busy) in [("1", 2), ("2", 1)] {
+                let f = frames.entry(id.to_string()).or_default();
+                f.script_id = id.to_string();
+                f.busy = busy;
+            }
+        }
+        assert_eq!(sup.abort(Some(&["2".to_string()])), vec!["2".to_string()]);
+        let frames = env.state.script_frames.lock().unwrap();
+        assert_eq!((frames["1"].busy, frames["2"].busy), (2, 0));
+        assert!(env.events().iter().any(|(n, p)| n == "script-frames" && p["script_id"] == "2"));
+    }
+
+    #[test]
+    fn an_aborted_error_leaves_no_badge() {
+        let env = Arc::new(TestEnv::new());
+        scripted_entity(&env, 9, "class K {}");
+        let sup = test_supervisor(&env);
+        handle_host_message(
+            &sup,
+            HostMessage::Error(ErrorMessage {
+                script_id: Some("9".into()),
+                kind: crate::script::protocol::ErrorKind::Script,
+                message: "aborted".into(),
+                detail: None,
+            }),
+        );
+        assert!(env.state.script_frames.lock().unwrap().get("9").is_none_or(|f| f.error.is_none()));
     }
 
     #[test]

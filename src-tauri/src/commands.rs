@@ -1090,6 +1090,27 @@ fn dispatch_command(
             emit_changed_and_notify(&app, &supervisor, &id);
             Ok(json!({ "pressed": targets }))
         }
+        "instance.stop" | "instance.stop_all" => {
+            // Abort the calls in flight (#139); finished work and sent mail stay done.
+            let ids: Option<Vec<String>> = if id == "instance.stop" {
+                let selected = state.selection.lock().expect("selection mutex poisoned").clone();
+                let ids: Vec<String> = selected
+                    .iter()
+                    .filter_map(|t| match t {
+                        SelectionTarget::Instance { id } => Some(id.to_string()),
+                        SelectionTarget::Entity { id } => Some(id.to_string()),
+                    })
+                    .collect();
+                if ids.is_empty() {
+                    return Err("select an object to stop".to_string());
+                }
+                Some(ids)
+            } else {
+                None
+            };
+            let stopped = supervisor.with(|s| s.map(|s| s.abort(ids.as_deref())).unwrap_or_default());
+            Ok(json!({ "stopped": stopped }))
+        }
         "prototype.hotspot.set" => {
             let a: HotspotSetArgs = from_args(args, &id)?;
             let outcome = prototypes::hotspot_set(
