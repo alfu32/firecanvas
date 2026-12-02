@@ -9,18 +9,17 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.21.0)
+## In this release (v0.22.0)
 
-- **Web apps read files:** choose spreadsheets (xlsx, ods), CSV, HTML and other
-  files under *Files*. Old Excel files (xls) are not read.
-- **Web apps send and read mail** through Gmail or Outlook when opened from a web
-  address (https or localhost): sign in under *Accounts* with your own app
-  registration. The page asks before reading or sending.
-- Microsoft accounts take at most 3 MB of attachments, now said clearly in the
-  app too.
-- Export the web app again to get these.
-- Sign-in and mail were tested against stand-in services, not with Google or
-  Microsoft themselves.
+- **Loaders on objects:** an object waiting on a request, file, query, mail or AI
+  call shows a spinning ring, then a green check when it finishes, then nothing.
+  Web apps show the same while an object runs.
+- **Smoother zooming and panning:** the canvas paints once per frame and skips
+  what is off screen.
+- Export the web app again to get the loaders.
+
+![An object waiting on a slow request](https://raw.githubusercontent.com/alfu32/firecanvas/v0.22.0/docs/screenshots/activity-busy.png)
+![The same object when the answer arrived](https://raw.githubusercontent.com/alfu32/firecanvas/v0.22.0/docs/screenshots/activity-done.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can

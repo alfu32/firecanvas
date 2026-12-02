@@ -68,6 +68,16 @@ repo, never only in chat. Concretely:
 5. **The user wants the conversation/project relationship tied to this
    folder.** Keep all notes here.
 
+## Commits, versions and releases
+
+- Commit messages follow Conventional Commits (`feat`, `fix`, `perf`, `docs`,
+  `chore`, ...) and end with the `Co-Authored-By` line naming the model.
+- Versions follow semver: `feat` raises the minor version, `fix`/`perf` alone
+  the patch version, a breaking change the major (minor while on 0.x). Tags are
+  annotated `vX.Y.Z`; never move or reuse one.
+- Every release adds one or two screenshots (`docs/screenshots/`, linked from
+  `packaging/store/release-notes.md`) where the change is visible.
+
 ## Build quirks / pinned deps
 
 - v1 (legacy, after M5.3): gpui 0.2.2 pulls xattr 0.2.3 which fails against
