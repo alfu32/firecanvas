@@ -16,15 +16,15 @@ first, then the code. Architecture & milestone definitions live in
   (MSI, NSIS, MSIX) packages. The signing key is in the repository secrets,
   with a backup outside the repository on the maintainer's machine; the public
   certificate is `packaging/windows/firecanvas-publisher.cer`.
-- **Last updated:** 2026-12-02.
+- **Last updated:** 2026-12-03.
 
 ## Verification commands
 
-- Core: `cargo test -p firecanvas-core` (50)
-- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (164)
+- Core: `cargo test -p firecanvas-core` (52)
+- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (166)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
-- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (92 tests)
-- Script host: `cd script-runtime && bun test` (153)
+- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (99 tests)
+- Script host: `cd script-runtime && bun test` (155)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
   with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
   CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (a full debug build
@@ -48,6 +48,13 @@ first, then the code. Architecture & milestone definitions live in
   shows "Connection refused" unless Vite runs.
 
 ## In progress / half-done
+
+- #142 path fields (D-059): built and tested; Table file's Browse tried in the
+  real window on a virtual X display (filter, pick, permission prompt still
+  shown; `docs/screenshots/path-picker.png`). **Not tried:** folder and save
+  dialogs, Data access's Browse buttons, the web app's chooser in a browser,
+  the prototype editor's new types, a real desktop (portal), Windows, macOS.
+  Open for the maintainer.
 
 - #140 reference fields (D-058): built, tested, tried in the real window on a
   virtual X display with API keys (filter, arrows, Enter, Add new, missing
@@ -177,6 +184,10 @@ path inside a prototype drawing, exporting one).
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- **2026-12-03:** path fields (#142, D-059): `$PATH`, Browse, extensions.
+  Checked: core tests (52), `cargo test -p firecanvas` (166, 1 ignored), UI
+  tsc/build and tests (99), script-runtime tests (155), real window as above.
 
 - **2026-12-03:** reference fields (#140, D-058): `$REFERENCE`,
   `PrototypeProperty.reference`, searchable list with Add new. Checked: core

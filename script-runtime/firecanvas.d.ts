@@ -348,6 +348,11 @@ declare function $TEXT(id: string, label?: string, defaultValue?: string): void;
  * connection. Properties lists the existing ones; the value is the name only.
  */
 declare function $REFERENCE(id: string, target: "apikey" | "ai-account" | "mail-account" | "db-connection", label?: string, defaultValue?: string): void;
+/**
+ * A path with Browse in Properties; `extensions` such as `["csv"]` filter the
+ * picker. It grants nothing: reading or writing still asks the user.
+ */
+declare function $PATH(id: string, target: "file" | "folder" | "save-file", label?: string, extensions?: string[], defaultValue?: string): void;
 /** A number property. */
 /** Text of several lines: rows, lists, queries. */
 declare function $TEXTAREA(id: string, label?: string, defaultValue?: string): void;

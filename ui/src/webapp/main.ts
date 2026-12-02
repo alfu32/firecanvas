@@ -24,6 +24,7 @@ import { askedFor, asFile, buildReport, printReport, type Format, type ReportSou
 import type { DrawCmd, PrototypeProperty } from "../types";
 import { Engine, type AppData } from "./engine";
 import * as mail from "./mail";
+import { pathOf } from "../components/paths";
 import { Files, MAX_FILE, NO_CREDENTIALS, services, type Credentials } from "./services";
 
 const data = JSON.parse(document.getElementById("fc-data")!.textContent!) as AppData;
@@ -387,6 +388,8 @@ function editor(p: PrototypeProperty, value: unknown, save: (v: unknown) => void
       return field(p.label, el("span", { className: "place" }, name, lat, lon, here));
     }
     default: {
+      const path = pathOf(p);
+      if (path?.target === "file") return fileEditor(p.label, String(value ?? ""), path.extensions, save);
       const input = el("input", { type: p.kind === "number" ? "number" : "text", value: String(value ?? "") });
       input.onchange = () => {
         if (p.kind !== "number") save(input.value);
@@ -395,6 +398,30 @@ function editor(p: PrototypeProperty, value: unknown, save: (v: unknown) => void
       return field(p.label, input);
     }
   }
+}
+
+/** A file path: typed, or chosen from the visitor's computer under that name. */
+function fileEditor(label: string, value: string, extensions: string[], save: (v: unknown) => void): HTMLElement {
+  const input = el("input", { type: "text", value });
+  input.onchange = () => save(input.value);
+  const pick = el("input", { type: "file", accept: extensions.map((e) => `.${e}`).join(",") });
+  pick.setAttribute("aria-label", `Choose ${label}`);
+  const problem = el("span", {});
+  problem.setAttribute("role", "alert");
+  pick.onchange = async () => {
+    const file = pick.files?.[0];
+    if (!file) return;
+    if (file.size > MAX_FILE) {
+      problem.textContent = `${file.name} is larger than 10 MB.`;
+      return;
+    }
+    files.chosen.set(file.name, { name: file.name, data: new Uint8Array(await file.arrayBuffer()) });
+    files.wanted.add(file.name);
+    input.value = file.name;
+    save(file.name);
+    restart();
+  };
+  return field(label, el("span", {}, input, pick, problem));
 }
 
 function open(...children: Node[]) {

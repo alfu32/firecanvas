@@ -780,6 +780,19 @@ stays and is marked missing. Library copies saved earlier declare plain text;
 the UI recognizes the library's four former key and label pairs and shows the
 same list, without changing the document.
 
+**Path properties (D-059).** The same `reference` field with `"file"`,
+`"folder"` or `"save-file"`, plus `extensions` for the picker's filter;
+declared with `$PATH(id, target, label, extensions, default)` or in the
+prototype editor. The editor (`PathProp.tsx`, logic in `paths.ts`) is a text
+field, still editable by hand, with **Browse…** (system dialog,
+`tauri-plugin-dialog`). The picked path is stored as returned (absolute).
+**File data** and **Table file** declare their file; copies saved earlier are
+recognized by their former key and label. Data access has Browse for the
+SQLite file and for the password file (`file:` + path). Picking grants nothing:
+`fs`, `table` and `db` ask exactly as before. In the exported web app a `file`
+property also has the browser's file chooser (the chosen file is used under its
+name); folders and save paths stay text.
+
 **Buttons, memory, schedules and search (D-042).** `$BUTTON(id, label)` is a
 property drawn as a button; its value is when it was last pressed (ms).
 `args.memory.load()/save(value)` (capability `memory`,

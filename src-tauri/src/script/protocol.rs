@@ -382,6 +382,8 @@ pub enum Declaration {
         default: Value,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reference: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        extensions: Vec<String>,
     },
     Hotspot {
         key: String,

@@ -12,6 +12,7 @@
 //! come back through `args.properties`, `args.hotspots` and `args.inputs`.
 
 export type Scope = "prototype" | "instance";
+export type PathTarget = "file" | "folder" | "save-file";
 export type ReferenceTarget = "apikey" | "ai-account" | "mail-account" | "db-connection";
 export type PropertyKind = "text" | "multiline" | "location" | "button" | "number" | "boolean" | "color" | "enum";
 export type HotspotShapeName = "circle" | "square" | "diamond" | "triangleUp" | "triangleDown";
@@ -27,7 +28,9 @@ export interface PropertyDecl {
   kind: PropertyKind;
   options?: string[];
   /** On text: what the value names, so the editor offers the entries. */
-  reference?: ReferenceTarget;
+  reference?: ReferenceTarget | PathTarget;
+  /** Of a path: the file name extensions the picker offers. */
+  extensions?: string[];
   default: unknown;
 }
 export interface HotspotDecl {
@@ -128,7 +131,8 @@ function property(
   kind: PropertyKind,
   def: unknown,
   options?: string[],
-  reference?: ReferenceTarget,
+  reference?: ReferenceTarget | PathTarget,
+  extensions: string[] = [],
 ): void {
   const key = requireId(name, id);
   add(name, (scope) => ({
@@ -139,6 +143,7 @@ function property(
     kind,
     ...(options ? { options } : {}),
     ...(reference ? { reference } : {}),
+    ...(extensions.length ? { extensions } : {}),
     default: def,
   }));
 }
@@ -155,6 +160,19 @@ export function $REFERENCE(id: string, target: ReferenceTarget, label?: string, 
     throw new Error(`$REFERENCE('${id}'): the target is one of ${REFERENCES.join(", ")}`);
   }
   property("$REFERENCE", id, label, "text", String(defaultValue), undefined, target);
+}
+
+const PATHS: PathTarget[] = ["file", "folder", "save-file"];
+
+/**
+ * A path, with Browse in the editor. It grants nothing: reading or writing it
+ * still asks the user.
+ */
+export function $PATH(id: string, target: PathTarget, label?: string, extensions: string[] = [], defaultValue = ""): void {
+  if (!PATHS.includes(target)) throw new Error(`$PATH('${id}'): the target is one of ${PATHS.join(", ")}`);
+  if (!Array.isArray(extensions)) throw new Error(`$PATH('${id}'): the extensions are a list, such as ["csv"]`);
+  const list = extensions.map((e) => String(e).replace(/^\*?\./, "")).filter(Boolean);
+  property("$PATH", id, label, "text", String(defaultValue), undefined, target, list);
 }
 
 /** Text of several lines: rows, lists, queries. */
@@ -312,6 +330,7 @@ export function $SNAPSHOT(): void {
 export const declarationGlobals = {
   $TEXT,
   $REFERENCE,
+  $PATH,
   $TEXTAREA,
   $LOCATION,
   $BUTTON,

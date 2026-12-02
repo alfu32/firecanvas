@@ -1,12 +1,14 @@
 /**
  * Editors for declared property values, one per kind
  * (number / text / multiline / location / boolean / color / enum, and text
- * that names a stored entry). Used by the instance inspector.
+ * that names a stored entry or is a path). Used by the instance inspector.
  */
 
 import { useEffect, useState } from "react";
 
 import { LocationProp } from "@/components/LocationPicker";
+import { pathOf } from "@/components/paths";
+import { PathProp } from "@/components/PathProp";
 import { referenceOf } from "@/components/reference";
 import { ReferenceProp } from "@/components/ReferenceProp";
 import { Button } from "@/components/ui/button";
@@ -33,6 +35,10 @@ export function PropEditor({
   const reference = referenceOf(prop);
   if (reference) {
     return <ReferenceProp target={reference} label={prop.label || prop.key} value={value} onCommit={onCommit} />;
+  }
+  const path = pathOf(prop);
+  if (path) {
+    return <PathProp {...path} label={prop.label || prop.key} value={value} onCommit={onCommit} />;
   }
   switch (prop.kind) {
     case "number":

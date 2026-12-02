@@ -387,6 +387,10 @@ stored entry: its declaration carries `"reference": "apikey" | "ai-account" |
 "mail-account" | "db-connection"` beside `"kind": "text"`. The value stays the
 entry's name.
 
+`$PATH(id, target, label, extensions, default)` is the same for paths:
+`"reference": "file" | "folder" | "save-file"` and, when given,
+`"extensions": ["csv", …]`.
+
 `run_script` carries two more optional fields: `inputs` (`{key: value}`, the
 linked value or the object's own) and `outputs` (last known values). Hooks see
 `args.properties`, `args.hotspots`, `args.inputs`, `args.outputs` as objects

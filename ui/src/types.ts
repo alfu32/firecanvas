@@ -283,8 +283,10 @@ export interface PrototypeProperty {
   scope: "Instance" | "Prototype" | string;
   /** `enum` kind only. */
   options?: string[];
-  /** `text` kind only: what the value names (`ReferenceTarget`). */
+  /** `text` kind only: what the value names, or the kind of path. */
   reference?: string;
+  /** Of a path: extensions the picker offers. */
+  extensions?: string[];
   /** Declared by the script: the script owns it. */
   declared?: boolean;
 }

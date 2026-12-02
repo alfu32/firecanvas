@@ -52,12 +52,13 @@ pub fn apply_declarations(state: &AppState, msg: &DeclarationsMsg) -> bool {
     let mut slots: Vec<SlotDef> = Vec::new();
     for decl in &msg.declarations {
         match decl {
-            Declaration::Property { key, label, scope, kind, default, reference } => {
+            Declaration::Property { key, label, scope, kind, default, reference, extensions } => {
                 let mut p = PrototypeProperty {
                     key: key.clone(),
                     label: label.clone(),
                     kind: kind.clone(),
                     reference: reference.clone(),
+                    extensions: extensions.clone(),
                     default: default.clone(),
                     scope: *scope,
                     declared: true,

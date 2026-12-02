@@ -139,11 +139,16 @@ pub struct PrototypeProperty {
     /// Value type + editor shape.
     pub kind: PropKind,
     /// On a text property: what the value names (`"apikey"`, `"ai-account"`,
-    /// `"mail-account"`, `"db-connection"`), so the editor offers the existing
-    /// entries. Only the name is stored. A field beside `kind`, not a kind of
+    /// `"mail-account"`, `"db-connection"`: the editor offers the existing
+    /// entries) or the kind of path it is (`"file"`, `"folder"`,
+    /// `"save-file"`: the editor has Browse). Only the text is stored, and it
+    /// grants no access. A field beside `kind`, not a kind of
     /// its own, so that older versions still open the document.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
+    /// Of a path: the file name extensions the picker offers (empty: all).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<String>,
     /// Prototype-scope default / initial value for instances.
     pub default: serde_json::Value,
     /// Who may edit it and where the edit lands (see [`PropertyScope`]).
@@ -162,6 +167,7 @@ impl Default for PrototypeProperty {
             label: String::new(),
             kind: PropKind::Text,
             reference: None,
+            extensions: Vec::new(),
             default: serde_json::Value::Null,
             scope: PropertyScope::Instance,
             declared: false,
@@ -543,6 +549,8 @@ mod tests {
         assert_eq!(wire["kind"], json!({ "kind": "text" }));
         assert_eq!(wire["reference"], "apikey");
         assert_eq!(serde_json::from_value::<PrototypeProperty>(wire).unwrap(), named);
+        let file = PrototypeProperty { reference: Some("file".into()), extensions: vec!["csv".into()], ..named.clone() };
+        assert_eq!(serde_json::to_value(&file).unwrap()["extensions"], json!(["csv"]));
         // any name is a value: a missing entry is not an invalid document
         assert!(named.validate_value(&json!("gone")).is_ok());
     }

@@ -7,6 +7,7 @@
 import { useState } from "react";
 
 import { Icon } from "@/components/Icon";
+import { BrowseButton } from "@/components/PathProp";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -61,7 +62,12 @@ export function DataDialog({
     setReplaces(c?.name ?? null);
     setMessage(null);
   };
-  const field = (label: string, key: "name" | "host" | "database" | "user" | "secret_ref", placeholder = "") => (
+  const field = (
+    label: string,
+    key: "name" | "host" | "database" | "user" | "secret_ref",
+    placeholder = "",
+    browse?: React.ReactNode,
+  ) => (
     <label className="flex items-center gap-2 text-xs">
       <span className="w-24 text-muted-foreground">{label}</span>
       <Input
@@ -70,6 +76,7 @@ export function DataDialog({
         value={form[key]}
         onChange={(e) => setForm({ ...form, [key]: e.target.value })}
       />
+      {browse}
     </label>
   );
 
@@ -138,9 +145,33 @@ export function DataDialog({
               />
             </label>
           )}
-          {field(sqlite ? "File" : "Database", "database", sqlite ? "data.sqlite (next to the document) or /path" : "")}
+          {field(
+            sqlite ? "File" : "Database",
+            "database",
+            sqlite ? "data.sqlite (next to the document) or /path" : "",
+            sqlite && (
+              <BrowseButton
+                target="file"
+                extensions={["sqlite", "sqlite3", "db"]}
+                current={form.database}
+                onPick={(database) => setForm((f) => ({ ...f, database }))}
+              />
+            ),
+          )}
           {!sqlite && field("User", "user")}
-          {!sqlite && field("Password from", "secret_ref", "env:DB_PASSWORD or file:/path/to/secret")}
+          {!sqlite &&
+            field(
+              "Password from",
+              "secret_ref",
+              "env:DB_PASSWORD or file:/path/to/secret",
+              // only the file's path is stored, never what is in it
+              <BrowseButton
+                target="file"
+                extensions={[]}
+                current={form.secret_ref.replace(/^file:/, "")}
+                onPick={(path) => setForm((f) => ({ ...f, secret_ref: `file:${path}` }))}
+              />,
+            )}
           <div className="flex gap-1.5">
             <Button size="sm" className="h-7 text-xs" onClick={() => run("connection.save", { connection: form, ...(replaces ? { replaces } : {}) }, "Saved.", () => setReplaces(form.name))}>
               <Icon name="database-save" size={13} /> Save

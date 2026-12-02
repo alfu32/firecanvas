@@ -21,6 +21,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { drawDrawCmds, drawEntity, drawHotspotHandle, CANVAS_BG } from "@/canvas/draw";
 import { drawCmdsBBox } from "@/canvas/instances";
 import { pickEntity } from "@/canvas/hittest";
+import { PATH_TARGETS, PATHS, pathOf } from "@/components/paths";
+import { PathProp } from "@/components/PathProp";
 import { REFERENCES, REFERENCE_TARGETS, referenceOf } from "@/components/reference";
 import { ReferenceProp } from "@/components/ReferenceProp";
 import { Icon } from "@/components/Icon";
@@ -458,10 +460,10 @@ function PropertyTable({
             onChange={(e) => {
               const kind = e.target.value;
               if (kind.startsWith(REF)) {
-                return update(i, { kind: "text", reference: kind.slice(REF.length), options: undefined, default: "" });
+                return update(i, { kind: "text", reference: kind.slice(REF.length), extensions: undefined, options: undefined, default: "" });
               }
               const options = kind === "enum" ? (p.options ?? ["a", "b"]) : undefined;
-              update(i, { kind, reference: undefined, options, default: defaultFor(kind, options ?? []) });
+              update(i, { kind, reference: undefined, extensions: undefined, options, default: defaultFor(kind, options ?? []) });
             }}
           >
             {KINDS.map((k) => (
@@ -472,6 +474,11 @@ function PropertyTable({
                 {REFERENCES[t].noun}
               </option>
             ))}
+            {PATH_TARGETS.map((t) => (
+              <option key={t} value={`${REF}${t}`}>
+                {PATHS[t].noun}
+              </option>
+            ))}
           </select>
           {referenceOf(p) && !p.declared ? (
             <ReferenceProp
@@ -480,6 +487,8 @@ function PropertyTable({
               value={p.default}
               onCommit={(v) => update(i, { default: v })}
             />
+          ) : pathOf(p) && !p.declared ? (
+            <PathProp {...pathOf(p)!} label={`Default of ${p.key}`} value={p.default} onCommit={(v) => update(i, { default: v })} />
           ) : (
           <input
             className={cell}
@@ -491,7 +500,7 @@ function PropertyTable({
               const options = e.target.value.split(",");
               update(i, { options, default: options[0] });
             }}
-            disabled={!!referenceOf(p)}
+            disabled={!!referenceOf(p) || !!pathOf(p)}
           />
           )}
           <ScopeSelect disabled={p.declared} value={p.scope} onChange={(scope) => update(i, { scope })} />

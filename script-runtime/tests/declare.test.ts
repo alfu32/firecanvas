@@ -136,6 +136,18 @@ describe("$REFERENCE", () => {
   });
 });
 
+describe("$PATH", () => {
+  test("declares a path with its extensions; an unknown target is an error", async () => {
+    const { host, col } = boot();
+    run(host, "p1", `export function onCreate() { $PATH("file", "file", "File", [".csv", "*.tsv"]); return []; }`);
+    await col.until(() => col.messages("declarations", "p1").length > 0);
+    expect(col.last("declarations", "p1").declarations[0]).toMatchObject({ kind: "text", reference: "file", extensions: ["csv", "tsv"] });
+    run(host, "p2", `export function onCreate() { $PATH("x", "url"); return []; }`);
+    expect((await col.error("p2")).message).toContain("the target is one of");
+    await host.shutdown();
+  });
+});
+
 describe("document_changed", () => {
   test("instances named in skip are not run again", async () => {
     const { host, col } = boot();

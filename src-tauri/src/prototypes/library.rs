@@ -23,6 +23,8 @@ enum Prop {
     Text(&'static str, &'static str, &'static str),
     /// The name of a stored entry (`$REFERENCE`): key, target, label.
     Reference(&'static str, &'static str, &'static str),
+    /// A file to read (`$PATH`): key, label, extensions offered.
+    File(&'static str, &'static str, &'static [&'static str]),
     /// A button; its value is when it was last pressed.
     Button(&'static str, &'static str),
     /// A place picked on a map; unset at first.
@@ -34,6 +36,8 @@ enum Prop {
     Choice(&'static str, &'static str, &'static [&'static str]),
     Check(&'static str, &'static str, bool),
 }
+
+const TABLE_FILES: &[&str] = &["csv", "tsv", "txt", "xlsx", "xls", "ods", "html", "htm"];
 
 /// A drag handle, measured from `anchor` (fraction of width / height).
 #[derive(Clone, Copy)]
@@ -984,7 +988,7 @@ const BUILTINS: &[Builtin] = &[
         category: DATA,
         size: (240, 90),
         base: ConstructionBase::Box,
-        properties: &[Prop::Text("title", "Title", "File data"), Prop::Text("file", "File path", ""), Prop::Choice("format", "Format", &["json", "xml", "text", "lines", "base64"]), Prop::Text("path", "Select (e.g. items.0.price)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
+        properties: &[Prop::Text("title", "Title", "File data"), Prop::File("file", "File path", &[]), Prop::Choice("format", "Format", &["json", "xml", "text", "lines", "base64"]), Prop::Text("path", "Select (e.g. items.0.price)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
         hotspot: None,
         inputs: &[],
         outputs: &[("data", "Data")],
@@ -1089,7 +1093,7 @@ const BUILTINS: &[Builtin] = &[
         category: TABLES,
         size: (320, 150),
         base: ConstructionBase::Box,
-        properties: &[Prop::Text("title", "Title", "Table file"), Prop::Text("file", "File path (csv, xlsx, xls, ods, html)", ""), Prop::Choice("format", "Format", &["auto", "csv", "tsv", "xlsx", "xls", "ods", "html"]), Prop::Text("sheet", "Sheet or table (name or number)", ""), Prop::Check("header", "First row names the columns", true), Prop::Text("delimiter", "CSV delimiter (empty: guessed)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
+        properties: &[Prop::Text("title", "Title", "Table file"), Prop::File("file", "File path (csv, xlsx, xls, ods, html)", TABLE_FILES), Prop::Choice("format", "Format", &["auto", "csv", "tsv", "xlsx", "xls", "ods", "html"]), Prop::Text("sheet", "Sheet or table (name or number)", ""), Prop::Check("header", "First row names the columns", true), Prop::Text("delimiter", "CSV delimiter (empty: guessed)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
         hotspot: None,
         inputs: &[],
         outputs: &[("rows", "Rows")],
@@ -1939,6 +1943,10 @@ fn declaration(prop: &Prop) -> String {
         Prop::Text(k, l, d) => format!("$TEXT({}, {}, {});", js(k), js(l), js(d)),
         Prop::Lines(k, l, d) => format!("$TEXTAREA({}, {}, {});", js(k), js(l), js(d)),
         Prop::Reference(k, t, l) => format!("$REFERENCE({}, {}, {});", js(k), js(t), js(l)),
+        Prop::File(k, l, extensions) => {
+            let list: Vec<String> = extensions.iter().map(|e| js(e)).collect();
+            format!("$PATH({}, \"file\", {}, [{}]);", js(k), js(l), list.join(", "))
+        }
         Prop::Button(k, l) => format!("$BUTTON({}, {});", js(k), js(l)),
         Prop::Place(k, l) => format!("$LOCATION({}, {});", js(k), js(l)),
         Prop::Color(k, l, d) => format!("$COLOR({}, {}, {});", js(k), js(l), js(d)),
@@ -1953,13 +1961,19 @@ fn declaration(prop: &Prop) -> String {
 fn definition_property(prop: &Prop) -> PrototypeProperty {
     let reference = match *prop {
         Prop::Reference(_, target, _) => Some(target.to_string()),
+        Prop::File(..) => Some("file".to_string()),
         _ => None,
+    };
+    let extensions = match *prop {
+        Prop::File(_, _, list) => list.iter().map(|e| e.to_string()).collect(),
+        _ => Vec::new(),
     };
     let (key, label, kind, default) = match *prop {
         Prop::Number(k, l, d) => (k, l, PropKind::Number, number(d)),
         Prop::Text(k, l, d) => (k, l, PropKind::Text, json!(d)),
         Prop::Lines(k, l, d) => (k, l, PropKind::Multiline, json!(d)),
         Prop::Reference(k, _, l) => (k, l, PropKind::Text, json!("")),
+        Prop::File(k, l, _) => (k, l, PropKind::Text, json!("")),
         Prop::Place(k, l) => (k, l, PropKind::Location, Value::Null),
         Prop::Button(k, l) => (k, l, PropKind::Button, json!(0)),
         Prop::Color(k, l, d) => (k, l, PropKind::Color, json!(d)),
@@ -1974,6 +1988,7 @@ fn definition_property(prop: &Prop) -> PrototypeProperty {
         label: label.to_string(),
         kind,
         reference,
+        extensions,
         script_default: Some(default.clone()),
         default,
         scope: PropertyScope::Instance,
@@ -2186,7 +2201,7 @@ mod tests {
             .flat_map(|b| {
                 let source = script(b);
                 definition(b).properties.into_iter().filter_map(move |p| {
-                    let target = p.reference?;
+                    let target = p.reference.filter(|t| t != "file")?;
                     assert!(source.contains(&format!("$REFERENCE({}, {}", js(&p.key), js(&target))), "{}", b.key);
                     Some(format!("{}:{}:{target}", b.key, p.key))
                 })
@@ -2197,6 +2212,17 @@ mod tests {
             assert!(found.iter().any(|f| f.ends_with(target)), "{target}: {found:?}");
         }
         assert_eq!(found.len(), 5, "{found:?}");
+    }
+
+    #[test]
+    fn built_ins_that_read_a_file_declare_it() {
+        for key in ["file-source", "table-file"] {
+            let b = BUILTINS.iter().find(|b| b.key == key).unwrap();
+            let file = definition(b).properties.into_iter().find(|p| p.key == "file").unwrap();
+            assert_eq!(file.reference.as_deref(), Some("file"), "{key}");
+            assert_eq!(file.extensions.contains(&"csv".to_string()), key == "table-file");
+            assert!(script(b).contains("$PATH(\"file\", \"file\", "), "{key}");
+        }
     }
 
     #[test]
