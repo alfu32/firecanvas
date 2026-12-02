@@ -9,7 +9,6 @@
 # Tests: run everything under tests/, load .test.ts / .test.tsx files.
 [test]
 root = "./tests"
-preload = []
 
 # Keep `bun test` output quiet but useful in CI logs.
 [test.reporter]
