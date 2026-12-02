@@ -148,6 +148,8 @@ export type IconName =
   | "shape-callout"
   | "shape-interval"
   | "shape-switch"
+  | "run-selected"
+  | "run-all"
   | "shape-map"
   | "shape-filter"
   | "shape-scan"

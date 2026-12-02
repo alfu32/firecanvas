@@ -456,6 +456,40 @@ mod tests {
         assert!(session.script_output().to_string().contains("drawn by the"), "{}", session.script_output());
     }
 
+    /// The report box asks the window to draw: that message shows it was run.
+    fn report_ran(session: &Session) -> bool {
+        session.script_output().to_string().contains("drawn by the")
+    }
+
+    fn wait_until(what: &dyn Fn() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !what() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        what()
+    }
+
+    #[test]
+    fn run_selected_and_run_all_press_the_run_buttons() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        let prototype = session.run("prototype.library.import", json!({ "key": "report" })).unwrap()["prototypeId"].clone();
+        let report = session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone();
+        assert!(!report_ran(&session));
+        // nothing selected: refused, and nothing ran
+        assert!(session.run("instance.run_selected", json!({})).is_err());
+        session.run("selection.set", json!({ "targets": [{ "type": "instance", "id": report }] })).unwrap();
+        let pressed = session.run("instance.run_selected", json!({})).unwrap();
+        assert_eq!(pressed["pressed"], json!([report]));
+        assert!(wait_until(&|| report_ran(&session)), "{}", session.script_output());
+        // run all reaches it too, and the press is saved as the time
+        assert_eq!(session.run("instance.run_all", json!({})).unwrap()["pressed"], json!([report]));
+        assert!(session.document().to_string().contains("\"run\":1"));
+    }
+
     #[test]
     fn a_report_is_written_only_as_what_its_name_says() {
         use base64::{engine::general_purpose::STANDARD, Engine};

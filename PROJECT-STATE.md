@@ -21,9 +21,9 @@ first, then the code. Architecture & milestone definitions live in
 ## Verification commands
 
 - Core: `cargo test -p firecanvas-core` (50)
-- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (134)
+- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (158)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
-- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (44 tests)
+- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (84 tests)
 - Script host: `cd script-runtime && bun test` (146)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
   with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
@@ -48,6 +48,10 @@ first, then the code. Architecture & milestone definitions live in
   shows "Connection refused" unless Vite runs.
 
 ## In progress / half-done
+
+- #137 run controls: stage A (play button on boxes with a `run` button property,
+  Run selected / Run all) is built and tested; stage B (`run` input slot, Push
+  button box) is next.
 
 - v0.22.0: loaders on boxes (#134, closed) and zoom/pan painting (#135, **open**:
   measured no frame-rate gain in the real window, paint cost ~13 ms per frame
@@ -161,6 +165,8 @@ path inside a prototype drawing, exporting one).
 
 ## Session log (newest first)
 
+- **2026-12-02:** run controls stage A (#137): play button on boxes (app and web
+  export), `instance.run_selected` / `instance.run_all`, ring shown at press time.
 - **2026-12-02:** canvas zoom/pan FPS (#135, D-055): wheel events coalesced to one
   render per animation frame; off-screen simple entities culled. Added
   `ui/tests/perf.test.ts` (UI tests now 79). Not measured in the real window.

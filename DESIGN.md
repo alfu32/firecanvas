@@ -1044,6 +1044,24 @@ the backend counts capability calls in flight per script id
 (`ScriptFrameState.busy`, sent with `script-frames`); in the web export the
 engine's running flag is used.
 
+### Run controls (D-056)
+
+Boxes that do their work once (AI agent, Send email, Report, Fuel prices) declare
+`$BUTTON("run", label)`. Everything that "runs" a box sets that property to the
+time of the press in ms, always above the last value (`pressValue` in
+`ui/src/canvas/runButton.ts`, `prototypes::press_run` in the backend); the scripts
+compare it with the press they remember.
+
+- **Box button**: a small play button above the top-right corner of every root box
+  whose prototype has a button property `run` (hidden below 30 % zoom). Drawn with
+  the drawing; its screen rectangles are kept for hit-testing, so a press neither
+  selects nor drags; hover gives a pointer cursor and the label as tooltip. The
+  same code runs in the web export. A press calls `ActivityTracker.press`: the ring
+  shows at once and stays at least 600 ms, then a green check if no call took over.
+- **Commands** `instance.run_selected` ("Run selected": refused when no selected
+  object has a run button) and `instance.run_all` (root objects only), in the
+  registry, the Objects ribbon group, the left panel, the command panel, CLI and MCP.
+
 ### Zoom and pan painting (D-055)
 
 `syncCamera` keeps the newest camera in a ref and commits it to React state once

@@ -11,12 +11,32 @@ export const DONE_MS = 1400;
 /** A short operation shows nothing: the loader appears after this wait. */
 export const SHOW_AFTER_MS = 200;
 
+/** A pressed run button shows the ring at once, for at least this long. */
+export const PRESS_MS = 600;
+
 export type Activity = "busy" | "done" | "quiet";
 
 /** Tracks when each id last stopped being busy, so "done" can fade out. */
 export class ActivityTracker {
   private readonly busy = new Map<string, number>();
   private readonly finished = new Map<string, number>();
+  private readonly pressed = new Map<string, number>();
+
+  /** The user just pressed a run button: show activity before the call starts. */
+  press(id: string, now = performance.now()): void {
+    this.pressed.set(id, now);
+    this.finished.delete(id);
+  }
+
+  /** The press window of an id, closed into a "finished" mark when nothing took over. */
+  private settle(id: string, now: number): boolean {
+    const at = this.pressed.get(id);
+    if (at === undefined) return false;
+    if (now - at < PRESS_MS) return true;
+    this.pressed.delete(id);
+    if (!this.busy.has(id) && !this.finished.has(id)) this.finished.set(id, at + PRESS_MS);
+    return false;
+  }
 
   /** Feed the current busy state of one id (idempotent). */
   set(id: string, busy: boolean, now = performance.now()): void {
@@ -32,6 +52,7 @@ export class ActivityTracker {
   }
 
   state(id: string, now = performance.now()): Activity {
+    if (this.settle(id, now)) return "busy";
     const since = this.busy.get(id);
     if (since !== undefined) return now - since >= SHOW_AFTER_MS ? "busy" : "quiet";
     const at = this.finished.get(id);
@@ -42,7 +63,8 @@ export class ActivityTracker {
 
   /** Whether something is spinning or fading, so the view must keep repainting. */
   animating(now = performance.now()): boolean {
-    if (this.busy.size > 0) return true;
+    for (const id of [...this.pressed.keys()]) this.settle(id, now);
+    if (this.busy.size > 0 || this.pressed.size > 0) return true;
     for (const at of this.finished.values()) if (now - at < DONE_MS) return true;
     return false;
   }

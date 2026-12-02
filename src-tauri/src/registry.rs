@@ -779,6 +779,20 @@ pub fn registry() -> &'static [Command] {
                     .expect("PropertySetArgs schema"),
             },
             Command {
+                id: "instance.run_selected".into(),
+                title: "Run selected".into(),
+                icon: "run-selected".into(),
+                category: "Instances".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
+                id: "instance.run_all".into(),
+                title: "Run all".into(),
+                icon: "run-all".into(),
+                category: "Instances".into(),
+                args: serde_json::json!({}),
+            },
+            Command {
                 id: "prototype.hotspot.set".into(),
                 title: "Move hotspot".into(),
                 icon: "hotspot".into(),

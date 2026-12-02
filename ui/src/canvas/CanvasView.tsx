@@ -27,6 +27,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityTracker, drawActivityBadge } from "./activity";
+import { RUN_MIN_ZOOM, drawRunButton, inRect, pressValue, runButtonOf, runButtonRect, type ScreenRect } from "./runButton";
 
 import { cameraSet, runCommand, undoGroup } from "@/ipc";
 import {
@@ -37,6 +38,7 @@ import {
   type InstanceConfig,
   instantiatePrototype,
   instanceDelete,
+  setInstanceProperty,
 } from "@/prototypes/api";
 import type { DrawCmd, Entity, InstanceNode, PrototypeSummary, SelectionTarget, Snapshot } from "@/types";
 import { selectionTarget } from "@/types";
@@ -661,6 +663,33 @@ export function CanvasView({
     for (const f of snapshot?.script_frames ?? []) activity.set(f.script_id, (f.busy ?? 0) > 0);
     if (!overlayRaf.current) overlayRaf.current = requestAnimationFrame(paintOverlay);
   }, [snapshot?.script_frames, activity, paintOverlay]);
+  // ---- run buttons (#137): a play button above boxes whose prototype has a
+  // `run` button property. Drawn with the drawing; the screen rectangles are
+  // kept for hit-testing so a press never selects or drags.
+  const runButtonsRef = useRef(new Map<number, { rect: ScreenRect; label: string; key: string }>());
+  const [hint, setHint] = useState<string | undefined>(undefined);
+  const pressProperty = useCallback(
+    (id: number, key: string, value?: unknown) => {
+      const last = instanceNodeById.get(id)?.propertyValues?.[key];
+      void setInstanceProperty(id, key, value ?? pressValue(last))
+        .then(onCommandRun)
+        .catch((err) => console.error(`pressing ${key} failed:`, err));
+    },
+    [instanceNodeById, onCommandRun],
+  );
+  const pressRun = useCallback(
+    (id: number, key: string) => {
+      // the ring shows at once, before the call starts
+      activity.press(String(id));
+      if (!overlayRaf.current) overlayRaf.current = requestAnimationFrame(paintOverlay);
+      pressProperty(id, key);
+    },
+    [activity, paintOverlay, pressProperty],
+  );
+  const runButtonAt = useCallback((sx: number, sy: number) => {
+    for (const [id, b] of runButtonsRef.current) if (inRect(b.rect, sx, sy)) return { id, ...b };
+    return null;
+  }, []);
   useEffect(
     () => () => {
       cancelAnimationFrame(overlayRaf.current);
@@ -705,6 +734,7 @@ export function CanvasView({
 
     drawGrid(ctx, camera, w, h, snap ? SNAP_GRID : null);
     const badges = new Map<string, { x: number; y: number; w: number }>();
+    const runButtons = new Map<number, { rect: ScreenRect; label: string; key: string }>();
     setCullView({ w, h });
 
     const docEntities = snapshot?.document.entities ?? [];
@@ -793,6 +823,14 @@ export function CanvasView({
         const b = occ.bbox ?? { x: occ.world.origin[0], y: occ.world.origin[1], w: 0, h: 0 };
         const s = worldToScreen({ x: b.x, y: b.y }, camera);
         badges.set(String(occ.instanceId), { x: s.x, y: s.y, w: b.w * camera.zoom });
+        const run = occ.depth === 0 && occ.instanceId >= 0 && !editCtxActive && camera.zoom >= RUN_MIN_ZOOM && occ.bbox
+          ? runButtonOf(prototypes.find((p) => p.id === occ.prototypeId)?.properties)
+          : null;
+        if (run) {
+          const rect = runButtonRect({ x: s.x, y: s.y, w: b.w * camera.zoom });
+          drawRunButton(ctx, rect);
+          runButtons.set(occ.instanceId, { rect, label: run.label, key: run.key });
+        }
       }
       // §5.4: a cyclic placement surfaces as an error badge — never a hang
       if (occ.broken && occ.bbox) {
@@ -923,6 +961,7 @@ export function CanvasView({
       }
     }
     badgesRef.current = badges;
+    runButtonsRef.current = runButtons;
     if (!overlayRaf.current) overlayRaf.current = requestAnimationFrame(paintOverlay);
 
     paths.draw(ctx, camera);
@@ -937,7 +976,7 @@ export function CanvasView({
     setCullView(null);
     screen.setTransform(1, 0, 0, 1, 0, 0);
     screen.drawImage(buffer, 0, 0);
-  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag, textEdit, handleBox, surface, paths.version, paintOverlay]);
+  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag, textEdit, handleBox, surface, paths.version, paintOverlay, prototypes]);
 
   // ---- debounced camera sync to backend
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1101,6 +1140,16 @@ export function CanvasView({
         return;
       }
       if (ev.button !== 0) return;
+
+      // ---- run buttons act before anything is selected or dragged (#137)
+      if (tool === "select" && !ev.shiftKey) {
+        const run = runButtonAt(sx, sy);
+        if (run) {
+          pressRun(run.id, run.key);
+          dragRef.current = null;
+          return;
+        }
+      }
 
       // ---- pen tool and node editing
       const raw: [number, number] = [world.x, world.y];
@@ -1273,7 +1322,7 @@ export function CanvasView({
       dragRef.current = { kind: "marquee", start: world, current: world, additive: ev.shiftKey };
       setMarquee({ x: world.x, y: world.y, w: 0, h: 0, crossing: false });
     },
-    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onSelect, occurrenceById, ports, constructPrototype, handleBox, paths],
+    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, runButtonAt, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onSelect, occurrenceById, ports, constructPrototype, handleBox, paths],
   );
 
   // ------------------------------------------------------------- move
@@ -1303,6 +1352,15 @@ export function CanvasView({
           const c = constructRef.current;
           if (c) void shapeConstruction(c, snap ? snapPoint(world) : world);
           return;
+        }
+        if (tool === "select") {
+          const run = runButtonAt(sx, sy);
+          if (run) {
+            setHint(run.label);
+            setCursor("pointer");
+            return;
+          }
+          setHint(undefined);
         }
         const over = tool === "select" ? hitPort(ports, world, HOTSPOT_HIT_PX / cam.zoom) : null;
         setHoverPort(over);
@@ -1697,7 +1755,7 @@ export function CanvasView({
         }
       }
     },
-    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, onSelect, ports, constructPrototype, sendHotspot, sendBox, paths],
+    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, runButtonAt, pressRun, activity, paintOverlay, instanceNodeById, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, onSelect, ports, constructPrototype, sendHotspot, sendBox, paths],
   );
 
   const onPointerCancel = useCallback(() => {
@@ -1816,6 +1874,7 @@ export function CanvasView({
         ref={canvasRef}
         className="absolute inset-0 h-full w-full touch-none select-none"
         style={{ width: "100%", height: "100%", cursor: cursorFinal }}
+        title={hint}
         onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}

@@ -703,6 +703,41 @@ pub enum PropertySetOutcome {
     Prototype(Affected),
 }
 
+/// The root objects that have a run button (a `run` property of kind button):
+/// the selected ones, or all. Each is a `(instance, key)` pair.
+pub fn runnable(state: &AppState, selected_only: bool) -> Vec<InstanceId> {
+    let selected: Vec<SelectionTarget> = state.selection.lock().expect("selection mutex poisoned").clone();
+    let doc = state.doc.lock().expect("document mutex poisoned");
+    doc.instances
+        .iter()
+        .filter(|node| {
+            !selected_only || selected.contains(&SelectionTarget::Instance { id: node.id })
+        })
+        .filter(|node| {
+            doc.prototype(node.prototype).is_some_and(|p| {
+                p.property("run").is_some_and(|prop| matches!(prop.kind, firecanvas_core::PropKind::Button))
+            })
+        })
+        .map(|node| node.id)
+        .collect()
+}
+
+/// Press the run button of one object: its `run` property becomes the current
+/// time in ms, always greater than the last press.
+pub fn press_run(state: &AppState, instance: InstanceId) -> Result<PropertySetOutcome, String> {
+    let last = {
+        let doc = state.doc.lock().expect("document mutex poisoned");
+        let node = doc.find_instance(instance).ok_or_else(|| format!("no instance with id {instance}"))?;
+        let proto = doc.prototype(node.prototype).ok_or("prototype not found")?;
+        node.resolved_properties(proto).get("run").and_then(Value::as_f64).unwrap_or(0.0)
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as f64)
+        .unwrap_or(0.0);
+    property_set(state, Some(instance), None, "run", &serde_json::json!(now.max(last + 1.0)))
+}
+
 /// Scope-aware property set (DESIGN §5.3/§5.4). The scope comes from the
 /// property's declaration in the prototype, not from the caller:
 ///

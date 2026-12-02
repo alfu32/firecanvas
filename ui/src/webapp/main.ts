@@ -4,6 +4,7 @@
  */
 
 import { ActivityTracker, drawActivityBadge } from "../canvas/activity";
+import { RUN_MIN_ZOOM, drawRunButton, inRect, pressValue, runButtonOf, runButtonRect, type ScreenRect } from "../canvas/runButton";
 import { CANVAS_BG, drawEntity, drawLink, drawPlacedCmds } from "../canvas/draw";
 import {
   anchorOffset,
@@ -87,6 +88,14 @@ let selected: number | null = null;
 const picked = new Map<string, { kind: "object" | "drawing"; id: number; box: BBox }>();
 let queued = false;
 const activity = new ActivityTracker();
+/** The play buttons drawn on the boxes, in screen pixels (#137). */
+let runButtons = new Map<number, { rect: ScreenRect; label: string; key: string }>();
+const pressRun = (id: number, key: string) => {
+  activity.press(String(id));
+  engine.edit(id, "propertyValues", key, pressValue(engine.node(id)?.propertyValues?.[key]));
+  redraw();
+};
+const protoOf = (occ: ResolvedOccurrence) => data.prototypes.find((p) => p.id === occ.prototypeId);
 const redraw = () => {
   if (queued) return;
   queued = true;
@@ -153,6 +162,7 @@ function paint() {
     drawLink(ctx, [[from.x, from.y], [from.x + bend, from.y], [to.x - bend, to.y], [to.x, to.y]], camera);
   }
   const now = performance.now();
+  const buttons = new Map<number, { rect: ScreenRect; label: string; key: string }>();
   for (const occ of placed) {
     const key = String(occ.instanceId);
     activity.set(key, engine.isBusy(occ.instanceId), now);
@@ -164,6 +174,12 @@ function paint() {
         now,
         activity.fade(key, now),
       );
+      const run = occ.depth === 0 && engine.has(occ.instanceId) && camera.zoom >= RUN_MIN_ZOOM ? runButtonOf(protoOf(occ)?.properties) : null;
+      if (run) {
+        const rect = runButtonRect({ x: (occ.bbox.x + camera.pan_x) * camera.zoom, y: (occ.bbox.y + camera.pan_y) * camera.zoom, w: occ.bbox.w * camera.zoom });
+        drawRunButton(ctx, rect);
+        buttons.set(occ.instanceId, { rect, label: run.label, key: run.key });
+      }
     }
     const error = engine.shown.get(occ.instanceId)?.error;
     if (error && occ.bbox) {
@@ -187,6 +203,7 @@ function paint() {
       ctx.stroke();
     }
   }
+  runButtons = buttons;
   if (activity.animating(now)) redraw();
 }
 
@@ -223,6 +240,14 @@ view.addEventListener("pointerdown", (ev) => {
   view.setPointerCapture(ev.pointerId);
   const at = world(ev);
   const placed = occurrences().reverse();
+  if (!ev.shiftKey) {
+    const r = view.getBoundingClientRect();
+    for (const [id, b] of runButtons) {
+      if (!inRect(b.rect, ev.clientX - r.left, ev.clientY - r.top)) continue;
+      pressRun(id, b.key);
+      return;
+    }
+  }
   for (const occ of placed) {
     const near = handles(occ).find((h) => Math.hypot(h.world.x - at.x, h.world.y - at.y) * camera.zoom <= 12);
     if (near) {
@@ -247,7 +272,13 @@ view.addEventListener("pointerdown", (ev) => {
   drag = { kind: "pan", x: ev.clientX, y: ev.clientY, moved: false, pick: hit?.instanceId ?? null };
 });
 view.addEventListener("pointermove", (ev) => {
-  if (!drag) return;
+  if (!drag) {
+    const r = view.getBoundingClientRect();
+    const run = [...runButtons.values()].find((b) => inRect(b.rect, ev.clientX - r.left, ev.clientY - r.top));
+    view.title = run?.label ?? "";
+    view.style.cursor = run ? "pointer" : "";
+    return;
+  }
   if (drag.kind === "handle") {
     const { occ, key } = drag;
     const proto = data.prototypes.find((p) => p.id === occ.prototypeId)!;

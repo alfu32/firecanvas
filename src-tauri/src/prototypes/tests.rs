@@ -753,3 +753,50 @@ fn resolved_definition_exposes_drawing_and_children() {
     assert_eq!(def.properties["threshold"], json!(40));
     assert!(firecanvas_core::resolve_definition(&state.doc.lock().unwrap(), 999).is_err());
 }
+
+// ------------------------------------------------------------ run buttons
+
+fn add_button_prototype(state: &AppState, key: &str) -> u64 {
+    let mut doc = state.doc.lock().unwrap();
+    doc.add_prototype(Prototype {
+        id: 0,
+        name: key.into(),
+        properties: vec![PrototypeProperty {
+            key: key.into(),
+            label: "Go".into(),
+            kind: firecanvas_core::PropKind::Button,
+            default: json!(0),
+            scope: PropertyScope::Instance,
+            ..Default::default()
+        }],
+        ..Default::default()
+    })
+}
+
+#[test]
+fn run_selected_and_all_press_only_objects_with_a_run_button() {
+    let state = AppState::new();
+    let (_, plain) = make_prototype_with_props(&state);
+    let with_run = add_button_prototype(&state, "run");
+    let other = add_button_prototype(&state, "press");
+    let (a, b, push) = {
+        let mut doc = state.doc.lock().unwrap();
+        (doc.add_root_instance(with_run, [0.0, 0.0]), doc.add_root_instance(with_run, [200.0, 0.0]), doc.add_root_instance(other, [0.0, 200.0]))
+    };
+    assert_eq!(runnable(&state, false), vec![a, b], "a button called press, or none, has no run");
+    // nothing selected
+    assert!(runnable(&state, true).is_empty());
+    *state.selection.lock().unwrap() = vec![
+        SelectionTarget::Instance { id: b },
+        SelectionTarget::Instance { id: plain },
+        SelectionTarget::Instance { id: push },
+    ];
+    assert_eq!(runnable(&state, true), vec![b]);
+    // each press is later than the one before, even within one millisecond
+    press_run(&state, b).unwrap();
+    let first = node_of(&state, b).property_values["run"].as_f64().unwrap();
+    press_run(&state, b).unwrap();
+    let second = node_of(&state, b).property_values["run"].as_f64().unwrap();
+    assert!(first > 1.0e12 && second > first);
+    assert!(node_of(&state, a).property_values.get("run").is_none(), "the others stay as they were");
+}

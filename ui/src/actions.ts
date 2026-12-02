@@ -260,6 +260,15 @@ export function buildActionGroups(ctx: ActionContext) {
         disabled: !instance?.explodable,
         run: () => instance && ctx.dispatch("prototype.explode", { instanceId: instance.id }),
       },
+      {
+        id: "instance.run_selected",
+        label: "Run selected",
+        icon: "run-selected",
+        title: "Press the run button of the selected objects that have one",
+        disabled: !ctx.targets.some((t) => t.type === "instance"),
+        run: () => ctx.dispatch("instance.run_selected"),
+      },
+      { id: "instance.run_all", label: "Run all", icon: "run-all", title: "Press the run button of every object that has one", run: () => ctx.dispatch("instance.run_all") },
       { id: "component.create", label: "Components", icon: "components", title: "Scripted component templates", run: ctx.openComponents },
     ],
   };

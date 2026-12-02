@@ -614,6 +614,14 @@ component (ui/src/components/Icon.tsx) references entries by name:
       <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="16" cy="12" r="3"/></g>
     </symbol>
 
+    <symbol id="icon-run-selected" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3" stroke-dasharray="3 3"/><path d="M10 8v8l6-4z"/></g>
+    </symbol>
+
+    <symbol id="icon-run-all" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6v12l8-6zM12 6v12l8-6z"/></g>
+    </symbol>
+
     <symbol id="icon-shape-map" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h14M13 7l5 5-5 5"/><circle cx="4" cy="6" r="2"/><rect x="17" y="3" width="4" height="4"/></g>
     </symbol>

@@ -1076,6 +1076,20 @@ fn dispatch_command(
                 })),
             }
         }
+        "instance.run_selected" | "instance.run_all" => {
+            let selected = id == "instance.run_selected";
+            let targets = prototypes::runnable(&state, selected);
+            if selected && targets.is_empty() {
+                return Err("select an object that has a run button".to_string());
+            }
+            for instance in &targets {
+                let outcome = prototypes::press_run(&state, *instance)?;
+                dispatch_property_outcome(&supervisor, &outcome, "run");
+                dispatch_slot_changes(&supervisor, prototypes::cache::release(&state, *instance, "run"));
+            }
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(json!({ "pressed": targets }))
+        }
         "prototype.hotspot.set" => {
             let a: HotspotSetArgs = from_args(args, &id)?;
             let outcome = prototypes::hotspot_set(
