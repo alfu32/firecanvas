@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { ActivityTracker, PRESS_MS } from "../src/canvas/activity";
-import { inRect, pressValue, runButtonOf, runButtonRect } from "../src/canvas/runButton";
+import { inPushArea, inRect, isPushButton, pressValue, runButtonOf, runButtonRect } from "../src/canvas/runButton";
 import type { PrototypeProperty } from "../src/types";
 
 const prop = (key: string, kind: string, label = key): PrototypeProperty => ({ key, label, kind, default: 0, scope: "Instance" });
@@ -14,6 +14,11 @@ describe("run button", () => {
     expect(runButtonOf([prop("run", "number")])).toBeNull();
     expect(runButtonOf([prop("press", "button")])).toBeNull();
     expect(runButtonOf(undefined)).toBeNull();
+  });
+
+  test("the push button is the body of a box with a press property", () => {
+    expect(isPushButton([prop("press", "button")])).toBe(true);
+    expect(isPushButton([prop("run", "button")])).toBe(false);
   });
 
   test("the play button sits above the top-right corner and is hit inside its square only", () => {
@@ -32,6 +37,11 @@ describe("run button", () => {
     expect(pressValue("x", 7)).toBe(7);
   });
 
+  test("the push area is the round button, not the margin", () => {
+    const box = { x: 0, y: 0, w: 110, h: 110 };
+    expect(inPushArea(box, 55, 47)).toBe(true);
+    expect(inPushArea(box, 3, 3)).toBe(false);
+  });
 });
 
 describe("a pressed box shows activity at once", () => {

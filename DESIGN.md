@@ -1061,6 +1061,17 @@ compare it with the press they remember.
 - **Commands** `instance.run_selected` ("Run selected": refused when no selected
   object has a run button) and `instance.run_all` (root objects only), in the
   registry, the Objects ribbon group, the left panel, the command panel, CLI and MCP.
+- **Run input**: those four prototypes have an input slot `run`. Any change of its
+  value (stream packets unwrapped, `runSignal` in `library.rs`) counts as one press;
+  the first value seen only sets the starting point, so opening a document or
+  linking never presses. It is merged with the property by `max`, so one change
+  never fires twice.
+- **Push button** (library, Stream sources, icon `shape-push-button`): properties
+  `label`, `press` (button) and `down` (check); outputs `pulse` (counter of
+  pushes, 0 at start) and `down` (true while held). A box whose prototype has a
+  button property `press` is pressed on the round button it draws (centre, 5 units
+  beyond its radius; the margin still selects and drags): pointer down sets `press`
+  and `down`, pointer up (or cancel) clears `down`. Link `pulse` to a `run` input.
 
 ### Zoom and pan painting (D-055)
 

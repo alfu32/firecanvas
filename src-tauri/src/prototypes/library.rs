@@ -242,9 +242,28 @@ async function source(args, key, every, load, hint, w, h, style) {
   return card(args, w, h, style, note, last?.error ?? "", table?.rows ?? []);
 }"##;
 
+/// The `run` input of the boxes that have a run button: any change of its
+/// value is one press (the first value seen only sets the starting point, so
+/// opening a document never presses). Returns the time of the last press.
+macro_rules! run_signal {
+    () => {
+        r##"
+const runSignal = (s, args, last) => {
+  let v = args.inputs.run;
+  if (v && v.$stream) v = v.packets.at(-1)?.[1];
+  const key = v === undefined || v === null ? undefined : JSON.stringify(v);
+  if (key !== undefined) {
+    if (s.runIn !== undefined && key !== s.runIn) s.runAt = Math.max(Date.now(), (s.runAt ?? 0) + 1, last + 1);
+    s.runIn = key;
+  }
+  return s.runAt ?? 0;
+};"##
+    };
+}
+
 /// Fuel prices of the stations a search found, cheapest first. Nothing is
 /// kept in the document: the provider's terms do not allow storing them.
-const FUEL: &str = r##"const states = new Map();
+const FUEL: &str = concat!(r##"const states = new Map();
 const fuelState = (args) => {
   if (!states.has(args.id)) states.set(args.id, { at: 0, query: "", pressed: 0, rows: [], stations: 0, median: 0, error: "" });
   return states.get(args.id);
@@ -282,7 +301,7 @@ function priced(places, fuel, from) {
   const mid = (rows.length - 1) / 2;
   const median = rows.length ? Math.round(((rows[Math.floor(mid)].price + rows[Math.ceil(mid)].price) / 2) * 1000) / 1000 : 0;
   return { rows, median };
-}"##;
+}"##, run_signal!());
 
 /// Data sources: `refresh(args, key, load)` reloads when the inputs of the
 /// load change or the interval passed, keeps the last good data, publishes it
@@ -361,7 +380,7 @@ function operate(args, w, h, style, title, detail, step, init = () => ({})) {
 }"##;
 
 /// The AI agent box keeps what it is waiting for and what it was told.
-const AGENT: &str = r##"const agents = new Map();
+const AGENT: &str = concat!(r##"const agents = new Map();
 const agent = (args) => {
   if (!agents.has(args.id)) agents.set(args.id, { sentAt: 0, status: "waiting for input", answer: "" });
   return agents.get(args.id);
@@ -371,10 +390,10 @@ const hash = (text) => {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
   return h.toString(16) + ":" + text.length;
-};"##;
+};"##, run_signal!());
 
 /// The sending box: what it is doing, and a short mark of what it sent.
-const OUTBOX: &str = r##"const outboxes = new Map();
+const OUTBOX: &str = concat!(r##"const outboxes = new Map();
 const outbox = (args) => {
   if (!outboxes.has(args.id)) outboxes.set(args.id, { at: 0, since: 0, error: "" });
   return outboxes.get(args.id);
@@ -383,7 +402,7 @@ const fingerprint = (text) => {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
   return h.toString(16) + ":" + text.length;
-};"##;
+};"##, run_signal!());
 
 /// The email box keeps the last set it read.
 const MAILBOX: &str = r##"const boxes = new Map();
@@ -981,7 +1000,7 @@ const BUILTINS: &[Builtin] = &[
         base: ConstructionBase::Box,
         properties: &[Prop::Choice("fuel", "Fuel", &["GASOLINE", "REGULAR_UNLEADED", "MIDGRADE", "PREMIUM", "SP95", "SP95_E10", "SP98", "DIESEL", "LPG"]), Prop::Number("radius", "Within (km, at most 50)", 5.0), Prop::Number("hours", "Look again every (hours)", 12.0), Prop::Button("run", "Look now"), Prop::Text("key", "API key name (Data ▸ API keys)", ""), Prop::Text("service", "Service address", "https://places.googleapis.com/v1/places:searchNearby")],
         hotspot: None,
-        inputs: &[("location", "Location")],
+        inputs: &[("location", "Location"), ("run", "Run")],
         outputs: &[("rows", "Rows")],
         refresh_ms: Some(1000),
         helpers: FUEL,
@@ -990,7 +1009,7 @@ const BUILTINS: &[Builtin] = &[
   const fuel = args.properties.fuel;
   const radius = Math.max(0.1, Math.min(50, num("radius", 5)));
   const every = Math.max(1, num("hours", 12)) * 3600000;
-  const pressed = Number(args.properties.run) || 0;
+  const pressed = Math.max(Number(args.properties.run) || 0, runSignal(s, args, s.pressed));
   const service = String(args.properties.service).trim();
   const key = String(args.properties.key ?? "").trim();
   const query = place ? JSON.stringify([place.lat, place.lon, radius, fuel, service, key]) : "";
@@ -1220,6 +1239,39 @@ const BUILTINS: &[Builtin] = &[
     if (s[key] !== on) args.emit(key, (s[key] = on));
   }
   return card(w, h, style, "switch", used.map((k) => `${k.toUpperCase()} ${args.properties[k] ? "on" : "off"}`).join("  "), used.map((k) => !!args.properties[k]));"##,
+    },
+    Builtin {
+        key: "push-button",
+        name: "Push button",
+        category: SOURCES,
+        size: (110, 110),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Text("label", "Label", "Push"), Prop::Button("press", "Push"), Prop::Check("down", "Held down", false)],
+        hotspot: None,
+        inputs: &[],
+        outputs: &[("pulse", "Pulse (counts the pushes)"), ("down", "Held down")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const s = state(args, () => ({ count: 0 }));
+  const press = Number(args.properties.press) || 0;
+  const down = !!args.properties.down;
+  // what was pressed before this run (or before the document opened) is not a push
+  if (s.seen === undefined) {
+    s.seen = press;
+    args.emit("pulse", s.count);
+  } else if (press !== s.seen) {
+    s.seen = press;
+    args.emit("pulse", ++s.count);
+  }
+  if (s.down !== down) args.emit("down", (s.down = down));
+  const label = String(args.properties.label ?? "").slice(0, Math.max(3, Math.floor((w - 20) / 7)));
+  const r = Math.max(8, Math.min(w, h) * 0.32);
+  return [
+    canvas.rect(0, 0, w, h, { fill: style.fill, stroke: style.color, strokeWidth: style.width, radius: 10 }),
+    canvas.circle(w / 2, h / 2 - 8, r + 5, { fill: "#cbd5e1ff", stroke: "#94a3b8ff", strokeWidth: 1.5 }),
+    canvas.circle(w / 2, h / 2 - 8 + (down ? 2 : 0), r, { fill: down ? "#b91c1cff" : "#dc2626ff", stroke: "#7f1d1dff", strokeWidth: 1.5 }),
+    canvas.text(10, h - 10, label + " · " + s.count, { size: 11, color: "#334155ff" }),
+  ];"##,
     },
     Builtin {
         key: "map",
@@ -1522,7 +1574,7 @@ const BUILTINS: &[Builtin] = &[
         base: ConstructionBase::Box,
         properties: &[Prop::Text("title", "Title", "Report"), Prop::Choice("format", "Format", &["pdf", "png", "md"]), Prop::Button("run", "Make report"), Prop::Check("auto", "Make again when the linked objects change", true), Prop::Check("upstream", "Include what feeds the linked objects", true)],
         hotspot: None,
-        inputs: &[("a", "Part 1"), ("b", "Part 2"), ("c", "Part 3"), ("d", "Part 4")],
+        inputs: &[("a", "Part 1"), ("b", "Part 2"), ("c", "Part 3"), ("d", "Part 4"), ("run", "Run")],
         outputs: &[("file", "Report file")],
         refresh_ms: Some(1000),
         helpers: OUTBOX,
@@ -1540,7 +1592,7 @@ const BUILTINS: &[Builtin] = &[
     s.content = key;
     s.since = Date.now();
   }
-  const pressed = Number(args.properties.run) || 0;
+  const pressed = Math.max(Number(args.properties.run) || 0, runSignal(s, args, s.pressed ?? s.memory?.run ?? 0));
   if (pressed > (s.pressed ?? s.memory?.run ?? 0)) {
     s.pressed = pressed;
     s.wanted = true;
@@ -1586,7 +1638,7 @@ const BUILTINS: &[Builtin] = &[
         base: ConstructionBase::Box,
         properties: &[Prop::Text("to", "To (addresses, separated by commas)", ""), Prop::Text("subject", "Subject", "From FireCanvas"), Prop::Button("run", "Send now"), Prop::Check("auto", "Send by itself when the content changes", false), Prop::Text("account", "Mail account (Objects ▸ Mail accounts)", ""), Prop::Text("file", "Calendar file name", "calendar.ics")],
         hotspot: None,
-        inputs: &[("text", "Text"), ("events", "Calendar events"), ("files", "Attachments")],
+        inputs: &[("text", "Text"), ("events", "Calendar events"), ("files", "Attachments"), ("run", "Run")],
         outputs: &[],
         refresh_ms: Some(1000),
         helpers: OUTBOX,
@@ -1612,7 +1664,7 @@ const BUILTINS: &[Builtin] = &[
     s.content = content;
     s.since = Date.now();
   }
-  const pressed = Number(args.properties.run) || 0;
+  const pressed = Math.max(Number(args.properties.run) || 0, runSignal(s, args, s.pressed ?? s.memory?.run ?? 0));
   if (pressed > (s.pressed ?? s.memory?.run ?? 0)) {
     s.pressed = pressed;
     s.wanted = true;
@@ -1679,7 +1731,7 @@ const BUILTINS: &[Builtin] = &[
         base: ConstructionBase::Point,
         properties: &[Prop::Lines("task", "Task (what to do with each input)", "Summarize the input in one sentence."), Prop::Text("account", "AI account (Data ▸ AI accounts)", ""), Prop::Text("model", "Model (blank: the provider's default, Claude only)", ""), Prop::Number("every", "Ask again every (days; 0: for each new input)", 0.0), Prop::Button("run", "Run now"), Prop::Check("search", "Search the web (Claude accounts)", false), Prop::Number("perMinute", "At most requests per minute", 6.0), Prop::Check("enabled", "Enabled", true)],
         hotspot: None,
-        inputs: &[("in", "In")],
+        inputs: &[("in", "In"), ("run", "Run")],
         outputs: &[("out", "Out")],
         refresh_ms: Some(1000),
         helpers: AGENT,
@@ -1708,7 +1760,7 @@ const BUILTINS: &[Builtin] = &[
       s.hold = 0;
     }
   }
-  const pressed = Number(args.properties.run) || 0;
+  const pressed = Math.max(Number(args.properties.run) || 0, runSignal(s, args, s.pressed ?? s.memory?.run ?? 0));
   if (pressed > (s.pressed ?? s.memory?.run ?? 0)) {
     s.pressed = pressed;
     s.wanted = true;
@@ -2128,6 +2180,25 @@ mod tests {
         assert!(p.property("points").is_some() && p.property("width").is_some());
         assert!(p.source.contains("onCreate"));
         assert_eq!(doc.prototypes.len(), 1);
+    }
+
+    #[test]
+    fn run_buttons_go_with_a_run_input_and_the_push_button_pulses() {
+        let state = AppState::new();
+        for key in ["ai-agent", "send-email", "report", "fuel-prices"] {
+            let id = import(&state, key).unwrap();
+            let doc = state.doc.lock().unwrap();
+            let p = doc.prototype(id).unwrap();
+            assert!(matches!(p.property("run").unwrap().kind, PropKind::Button), "{key}");
+            assert!(p.slot("run", SlotDirection::Input).is_some(), "{key} has no run input");
+            assert!(p.source.contains("runSignal"), "{key}");
+        }
+        let id = import(&state, "push-button").unwrap();
+        let doc = state.doc.lock().unwrap();
+        let p = doc.prototype(id).unwrap();
+        assert!(matches!(p.property("press").unwrap().kind, PropKind::Button));
+        assert!(p.property("down").is_some() && p.property("run").is_none());
+        assert!(p.slot("pulse", SlotDirection::Output).is_some() && p.slot("down", SlotDirection::Output).is_some());
     }
 
     #[test]

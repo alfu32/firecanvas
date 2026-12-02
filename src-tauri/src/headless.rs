@@ -491,6 +491,36 @@ mod tests {
     }
 
     #[test]
+    fn a_push_button_pulse_presses_the_linked_box() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        let place = |key: &str| {
+            let prototype = session.run("prototype.library.import", json!({ "key": key })).unwrap()["prototypeId"].clone();
+            session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone()
+        };
+        let report = place("report");
+        let button = place("push-button");
+        session
+            .run("link.create", json!({ "from": { "instance": button, "slot": "pulse" }, "to": { "instance": report, "slot": "run" } }))
+            .unwrap();
+        let pulse = || {
+            let slots = session.state.slots.lock().unwrap();
+            let id = button.as_u64().unwrap();
+            slots.outputs.get(&id).and_then(|m| m.get("pulse")).map(|v| v["packets"].as_array().and_then(|p| p.last()).map(|p| p[1].clone()))
+        };
+        assert!(wait_until(&|| pulse().is_some()), "{}", session.script_output());
+        // opening and linking is not a press
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(!report_ran(&session), "{}", session.script_output());
+        session.run("prototype.property.set", json!({ "instanceId": button, "key": "press", "value": 1000 })).unwrap();
+        assert!(wait_until(&|| pulse() == Some(Some(json!(1)))), "{:?}", pulse());
+        assert!(wait_until(&|| report_ran(&session)), "{}", session.script_output());
+    }
+
+    #[test]
     fn a_report_is_written_only_as_what_its_name_says() {
         use base64::{engine::general_purpose::STANDARD, Engine};
         let session = Session::open(None, Duration::from_millis(200)).unwrap();

@@ -704,7 +704,7 @@ pub enum PropertySetOutcome {
 }
 
 /// The root objects that have a run button (a `run` property of kind button):
-/// the selected ones, or all. Each is a `(instance, key)` pair.
+/// the selected ones, or all.
 pub fn runnable(state: &AppState, selected_only: bool) -> Vec<InstanceId> {
     let selected: Vec<SelectionTarget> = state.selection.lock().expect("selection mutex poisoned").clone();
     let doc = state.doc.lock().expect("document mutex poisoned");

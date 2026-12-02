@@ -21,10 +21,10 @@ first, then the code. Architecture & milestone definitions live in
 ## Verification commands
 
 - Core: `cargo test -p firecanvas-core` (50)
-- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (158)
+- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (160)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
-- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (84 tests)
-- Script host: `cd script-runtime && bun test` (146)
+- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (86 tests)
+- Script host: `cd script-runtime && bun test` (153)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
   with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
   CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (a full debug build
@@ -49,9 +49,12 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
-- #137 run controls: stage A (play button on boxes with a `run` button property,
-  Run selected / Run all) is built and tested; stage B (`run` input slot, Push
-  button box) is next.
+- #137 run controls (D-056): stage A (box play button, Run selected / Run all) and
+  stage B (`run` input on four prototypes, Push button) are built and checked with
+  tests and in the real window on a virtual X display (screenshots
+  `docs/screenshots/run-button.png`, `run-pushbutton.png`). **Not tried:** the web
+  export in a browser (type-checked and built only), a real desktop, Windows,
+  macOS. The issue stays open for the maintainer to close after the release.
 
 - v0.22.0: loaders on boxes (#134, closed) and zoom/pan painting (#135, **open**:
   measured no frame-rate gain in the real window, paint cost ~13 ms per frame
@@ -165,8 +168,11 @@ path inside a prototype drawing, exporting one).
 
 ## Session log (newest first)
 
-- **2026-12-02:** run controls stage A (#137): play button on boxes (app and web
-  export), `instance.run_selected` / `instance.run_all`, ring shown at press time.
+- **2026-12-02:** run controls (#137, D-056): play button on boxes with a `run`
+  button property (app and web export), `instance.run_selected` / `instance.run_all`
+  commands (ribbon, panel, command panel, CLI, MCP), `run` input slot on AI agent,
+  Send email, Report and Fuel prices, and a Push button box (`pulse`, `down`). A
+  press shows the activity ring at once. Two commits: stage A, stage B.
 - **2026-12-02:** canvas zoom/pan FPS (#135, D-055): wheel events coalesced to one
   render per animation frame; off-screen simple entities culled. Added
   `ui/tests/perf.test.ts` (UI tests now 79). Not measured in the real window.

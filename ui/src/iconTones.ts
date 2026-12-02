@@ -14,7 +14,7 @@ const NAMES: Record<Exclude<Tone, "shape">, string[]> = {
   object: ["component-add", "new-prototype", "library", "library-add", "prototype-list", "prototype-save", "tree", "add-child", "edit-exit", "play", "prototype", "prototype-new", "from-selection", "edit-in-place", "explode", "script", "components", "run-selected", "run-all"],
   data: ["database-save", "mail", "mail-list", "mail-save", "mail-delete", "ai", "ai-list", "ai-save", "ai-delete", "api-key", "mail-signin", "picture-insert", "api-key-list", "api-key-save", "api-key-delete", "database-test", "database-add", "shield-check", "screenshot", "database", "key", "shield", "refresh", "table", "image"],
   stream: [
-    "interval", "switch", "map", "filter", "scan", "take", "skip", "distinct", "pairwise", "buffer",
+    "interval", "switch", "push-button", "map", "filter", "scan", "take", "skip", "distinct", "pairwise", "buffer",
     "delay", "debounce", "throttle", "duplicate", "log", "merge", "zip", "combine-latest",
   ].map((key) => `shape-${key}`),
   view: ["zoom-in", "zoom-out", "zoom-reset", "grid", "panel", "sun", "moon", "monitor", "command", "eye", "palette"],

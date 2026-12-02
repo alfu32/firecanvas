@@ -1,7 +1,8 @@
 /**
  * Run buttons on boxes (#137). A prototype that declares a button property
  * `run` (Run now, Send now, Make report, Look now) gets a small play button
- * drawn above the top-right corner of every placement. It does
+ * drawn above the top-right corner of every placement; a prototype with a
+ * button property `press` (Push button) is pressed on its own body. Both do
  * what the Properties button does: set the property to the time of the press.
  * Shared by the app canvas and the exported web app.
  */
@@ -26,6 +27,11 @@ export function runButtonOf(properties: readonly PrototypeProperty[] | undefined
   return p ? { key: p.key, label: p.label } : null;
 }
 
+/** Whether the body of the box is itself a push button. */
+export function isPushButton(properties: readonly PrototypeProperty[] | undefined): boolean {
+  return !!properties?.some((q) => q.key === "press" && isButton(q));
+}
+
 export interface ScreenRect {
   x: number;
   y: number;
@@ -46,6 +52,19 @@ export function inRect(r: ScreenRect, sx: number, sy: number): boolean {
 export function pressValue(last: unknown, now = Date.now()): number {
   const n = typeof last === "number" && Number.isFinite(last) ? last : 0;
   return Math.max(now, n + 1);
+}
+
+/**
+ * The push area of a push-button box in world units: the round button the
+ * script draws, centred 8 units above the middle of the box.
+ */
+export function pushArea(box: { x: number; y: number; w: number; h: number }): { x: number; y: number; r: number } {
+  return { x: box.x + box.w / 2, y: box.y + box.h / 2 - 8, r: Math.max(8, Math.min(box.w, box.h) * 0.32) + 5 };
+}
+
+export function inPushArea(box: { x: number; y: number; w: number; h: number }, wx: number, wy: number): boolean {
+  const a = pushArea(box);
+  return Math.hypot(wx - a.x, wy - a.y) <= a.r;
 }
 
 /** Draw the play button; `hot` while the pointer is over it. */

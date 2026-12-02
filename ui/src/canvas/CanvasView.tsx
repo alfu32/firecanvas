@@ -27,7 +27,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityTracker, drawActivityBadge } from "./activity";
-import { RUN_MIN_ZOOM, drawRunButton, inRect, pressValue, runButtonOf, runButtonRect, type ScreenRect } from "./runButton";
+import { RUN_MIN_ZOOM, drawRunButton, inPushArea, inRect, isPushButton, pressValue, runButtonOf, runButtonRect, type ScreenRect } from "./runButton";
 
 import { cameraSet, runCommand, undoGroup } from "@/ipc";
 import {
@@ -191,6 +191,8 @@ interface EditPreview {
 
 type Drag =
   | { kind: "pan"; sx: number; sy: number; pan_x: number; pan_y: number }
+  /** A push-button box is held down (#137). */
+  | { kind: "push"; id: number }
   | { kind: "move"; start: WorldPoint; ids: number[] }
   | { kind: "resize"; id: number; handle: Exclude<AnyHandle, "rotate" | LineEnd>; start: WorldPoint }
   /** Dragging one end of a line. */
@@ -686,10 +688,27 @@ export function CanvasView({
     },
     [activity, paintOverlay, pressProperty],
   );
+  /** The push-button box under a world point, if any. */
+  const pushTargetAt = useCallback(
+    (world: WorldPoint): number | null => {
+      if (editCtxActive) return null;
+      for (const o of [...resolution.occurrences].reverse()) {
+        if (o.depth !== 0 || o.instanceId < 0 || !o.bbox) continue;
+        const proto = prototypes.find((p) => p.id === o.prototypeId);
+        if (isPushButton(proto?.properties) && inPushArea(o.bbox, world.x, world.y)) return o.instanceId;
+      }
+      return null;
+    },
+    [editCtxActive, resolution, prototypes],
+  );
   const runButtonAt = useCallback((sx: number, sy: number) => {
     for (const [id, b] of runButtonsRef.current) if (inRect(b.rect, sx, sy)) return { id, ...b };
     return null;
   }, []);
+  const releasePush = useCallback(
+    (id: number) => pressProperty(id, "down", false),
+    [pressProperty],
+  );
   useEffect(
     () => () => {
       cancelAnimationFrame(overlayRaf.current);
@@ -1141,12 +1160,23 @@ export function CanvasView({
       }
       if (ev.button !== 0) return;
 
-      // ---- run buttons act before anything is selected or dragged (#137)
+      // ---- run buttons and push buttons act before anything is selected or dragged (#137)
       if (tool === "select" && !ev.shiftKey) {
         const run = runButtonAt(sx, sy);
         if (run) {
           pressRun(run.id, run.key);
           dragRef.current = null;
+          return;
+        }
+        const push = pushTargetAt(world);
+        if (push !== null) {
+          activity.press(String(push));
+          if (!overlayRaf.current) overlayRaf.current = requestAnimationFrame(paintOverlay);
+          dragRef.current = { kind: "push", id: push };
+          void setInstanceProperty(push, "press", pressValue(instanceNodeById.get(push)?.propertyValues?.press))
+            .then(() => setInstanceProperty(push, "down", true))
+            .then(onCommandRun)
+            .catch((err) => console.error("push failed:", err));
           return;
         }
       }
@@ -1322,7 +1352,7 @@ export function CanvasView({
       dragRef.current = { kind: "marquee", start: world, current: world, additive: ev.shiftKey };
       setMarquee({ x: world.x, y: world.y, w: 0, h: 0, crossing: false });
     },
-    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, runButtonAt, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onSelect, occurrenceById, ports, constructPrototype, handleBox, paths],
+    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, runButtonAt, pushTargetAt, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onSelect, occurrenceById, ports, constructPrototype, handleBox, paths],
   );
 
   // ------------------------------------------------------------- move
@@ -1357,6 +1387,11 @@ export function CanvasView({
           const run = runButtonAt(sx, sy);
           if (run) {
             setHint(run.label);
+            setCursor("pointer");
+            return;
+          }
+          if (pushTargetAt(world) !== null) {
+            setHint("Push");
             setCursor("pointer");
             return;
           }
@@ -1562,6 +1597,9 @@ export function CanvasView({
       const cam = cameraRef.current;
 
       switch (drag.kind) {
+        case "push":
+          releasePush(drag.id);
+          return;
         case "pan":
           setCursor("grab");
           return;
@@ -1755,17 +1793,18 @@ export function CanvasView({
         }
       }
     },
-    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, runButtonAt, pressRun, activity, paintOverlay, instanceNodeById, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, onSelect, ports, constructPrototype, sendHotspot, sendBox, paths],
+    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, runButtonAt, pressRun, pushTargetAt, activity, paintOverlay, instanceNodeById, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, onSelect, ports, constructPrototype, sendHotspot, sendBox, paths],
   );
 
   const onPointerCancel = useCallback(() => {
+    if (dragRef.current?.kind === "push") releasePush(dragRef.current.id);
     dragRef.current = null;
     setCreation(null);
     setMarquee(null);
     setPreview(null);
     setInsertCursor(null);
     setLinkDrag(null);
-  }, []);
+  }, [releasePush]);
 
   // insert placement is tool-scoped: leaving the tool clears the preview
   useEffect(() => {

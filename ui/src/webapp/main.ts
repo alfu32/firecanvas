@@ -4,7 +4,7 @@
  */
 
 import { ActivityTracker, drawActivityBadge } from "../canvas/activity";
-import { RUN_MIN_ZOOM, drawRunButton, inRect, pressValue, runButtonOf, runButtonRect, type ScreenRect } from "../canvas/runButton";
+import { RUN_MIN_ZOOM, drawRunButton, inPushArea, inRect, isPushButton, pressValue, runButtonOf, runButtonRect, type ScreenRect } from "../canvas/runButton";
 import { CANVAS_BG, drawEntity, drawLink, drawPlacedCmds } from "../canvas/draw";
 import {
   anchorOffset,
@@ -233,7 +233,8 @@ const world = (ev: { clientX: number; clientY: number }) => {
 
 type Drag =
   | { kind: "pan"; x: number; y: number; moved: boolean; pick: number | null }
-  | { kind: "handle"; occ: ResolvedOccurrence; key: string };
+  | { kind: "handle"; occ: ResolvedOccurrence; key: string }
+  | { kind: "push"; id: number };
 let drag: Drag | null = null;
 
 view.addEventListener("pointerdown", (ev) => {
@@ -245,6 +246,15 @@ view.addEventListener("pointerdown", (ev) => {
     for (const [id, b] of runButtons) {
       if (!inRect(b.rect, ev.clientX - r.left, ev.clientY - r.top)) continue;
       pressRun(id, b.key);
+      return;
+    }
+    const pushed = placed.find((o) => o.depth === 0 && o.bbox && engine.has(o.instanceId) && isPushButton(protoOf(o)?.properties) && inPushArea(o.bbox, at.x, at.y));
+    if (pushed) {
+      activity.press(String(pushed.instanceId));
+      engine.edit(pushed.instanceId, "propertyValues", "press", pressValue(engine.node(pushed.instanceId)?.propertyValues?.press));
+      engine.edit(pushed.instanceId, "propertyValues", "down", true);
+      drag = { kind: "push", id: pushed.instanceId };
+      redraw();
       return;
     }
   }
@@ -279,6 +289,7 @@ view.addEventListener("pointermove", (ev) => {
     view.style.cursor = run ? "pointer" : "";
     return;
   }
+  if (drag.kind === "push") return;
   if (drag.kind === "handle") {
     const { occ, key } = drag;
     const proto = data.prototypes.find((p) => p.id === occ.prototypeId)!;
@@ -296,7 +307,15 @@ view.addEventListener("pointermove", (ev) => {
   drag = { ...drag, x: ev.clientX, y: ev.clientY, moved: true };
   redraw();
 });
+const release = () => {
+  if (drag?.kind !== "push") return false;
+  engine.edit(drag.id, "propertyValues", "down", false);
+  drag = null;
+  return true;
+};
+view.addEventListener("pointercancel", release);
 view.addEventListener("pointerup", () => {
+  if (release()) return;
   if (drag?.kind === "pan" && !drag.moved) select(drag.pick);
   drag = null;
 });
