@@ -767,6 +767,19 @@ on request, with answers remembered. `map.json` in the settings folder
 (`{"tiles": "…{z}/{x}/{y}…", "search": "…"}`) switches services without a
 release. The **Location** built-in (Inputs) outputs `location`.
 
+**Reference properties (D-058).** A `text` property may carry
+`reference: "apikey" | "ai-account" | "mail-account" | "db-connection"`
+(`PrototypeProperty.reference`; scripts declare it with
+`$REFERENCE(id, target, label, default)`, the prototype editor with the four
+extra types). The value is still the entry's name. Its editor
+(`ui/src/components/ReferenceProp.tsx`, logic in `reference.ts`) is a
+searchable list of names with one non-secret detail (host, provider, address,
+driver), `(none)` and **Add new…**, which opens the matching dialog and selects
+the entry that appeared. Arrows, Enter, Escape. A stored name with no entry
+stays and is marked missing. Library copies saved earlier declare plain text;
+the UI recognizes the library's four former key and label pairs and shows the
+same list, without changing the document.
+
 **Buttons, memory, schedules and search (D-042).** `$BUTTON(id, label)` is a
 property drawn as a button; its value is when it was last pressed (ms).
 `args.memory.load()/save(value)` (capability `memory`,

@@ -343,6 +343,11 @@ declare const console: { log(...data: unknown[]): void; warn(...data: unknown[])
 
 /** A text property. */
 declare function $TEXT(id: string, label?: string, defaultValue?: string): void;
+/**
+ * The name of a stored API key, AI account, mail account or database
+ * connection. Properties lists the existing ones; the value is the name only.
+ */
+declare function $REFERENCE(id: string, target: "apikey" | "ai-account" | "mail-account" | "db-connection", label?: string, defaultValue?: string): void;
 /** A number property. */
 /** Text of several lines: rows, lists, queries. */
 declare function $TEXTAREA(id: string, label?: string, defaultValue?: string): void;

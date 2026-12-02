@@ -380,6 +380,8 @@ pub enum Declaration {
         kind: firecanvas_core::PropKind,
         #[serde(default)]
         default: Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reference: Option<String>,
     },
     Hotspot {
         key: String,

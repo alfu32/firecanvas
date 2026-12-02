@@ -124,6 +124,18 @@ describe("object declarations", () => {
   });
 });
 
+describe("$REFERENCE", () => {
+  test("declares text that says what it names; an unknown target is an error", async () => {
+    const { host, col } = boot();
+    run(host, "1", `export function onCreate() { $REFERENCE("key", "apikey", "API key"); return []; }`);
+    await col.until(() => col.messages("declarations", "1").length > 0);
+    expect(col.last("declarations", "1").declarations[0]).toMatchObject({ key: "key", kind: "text", reference: "apikey", default: "" });
+    run(host, "2", `export function onCreate() { $REFERENCE("key", "password"); return []; }`);
+    expect((await col.error("2")).message).toContain("the target is one of");
+    host.shutdown?.();
+  });
+});
+
 describe("document_changed", () => {
   test("instances named in skip are not run again", async () => {
     const { host, col } = boot();

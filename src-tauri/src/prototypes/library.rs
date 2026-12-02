@@ -21,6 +21,8 @@ use crate::state::AppState;
 enum Prop {
     Number(&'static str, &'static str, f64),
     Text(&'static str, &'static str, &'static str),
+    /// The name of a stored entry (`$REFERENCE`): key, target, label.
+    Reference(&'static str, &'static str, &'static str),
     /// A button; its value is when it was last pressed.
     Button(&'static str, &'static str),
     /// A place picked on a map; unset at first.
@@ -998,7 +1000,7 @@ const BUILTINS: &[Builtin] = &[
         category: DATA,
         size: (320, 150),
         base: ConstructionBase::Box,
-        properties: &[Prop::Choice("fuel", "Fuel", &["GASOLINE", "REGULAR_UNLEADED", "MIDGRADE", "PREMIUM", "SP95", "SP95_E10", "SP98", "DIESEL", "LPG"]), Prop::Number("radius", "Within (km, at most 50)", 5.0), Prop::Number("hours", "Look again every (hours)", 12.0), Prop::Button("run", "Look now"), Prop::Text("key", "API key name (Data ▸ API keys)", ""), Prop::Text("service", "Service address", "https://places.googleapis.com/v1/places:searchNearby")],
+        properties: &[Prop::Choice("fuel", "Fuel", &["GASOLINE", "REGULAR_UNLEADED", "MIDGRADE", "PREMIUM", "SP95", "SP95_E10", "SP98", "DIESEL", "LPG"]), Prop::Number("radius", "Within (km, at most 50)", 5.0), Prop::Number("hours", "Look again every (hours)", 12.0), Prop::Button("run", "Look now"), Prop::Reference("key", "apikey", "API key name (Data ▸ API keys)"), Prop::Text("service", "Service address", "https://places.googleapis.com/v1/places:searchNearby")],
         hotspot: None,
         inputs: &[("location", "Location"), ("run", "Run")],
         outputs: &[("rows", "Rows")],
@@ -1071,7 +1073,7 @@ const BUILTINS: &[Builtin] = &[
         category: DATA,
         size: (240, 90),
         base: ConstructionBase::Box,
-        properties: &[Prop::Text("title", "Title", "Database query"), Prop::Text("connection", "Connection name", ""), Prop::Lines("sql", "SQL query", ""), Prop::Text("path", "Select (e.g. items.0.price)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
+        properties: &[Prop::Text("title", "Title", "Database query"), Prop::Reference("connection", "db-connection", "Connection name"), Prop::Lines("sql", "SQL query", ""), Prop::Text("path", "Select (e.g. items.0.price)", ""), Prop::Number("interval", "Refresh every (s)", 30.0)],
         hotspot: None,
         inputs: &[],
         outputs: &[("data", "Data")],
@@ -1636,7 +1638,7 @@ const BUILTINS: &[Builtin] = &[
         category: DATA,
         size: (320, 120),
         base: ConstructionBase::Box,
-        properties: &[Prop::Text("to", "To (addresses, separated by commas)", ""), Prop::Text("subject", "Subject", "From FireCanvas"), Prop::Button("run", "Send now"), Prop::Check("auto", "Send by itself when the content changes", false), Prop::Text("account", "Mail account (Objects ▸ Mail accounts)", ""), Prop::Text("file", "Calendar file name", "calendar.ics")],
+        properties: &[Prop::Text("to", "To (addresses, separated by commas)", ""), Prop::Text("subject", "Subject", "From FireCanvas"), Prop::Button("run", "Send now"), Prop::Check("auto", "Send by itself when the content changes", false), Prop::Reference("account", "mail-account", "Mail account (Objects ▸ Mail accounts)"), Prop::Text("file", "Calendar file name", "calendar.ics")],
         hotspot: None,
         inputs: &[("text", "Text"), ("events", "Calendar events"), ("files", "Attachments"), ("run", "Run")],
         outputs: &[],
@@ -1729,7 +1731,7 @@ const BUILTINS: &[Builtin] = &[
         category: DATA,
         size: (320, 170),
         base: ConstructionBase::Point,
-        properties: &[Prop::Lines("task", "Task (what to do with each input)", "Summarize the input in one sentence."), Prop::Text("account", "AI account (Data ▸ AI accounts)", ""), Prop::Text("model", "Model (blank: the provider's default, Claude only)", ""), Prop::Number("every", "Ask again every (days; 0: for each new input)", 0.0), Prop::Button("run", "Run now"), Prop::Check("search", "Search the web (Claude accounts)", false), Prop::Number("perMinute", "At most requests per minute", 6.0), Prop::Check("enabled", "Enabled", true)],
+        properties: &[Prop::Lines("task", "Task (what to do with each input)", "Summarize the input in one sentence."), Prop::Reference("account", "ai-account", "AI account (Data ▸ AI accounts)"), Prop::Text("model", "Model (blank: the provider's default, Claude only)", ""), Prop::Number("every", "Ask again every (days; 0: for each new input)", 0.0), Prop::Button("run", "Run now"), Prop::Check("search", "Search the web (Claude accounts)", false), Prop::Number("perMinute", "At most requests per minute", 6.0), Prop::Check("enabled", "Enabled", true)],
         hotspot: None,
         inputs: &[("in", "In"), ("run", "Run")],
         outputs: &[("out", "Out")],
@@ -1833,7 +1835,7 @@ const BUILTINS: &[Builtin] = &[
         category: DATA,
         size: (360, 190),
         base: ConstructionBase::Point,
-        properties: &[Prop::Text("account", "Mail account (Objects ▸ Mail accounts)", ""), Prop::Text("folder", "Folder", "INBOX"), Prop::Text("from", "From contains", ""), Prop::Text("subject", "Subject contains", ""), Prop::Text("contains", "Text contains", ""), Prop::Check("unread", "Unread only", true), Prop::Number("days", "Of the last days (0: all)", 7.0), Prop::Number("limit", "At most messages (1-50)", 10.0), Prop::Number("minutes", "Check every (minutes)", 5.0)],
+        properties: &[Prop::Reference("account", "mail-account", "Mail account (Objects ▸ Mail accounts)"), Prop::Text("folder", "Folder", "INBOX"), Prop::Text("from", "From contains", ""), Prop::Text("subject", "Subject contains", ""), Prop::Text("contains", "Text contains", ""), Prop::Check("unread", "Unread only", true), Prop::Number("days", "Of the last days (0: all)", 7.0), Prop::Number("limit", "At most messages (1-50)", 10.0), Prop::Number("minutes", "Check every (minutes)", 5.0)],
         hotspot: None,
         inputs: &[],
         outputs: &[("messages", "Messages")],
@@ -1936,6 +1938,7 @@ fn declaration(prop: &Prop) -> String {
         Prop::Number(k, l, d) => format!("$NUMBER({}, {}, {});", js(k), js(l), number(d)),
         Prop::Text(k, l, d) => format!("$TEXT({}, {}, {});", js(k), js(l), js(d)),
         Prop::Lines(k, l, d) => format!("$TEXTAREA({}, {}, {});", js(k), js(l), js(d)),
+        Prop::Reference(k, t, l) => format!("$REFERENCE({}, {}, {});", js(k), js(t), js(l)),
         Prop::Button(k, l) => format!("$BUTTON({}, {});", js(k), js(l)),
         Prop::Place(k, l) => format!("$LOCATION({}, {});", js(k), js(l)),
         Prop::Color(k, l, d) => format!("$COLOR({}, {}, {});", js(k), js(l), js(d)),
@@ -1948,10 +1951,15 @@ fn declaration(prop: &Prop) -> String {
 }
 
 fn definition_property(prop: &Prop) -> PrototypeProperty {
+    let reference = match *prop {
+        Prop::Reference(_, target, _) => Some(target.to_string()),
+        _ => None,
+    };
     let (key, label, kind, default) = match *prop {
         Prop::Number(k, l, d) => (k, l, PropKind::Number, number(d)),
         Prop::Text(k, l, d) => (k, l, PropKind::Text, json!(d)),
         Prop::Lines(k, l, d) => (k, l, PropKind::Multiline, json!(d)),
+        Prop::Reference(k, _, l) => (k, l, PropKind::Text, json!("")),
         Prop::Place(k, l) => (k, l, PropKind::Location, Value::Null),
         Prop::Button(k, l) => (k, l, PropKind::Button, json!(0)),
         Prop::Color(k, l, d) => (k, l, PropKind::Color, json!(d)),
@@ -1965,6 +1973,7 @@ fn definition_property(prop: &Prop) -> PrototypeProperty {
         key: key.to_string(),
         label: label.to_string(),
         kind,
+        reference,
         script_default: Some(default.clone()),
         default,
         scope: PropertyScope::Instance,
@@ -2168,6 +2177,26 @@ mod tests {
         names.dedup();
         assert_eq!(keys.len(), BUILTINS.len());
         assert_eq!(names.len(), BUILTINS.len());
+    }
+
+    #[test]
+    fn built_ins_that_name_stored_entries_declare_what_they_name() {
+        let mut found: Vec<String> = BUILTINS
+            .iter()
+            .flat_map(|b| {
+                let source = script(b);
+                definition(b).properties.into_iter().filter_map(move |p| {
+                    let target = p.reference?;
+                    assert!(source.contains(&format!("$REFERENCE({}, {}", js(&p.key), js(&target))), "{}", b.key);
+                    Some(format!("{}:{}:{target}", b.key, p.key))
+                })
+            })
+            .collect();
+        found.sort();
+        for target in ["apikey", "ai-account", "mail-account", "db-connection"] {
+            assert!(found.iter().any(|f| f.ends_with(target)), "{target}: {found:?}");
+        }
+        assert_eq!(found.len(), 5, "{found:?}");
     }
 
     #[test]

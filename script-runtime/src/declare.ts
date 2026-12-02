@@ -12,6 +12,7 @@
 //! come back through `args.properties`, `args.hotspots` and `args.inputs`.
 
 export type Scope = "prototype" | "instance";
+export type ReferenceTarget = "apikey" | "ai-account" | "mail-account" | "db-connection";
 export type PropertyKind = "text" | "multiline" | "location" | "button" | "number" | "boolean" | "color" | "enum";
 export type HotspotShapeName = "circle" | "square" | "diamond" | "triangleUp" | "triangleDown";
 export type HotspotOperationName = "move" | "scale" | "rotate" | "stretch";
@@ -25,6 +26,8 @@ export interface PropertyDecl {
   scope: Scope;
   kind: PropertyKind;
   options?: string[];
+  /** On text: what the value names, so the editor offers the entries. */
+  reference?: ReferenceTarget;
   default: unknown;
 }
 export interface HotspotDecl {
@@ -125,6 +128,7 @@ function property(
   kind: PropertyKind,
   def: unknown,
   options?: string[],
+  reference?: ReferenceTarget,
 ): void {
   const key = requireId(name, id);
   add(name, (scope) => ({
@@ -134,12 +138,23 @@ function property(
     scope,
     kind,
     ...(options ? { options } : {}),
+    ...(reference ? { reference } : {}),
     default: def,
   }));
 }
 
 export function $TEXT(id: string, label?: string, defaultValue = ""): void {
   property("$TEXT", id, label, "text", String(defaultValue));
+}
+
+const REFERENCES: ReferenceTarget[] = ["apikey", "ai-account", "mail-account", "db-connection"];
+
+/** The name of a stored entry; the editor lists the existing ones. */
+export function $REFERENCE(id: string, target: ReferenceTarget, label?: string, defaultValue = ""): void {
+  if (!REFERENCES.includes(target)) {
+    throw new Error(`$REFERENCE('${id}'): the target is one of ${REFERENCES.join(", ")}`);
+  }
+  property("$REFERENCE", id, label, "text", String(defaultValue), undefined, target);
 }
 
 /** Text of several lines: rows, lists, queries. */
@@ -296,6 +311,7 @@ export function $SNAPSHOT(): void {
 /** Everything injected into the script's global scope. */
 export const declarationGlobals = {
   $TEXT,
+  $REFERENCE,
   $TEXTAREA,
   $LOCATION,
   $BUTTON,

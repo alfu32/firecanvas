@@ -138,6 +138,12 @@ pub struct PrototypeProperty {
     pub label: String,
     /// Value type + editor shape.
     pub kind: PropKind,
+    /// On a text property: what the value names (`"apikey"`, `"ai-account"`,
+    /// `"mail-account"`, `"db-connection"`), so the editor offers the existing
+    /// entries. Only the name is stored. A field beside `kind`, not a kind of
+    /// its own, so that older versions still open the document.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
     /// Prototype-scope default / initial value for instances.
     pub default: serde_json::Value,
     /// Who may edit it and where the edit lands (see [`PropertyScope`]).
@@ -155,6 +161,7 @@ impl Default for PrototypeProperty {
             key: String::new(),
             label: String::new(),
             kind: PropKind::Text,
+            reference: None,
             default: serde_json::Value::Null,
             scope: PropertyScope::Instance,
             declared: false,
@@ -524,6 +531,20 @@ mod tests {
         assert!(p.property("unit").unwrap().validate_value(&json!(3)).is_err());
         assert!(p.property("accent").unwrap().validate_value(&json!("#00ff00")).is_ok());
         assert!(p.property("accent").unwrap().validate_value(&json!(5)).is_err());
+    }
+
+    #[test]
+    fn a_reference_is_a_text_property_that_says_what_it_names() {
+        let old: PrototypeProperty = serde_json::from_value(json!({ "key": "key", "kind": { "kind": "text" } })).unwrap();
+        assert_eq!(old.reference, None);
+        assert!(serde_json::to_value(&old).unwrap().get("reference").is_none());
+        let named = PrototypeProperty { reference: Some("apikey".into()), ..old };
+        let wire = serde_json::to_value(&named).unwrap();
+        assert_eq!(wire["kind"], json!({ "kind": "text" }));
+        assert_eq!(wire["reference"], "apikey");
+        assert_eq!(serde_json::from_value::<PrototypeProperty>(wire).unwrap(), named);
+        // any name is a value: a missing entry is not an invalid document
+        assert!(named.validate_value(&json!("gone")).is_ok());
     }
 
     #[test]

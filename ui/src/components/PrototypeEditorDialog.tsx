@@ -21,6 +21,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { drawDrawCmds, drawEntity, drawHotspotHandle, CANVAS_BG } from "@/canvas/draw";
 import { drawCmdsBBox } from "@/canvas/instances";
 import { pickEntity } from "@/canvas/hittest";
+import { REFERENCES, REFERENCE_TARGETS, referenceOf } from "@/components/reference";
+import { ReferenceProp } from "@/components/ReferenceProp";
 import { Icon } from "@/components/Icon";
 import { Button } from "@/components/ui/button";
 import {
@@ -404,6 +406,8 @@ function HotspotTable({ hotspots, onChange }: { hotspots: HotspotDef[]; onChange
 // ------------------------------------------------------------ properties
 
 const KINDS = ["number", "text", "multiline", "boolean", "color", "enum", "location", "button"];
+/** Select values of the reference types: `ref:<target>`. */
+const REF = "ref:";
 
 /** A valid starting default for each value type. */
 function defaultFor(kind: string, options: string[]): unknown {
@@ -450,17 +454,33 @@ function PropertyTable({
             className={cell}
             aria-label="Property type"
             disabled={p.declared}
-            value={p.kind}
+            value={p.reference ? `${REF}${p.reference}` : p.kind}
             onChange={(e) => {
               const kind = e.target.value;
+              if (kind.startsWith(REF)) {
+                return update(i, { kind: "text", reference: kind.slice(REF.length), options: undefined, default: "" });
+              }
               const options = kind === "enum" ? (p.options ?? ["a", "b"]) : undefined;
-              update(i, { kind, options, default: defaultFor(kind, options ?? []) });
+              update(i, { kind, reference: undefined, options, default: defaultFor(kind, options ?? []) });
             }}
           >
             {KINDS.map((k) => (
               <option key={k}>{k}</option>
             ))}
+            {REFERENCE_TARGETS.map((t) => (
+              <option key={t} value={`${REF}${t}`}>
+                {REFERENCES[t].noun}
+              </option>
+            ))}
           </select>
+          {referenceOf(p) && !p.declared ? (
+            <ReferenceProp
+              target={referenceOf(p)!}
+              label={`Default of ${p.key}`}
+              value={p.default}
+              onCommit={(v) => update(i, { default: v })}
+            />
+          ) : (
           <input
             className={cell}
             aria-label={p.kind === "enum" ? "Options, comma separated" : "Default value"}
@@ -471,7 +491,9 @@ function PropertyTable({
               const options = e.target.value.split(",");
               update(i, { options, default: options[0] });
             }}
+            disabled={!!referenceOf(p)}
           />
+          )}
           <ScopeSelect disabled={p.declared} value={p.scope} onChange={(scope) => update(i, { scope })} />
           <RemoveButton declared={p.declared} name={p.key} onClick={() => onChange(properties.filter((_, j) => j !== i))} />
         </div>

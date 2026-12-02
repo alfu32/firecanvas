@@ -49,6 +49,13 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- #140 reference fields (D-058): built, tested, tried in the real window on a
+  virtual X display with API keys (filter, arrows, Enter, Add new, missing
+  mark; `docs/screenshots/key-picker.png`). **Not tried:** the AI, mail and
+  database lists and their Add dialogs in the window, the prototype editor's
+  new types, Escape inside the prototype editor, a real desktop, Windows, macOS.
+  Open for the maintainer.
+
 - #139 title-bar Play / Stop (D-057): built and tested as in the session log; the
   issue stays open for the maintainer to try (Stop during a real slow call).
 
@@ -170,6 +177,11 @@ path inside a prototype drawing, exporting one).
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- **2026-12-03:** reference fields (#140, D-058): `$REFERENCE`,
+  `PrototypeProperty.reference`, searchable list with Add new. Checked: core
+  tests (52), `cargo test -p firecanvas` (165, 1 ignored), UI tsc/build and
+  tests (97), script-runtime tests (154), real window as above.
 
 - **2026-12-02:** title-bar Play and Stop (#139, D-057): `instance.stop` /
   `instance.stop_all`, `Supervisor::abort`, `ScriptFrameState.aborted`, tracker

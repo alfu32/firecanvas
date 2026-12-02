@@ -283,6 +283,8 @@ export interface PrototypeProperty {
   scope: "Instance" | "Prototype" | string;
   /** `enum` kind only. */
   options?: string[];
+  /** `text` kind only: what the value names (`ReferenceTarget`). */
+  reference?: string;
   /** Declared by the script: the script owns it. */
   declared?: boolean;
 }

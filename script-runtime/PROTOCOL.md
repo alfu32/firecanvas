@@ -382,6 +382,11 @@ Scripts declare their interface with injected globals: `$TEXT`, `$NUMBER`,
 `$CONSTRUCTION` (`src/declare.ts`). Top-level calls are **prototype** scope,
 calls inside `onCreate` are **instance** scope; anywhere else they throw.
 
+`$REFERENCE(id, target, label, default)` declares a `text` property that names a
+stored entry: its declaration carries `"reference": "apikey" | "ai-account" |
+"mail-account" | "db-connection"` beside `"kind": "text"`. The value stays the
+entry's name.
+
 `run_script` carries two more optional fields: `inputs` (`{key: value}`, the
 linked value or the object's own) and `outputs` (last known values). Hooks see
 `args.properties`, `args.hotspots`, `args.inputs`, `args.outputs` as objects
