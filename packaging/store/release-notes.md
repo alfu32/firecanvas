@@ -9,17 +9,24 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.22.0)
+## In this release (v0.23.0)
 
-- **Loaders on objects:** an object waiting on a request, file, query, mail or AI
-  call shows a spinning ring, then a green check when it finishes, then nothing.
-  Web apps show the same while an object runs.
-- **Smoother zooming and panning:** the canvas paints once per frame and skips
-  what is off screen.
-- Export the web app again to get the loaders.
+- **Run buttons on boxes:** AI agent, Send email, Report and Fuel prices show a
+  small ▶ button above their top-right corner. Pressing it does what the button
+  in Properties does, and the loader ring shows at once.
+- **Run selected** and **Run all** (Objects ribbon, command panel, command line
+  and MCP) press the run buttons of the selected or all boxes.
+- **Run input:** those boxes accept a signal on a new `run` input; any change
+  of its value counts as one press. Opening or linking a document never presses.
+- **Push button** (Stream sources): a momentary push button. Link its `pulse`
+  output (it counts the pushes) to a box's `run` input; `down` is true while held.
+- Web apps get the ▶ buttons, the run input and the Push button too. Export
+  again to get them.
+- Add new objects to get the run input and the Push button; documents keep their
+  earlier versions of objects.
 
-![An object waiting on a slow request](https://raw.githubusercontent.com/alfu32/firecanvas/v0.22.0/docs/screenshots/activity-busy.png)
-![The same object when the answer arrived](https://raw.githubusercontent.com/alfu32/firecanvas/v0.22.0/docs/screenshots/activity-done.png)
+![Press the play button on a box and the ring shows](https://raw.githubusercontent.com/alfu32/firecanvas/v0.23.0/docs/screenshots/run-button.png)
+![A push button held down, linked to a report](https://raw.githubusercontent.com/alfu32/firecanvas/v0.23.0/docs/screenshots/run-pushbutton.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
