@@ -98,7 +98,7 @@ first, then the code. Architecture & milestone definitions live in
   AI server, so neither the prompts nor web search have met the real API; v0.14.0
   fuel prices (#125, D-043), tried only against a stand-in: Google's real
   answers and its price coverage in the maintainer's area are unverified.
-- Snap Store (2026-12-02): `edge` has v0.23.0 (revision 18); v0.22.0 was 17, v0.21.0 was 16; every release
+- Snap Store (2026-12-02): `edge` has v0.24.0 (revision 19); v0.23.0 was 18, v0.22.0 was 17, v0.21.0 was 16; every release
   since v0.10.0 was uploaded; `stable` was at v0.18.0 (the maintainer
   promotes).
 - v0.11.0: tables (#120, D-040, DESIGN §5.6.1). Fixtures in
