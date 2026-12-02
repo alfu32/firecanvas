@@ -155,10 +155,10 @@ path inside a prototype drawing, exporting one).
 
 ## Session log (newest first)
 
-- **2026-12-02:** canvas zoom/pan FPS (#135, D-052): wheel events coalesced to one
+- **2026-12-02:** canvas zoom/pan FPS (#135, D-055): wheel events coalesced to one
   render per animation frame; off-screen simple entities culled. Added
   `ui/tests/perf.test.ts` (UI tests now 79). Not measured in the real window.
-- **2026-12-02:** activity indicators on boxes (D-051): spinner while an object
+- **2026-12-02:** activity indicators on boxes (D-054): spinner while an object
   has a capability call (request, file, query, mail, AI) in flight, green
   check on finish, quiet otherwise; same in the web export. Uncommitted at
   this entry; checked with `bun test` (77) and a UI build; **not yet seen on
