@@ -661,7 +661,14 @@ export function CanvasView({
     for (const f of snapshot?.script_frames ?? []) activity.set(f.script_id, (f.busy ?? 0) > 0);
     if (!overlayRaf.current) overlayRaf.current = requestAnimationFrame(paintOverlay);
   }, [snapshot?.script_frames, activity, paintOverlay]);
-  useEffect(() => () => cancelAnimationFrame(overlayRaf.current), []);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(overlayRaf.current);
+      // React StrictMode mounts twice: a stale id would block every later frame
+      overlayRaf.current = 0;
+    },
+    [],
+  );
 
   // ---- painting
   useEffect(() => {
