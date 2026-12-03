@@ -9,19 +9,22 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.27.0)
+## In this release (v0.28.0)
 
-- **JSON to table:** see the incoming JSON as a tree and click values to make
-  columns; choose which list becomes the rows, rename and reorder, with a live
-  preview. Missing paths are marked. Outputs rows, CSV and headers.
-- **JSON composer** puts up to eight inputs into one structure; **JSON wrapper**
-  drops one input into a JSON template.
-- Web apps compute these boxes too; the tree editors are in the application only.
-- CSV output is not protected against values spreadsheets read as formulas.
-- Fixed: the script host no longer keeps running after the app is killed.
+- **Boxes in existing documents take the current form:** on opening, unchanged
+  copies of earlier built-in boxes get the new ports and fields. Values, links,
+  positions, sizes and saved results are kept. An input you do not feed leaves
+  the box working as before; nothing is written.
+- **Boxes you changed are left alone** and listed in a bar, with *Update to
+  latest* if you want it.
+- The file changes only when you save. Keep a copy of important documents before
+  first saving them with this version.
+- AI agent boxes made before v0.13 kept no memory and still ask again on each
+  open, as before.
+- Tested with documents saved by v0.7.0, v0.15.0 and v0.22.0, not with real mail
+  or AI accounts.
 
-![Building table columns from a JSON tree](https://raw.githubusercontent.com/alfu32/firecanvas/v0.27.0/docs/screenshots/json-mapper.png)
-![Composing several inputs into one JSON](https://raw.githubusercontent.com/alfu32/firecanvas/v0.27.0/docs/screenshots/json-composer.png)
+![The bar telling which boxes were updated](https://raw.githubusercontent.com/alfu32/firecanvas/v0.28.0/docs/screenshots/library-upgrade.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can

@@ -2,7 +2,7 @@
   "name": "firecanvas-ui",
   "private": true,
   "license": "UNLICENSED",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "type": "module",
   "description": "FireCanvas webview front-end (React + TypeScript + Vite, shadcn/ui)",
   "scripts": {

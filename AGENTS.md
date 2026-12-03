@@ -77,6 +77,9 @@ repo, never only in chat. Concretely:
   annotated `vX.Y.Z`; never move or reuse one.
 - Every release adds one or two screenshots (`docs/screenshots/`, linked from
   `packaging/store/release-notes.md`) where the change is visible.
+- When a built-in box script changes, record it:
+  `FIRECANVAS_RECORD_SHIPPED=1 cargo test -p firecanvas shipped` (a test fails
+  otherwise; old documents are upgraded from this table).
 
 ## Build quirks / pinned deps
 
