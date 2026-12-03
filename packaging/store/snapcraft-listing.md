@@ -19,8 +19,9 @@ upload, push them to the Store with
 `snapcraft upload-metadata <file>.snap --force`.
 
 Screenshots and category are set in the dashboard (license: Proprietary)
-(https://snapcraft.io/firecanvas/listing): upload the five images of
-`msstore/screenshots/`.
+(https://snapcraft.io/firecanvas/listing): upload up to five of the
+ten images of `msstore/screenshots/`, for example `1-home`, `2-streams`,
+`3-dashboard`, `6-tables` and `9-json-composer`.
 
 ## Publishing steps
 

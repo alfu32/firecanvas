@@ -72,10 +72,10 @@ store listings.
 2. Partner Center ▸ the submission ▸ Store listings ▸ **Import listings** ▸
    upload the `packaging/store/msstore` folder.
 3. Submit the `.msix` of a release that has what the listing and screenshots
-   show (v0.7.0 or later: Home screen, stream operators).
+   show (v0.28.0 or later: the JSON tools, run buttons).
 
 The translations are machine-written and unreviewed. Screenshots (1600×900)
-were taken on Linux from the build after v0.6.0.
+were taken on Linux from v0.28.0; the list is in `msstore-listing.md`.
 
 ## Privacy policy address
 

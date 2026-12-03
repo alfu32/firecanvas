@@ -9,6 +9,7 @@ Description,2,Text,,"FireCanvas is an infinite canvas where drawings come alive.
 • Work with tables: read CSV, Excel, OpenDocument and HTML files, then choose columns, filter and join them.
 • Ask and look up: an AI agent and an email box that use your own accounts, places picked on a map, and fuel prices with your own Google key. These services may charge you.
 • Start quickly: samples for the household and the office, from a weekly family menu to a project timeline.
+• Reshape and report: turn JSON into tables or compose it by clicking values, write records into CSV and TSV files by primary key, and print the drawing or save it as a report.
 
 Scripts are not sandboxed: they can act with your user rights. Open only documents whose scripts you trust.","FireCanvas is ’n oneindige doek waarop tekeninge lewendig word. Skets met vorms, ink, Bézier-paaie en teks, en voeg dan voorwerpe by wat skripte uitvoer: grafieke, meters, tabelle, databronne en stroomoperateurs wat jy aan mekaar koppel.
 
@@ -20,6 +21,7 @@ Scripts are not sandboxed: they can act with your user rights. Open only documen
 • Tabelle: lees CSV-, Excel-, OpenDocument- en HTML-lêers, kies kolomme, filtreer en voeg hulle saam.
 • Vra en soek: ’n KI-agent en ’n e-posblok met jou eie rekeninge, plekke wat op ’n kaart gekies word en brandstofpryse met jou eie Google-sleutel. Hierdie dienste kan geld kos.
 • Begin vinnig: voorbeelde vir die huis en kantoor, van ’n weeklikse gesinspyskaart tot ’n projekplan.
+• Omskep en doen verslag: maak tabelle van JSON of stel dit saam deur waardes te klik, skryf rekords volgens primêre sleutel in CSV- en TSV-lêers, en druk die tekening of stoor dit as ’n verslag.
 
 Skripte is nie afgesonder nie: hulle kan met jou gebruikersregte optree. Maak slegs dokumente oop met skripte wat jy vertrou.
 
@@ -33,6 +35,7 @@ Die toepassing se koppelvlak is in Engels.","FireCanvas لوحة لا نهائي
 • الجداول: اقرأ ملفات CSV وExcel وOpenDocument وHTML، ثم اختر الأعمدة وصفِّها وادمجها.
 • الاستعلام: وكيل ذكاء اصطناعي وعنصر للبريد يستخدمان حساباتك، وأماكن تختارها على الخريطة، وأسعار الوقود بمفتاح Google الخاص بك. قد تكون هذه الخدمات مدفوعة.
 • بداية سريعة: أمثلة للمنزل والمكتب، من قائمة طعام أسبوعية للأسرة إلى جدول مشروع.
+• التحويل والتقارير: حوّل JSON إلى جداول أو ركّبه بالنقر على القيم، واكتب السجلات في ملفات CSV وTSV حسب المفتاح الأساسي، واطبع الرسم أو احفظه تقريرًا.
 
 البرامج النصية غير معزولة: يمكنها العمل بصلاحيات المستخدم. افتح فقط المستندات التي تثق ببرامجها النصية.
 
@@ -46,6 +49,7 @@ Die toepassing se koppelvlak is in Engels.","FireCanvas لوحة لا نهائي
 • Tableaux : lisez des fichiers CSV, Excel, OpenDocument et HTML, puis choisissez des colonnes, filtrez et joignez-les.
 • Interroger : un agent IA et une boîte e-mail avec vos propres comptes, des lieux choisis sur une carte et les prix des carburants avec votre clé Google. Ces services peuvent être payants.
 • Démarrer vite : des exemples pour la maison et le bureau, du menu hebdomadaire au planning de projet.
+• Transformer et rapporter : changez du JSON en tableaux ou composez-le en cliquant sur les valeurs, écrivez des enregistrements dans des fichiers CSV et TSV par clé primaire, imprimez le dessin ou enregistrez-le en rapport.
 
 Les scripts ne sont pas isolés : ils agissent avec vos droits d’utilisateur. N’ouvrez que des documents dont les scripts sont fiables.
 
@@ -59,6 +63,7 @@ L’interface de l’application est en anglais.","FireCanvas ist eine unendlich
 • Tabellen: CSV-, Excel-, OpenDocument- und HTML-Dateien lesen, Spalten wählen, filtern und verknüpfen.
 • Abfragen: ein KI-Agent und ein E-Mail-Objekt mit Ihren eigenen Konten, Orte von der Karte und Kraftstoffpreise mit Ihrem Google-Schlüssel. Diese Dienste können kostenpflichtig sein.
 • Schnell beginnen: Beispiele für Haushalt und Büro, vom Wochenmenü bis zum Projektplan.
+• Umformen und berichten: JSON in Tabellen wandeln oder durch Anklicken von Werten zusammensetzen, Datensätze per Primärschlüssel in CSV- und TSV-Dateien schreiben und die Zeichnung drucken oder als Bericht speichern.
 
 Skripte laufen nicht abgeschottet: Sie handeln mit Ihren Benutzerrechten. Öffnen Sie nur Dokumente, deren Skripten Sie vertrauen.
 
@@ -72,6 +77,7 @@ Die Benutzeroberfläche ist in englischer Sprache.","A FireCanvas végtelen vás
 • Táblázatok: CSV-, Excel-, OpenDocument- és HTML-fájlok olvasása, oszlopok kiválasztása, szűrés és összekapcsolás.
 • Lekérdezés: MI-ügynök és e-mail-doboz a saját fiókjaival, térképen kiválasztott helyek és üzemanyagárak saját Google-kulccsal. Ezek a szolgáltatások díjkötelesek lehetnek.
 • Gyors kezdés: minták otthonra és irodába, a heti családi menütől a projekt ütemtervéig.
+• Átalakítás és jelentés: készítsen táblázatot JSON-ból, vagy állítsa össze az értékekre kattintva, írjon rekordokat CSV- és TSV-fájlokba elsődleges kulcs szerint, és nyomtassa ki a rajzot vagy mentse jelentésként.
 
 A szkriptek nincsenek elszigetelve: az Ön felhasználói jogaival működhetnek. Csak megbízható szkripteket tartalmazó dokumentumot nyisson meg.
 
@@ -85,6 +91,7 @@ Az alkalmazás felülete angol nyelvű.","FireCanvas este o pânză infinită pe
 • Tabele: citiți fișiere CSV, Excel, OpenDocument și HTML, alegeți coloane, filtrați-le și uniți-le.
 • Întrebări și căutări: un agent AI și o casetă de e-mail cu conturile dumneavoastră, locuri alese pe hartă și prețuri la carburanți cu cheia dumneavoastră Google. Aceste servicii pot fi cu plată.
 • Început rapid: exemple pentru casă și birou, de la meniul săptămânal la planificarea unui proiect.
+• Transformare și rapoarte: faceți tabele din JSON sau compuneți-l dând clic pe valori, scrieți înregistrări în fișiere CSV și TSV după cheia primară, tipăriți desenul sau salvați-l ca raport.
 
 Scripturile nu sunt izolate: pot acționa cu drepturile dumneavoastră. Deschideți numai documente cu scripturi de încredere.
 
@@ -98,6 +105,7 @@ Interfața aplicației este în limba engleză.","FireCanvas es un lienzo infini
 • Tablas: lea archivos CSV, Excel, OpenDocument y HTML, elija columnas, filtre y combínelas.
 • Consultar: un agente de IA y una caja de correo con sus propias cuentas, lugares elegidos en un mapa y precios de combustible con su clave de Google. Estos servicios pueden tener coste.
 • Empezar rápido: ejemplos para el hogar y la oficina, desde un menú semanal hasta un cronograma.
+• Transformar e informar: convierta JSON en tablas o compóngalo pulsando sus valores, escriba registros en archivos CSV y TSV por clave principal, e imprima el dibujo o guárdelo como informe.
 
 Los scripts no están aislados: actúan con sus permisos de usuario. Abra solo documentos cuyos scripts sean de confianza.
 
@@ -118,9 +126,9 @@ DesktopScreenshot4,103,Relative path (or URL to file in Partner Center),msstore/
 DesktopScreenshot5,104,Relative path (or URL to file in Partner Center),msstore/screenshots/5-script.png,,,,,,,,
 DesktopScreenshot6,105,Relative path (or URL to file in Partner Center),msstore/screenshots/6-tables.png,,,,,,,,
 DesktopScreenshot7,106,Relative path (or URL to file in Partner Center),msstore/screenshots/7-map.png,,,,,,,,
-DesktopScreenshot8,107,Relative path (or URL to file in Partner Center),,,,,,,,,
-DesktopScreenshot9,108,Relative path (or URL to file in Partner Center),,,,,,,,,
-DesktopScreenshot10,109,Relative path (or URL to file in Partner Center),,,,,,,,,
+DesktopScreenshot8,107,Relative path (or URL to file in Partner Center),msstore/screenshots/8-json-table.png,,,,,,,,
+DesktopScreenshot9,108,Relative path (or URL to file in Partner Center),msstore/screenshots/9-json-composer.png,,,,,,,,
+DesktopScreenshot10,109,Relative path (or URL to file in Partner Center),msstore/screenshots/10-budget.png,,,,,,,,
 DesktopScreenshot11,110,Relative path (or URL to file in Partner Center),,,,,,,,,
 DesktopScreenshot12,111,Relative path (or URL to file in Partner Center),,,,,,,,,
 DesktopScreenshot13,112,Relative path (or URL to file in Partner Center),,,,,,,,,
@@ -142,15 +150,15 @@ DesktopScreenshot28,127,Relative path (or URL to file in Partner Center),,,,,,,,
 DesktopScreenshot29,128,Relative path (or URL to file in Partner Center),,,,,,,,,
 DesktopScreenshot30,129,Relative path (or URL to file in Partner Center),,,,,,,,,
 DesktopScreenshotCaption1,150,Text,,"Start from Home: new documents, recent files and samples","Tuisskerm: nuwe dokumente, onlangse lêers en voorbeelde",الشاشة الرئيسية: مستندات جديدة وملفات حديثة وأمثلة,"Accueil : nouveaux documents, fichiers récents et exemples","Startseite: neue Dokumente, zuletzt verwendete Dateien und Beispiele","Kezdőlap: új dokumentumok, legutóbbi fájlok és minták","Ecranul de start: documente noi, fișiere recente și exemple","Inicio: documentos nuevos, archivos recientes y ejemplos"
-DesktopScreenshotCaption2,151,Text,,Stream operators linked into a live pipeline,Stroomoperateurs in ’n lewendige ketting,معاملات تدفق متصلة في سلسلة حيّة,Des opérateurs de flux reliés en une chaîne vivante,Verbundene Stream-Operatoren als lebendige Kette,Élő láncba kötött adatfolyam-operátorok,Operatori de flux legați într-un lanț viu,Operadores de flujo enlazados en una cadena viva
+DesktopScreenshotCaption2,151,Text,,"Stream operators, a push button and a report object in a live pipeline","Stroomoperateurs, ’n drukknop en ’n verslagvoorwerp in ’n lewendige ketting",معاملات تدفق وزر ضغط وعنصر تقرير في سلسلة حيّة,"Opérateurs de flux, bouton-poussoir et objet rapport dans une chaîne vivante","Stream-Operatoren, Drucktaster und Berichtsobjekt in einer lebendigen Kette","Adatfolyam-operátorok, nyomógomb és jelentésobjektum egy élő láncban","Operatori de flux, un buton și un obiect raport într-un lanț viu","Operadores de flujo, un pulsador y un objeto de informe en una cadena viva"
 DesktopScreenshotCaption3,152,Text,,A dashboard made of live objects,’n Paneelbord van lewendige voorwerpe,لوحة معلومات من عناصر حيّة,Un tableau de bord fait d’objets vivants,Ein Dashboard aus lebendigen Objekten,Élő objektumokból álló irányítópult,Un tablou de bord din obiecte vii,Un panel hecho de objetos vivos
-DesktopScreenshotCaption4,153,Text,,Shapes with drag handles and editable properties,Vorms met handvatsels en redigeerbare eienskappe,أشكال بمقابض وخصائص قابلة للتعديل,Des formes avec poignées et propriétés modifiables,Formen mit Anfassern und bearbeitbaren Eigenschaften,Alakzatok fogópontokkal és szerkeszthető tulajdonságokkal,Forme cu mânere și proprietăți editabile,Formas con tiradores y propiedades editables
+DesktopScreenshotCaption4,153,Text,,"A flowchart with shapes, text and drag handles","’n Vloeidiagram met vorms, teks en handvatsels",مخطط انسيابي بأشكال ونص ومقابض,"Un organigramme avec formes, texte et poignées","Ein Flussdiagramm mit Formen, Text und Anfassern","Folyamatábra alakzatokkal, szöveggel és fogópontokkal","O diagramă de proces cu forme, text și mânere","Un diagrama de flujo con formas, texto y tiradores"
 DesktopScreenshotCaption5,154,Text,,"Script an object, with completion for its properties","Programmeer ’n voorwerp, met voltooiing van sy eienskappe",برمجة عنصر مع إكمال خصائصه,"Programmer un objet, avec complétion de ses propriétés","Ein Objekt programmieren, mit Vervollständigung seiner Eigenschaften",Objektum programozása a tulajdonságok kiegészítésével,"Programarea unui obiect, cu completarea proprietăților","Programar un objeto, con autocompletado de sus propiedades"
-DesktopScreenshotCaption6,155,Text,,"Tables filtered, joined and shown",Gefiltreerde en saamgevoegde tabelle,جداول مصفاة ومدمجة ومعروضة,"Des tableaux filtrés, joints et affichés",Gefilterte und verknüpfte Tabellen,Szűrt és összekapcsolt táblázatok,"Tabele filtrate, unite și afișate","Tablas filtradas, unidas y mostradas"
+DesktopScreenshotCaption6,155,Text,,"Join and filter table files, and tick the primary key columns","Voeg tabellêers saam, filtreer hulle en merk die primêre sleutel",دمج ملفات الجداول وتصفيتها وتحديد أعمدة المفتاح الأساسي,"Joindre et filtrer des fichiers de tableaux, et cocher la clé primaire","Tabellendateien verknüpfen, filtern und Primärschlüsselspalten ankreuzen","Táblázatfájlok összekapcsolása, szűrése és az elsődleges kulcs kijelölése",Unirea și filtrarea fișierelor tabelare și bifarea cheii primare,"Unir y filtrar archivos de tablas, y marcar la clave principal"
 DesktopScreenshotCaption7,156,Text,,Pick a location on the map,Kies ’n plek op die kaart,اختيار موقع على الخريطة,Choisir un lieu sur la carte,Einen Ort auf der Karte wählen,Hely kiválasztása a térképen,Alegerea unui loc pe hartă,Elegir un lugar en el mapa
-DesktopScreenshotCaption8,157,Text,,,,,,,,,
-DesktopScreenshotCaption9,158,Text,,,,,,,,,
-DesktopScreenshotCaption10,159,Text,,,,,,,,,
+DesktopScreenshotCaption8,157,Text,,Turn JSON into a table by choosing its values,Maak van JSON ’n tabel deur die waardes te kies,تحويل JSON إلى جدول باختيار قيمه,Transformer du JSON en tableau en choisissant ses valeurs,JSON durch Auswählen der Werte in eine Tabelle wandeln,JSON táblázattá alakítása az értékek kiválasztásával,Transformarea JSON în tabel prin alegerea valorilor,Convertir JSON en una tabla eligiendo sus valores
+DesktopScreenshotCaption9,158,Text,,Compose one JSON document from several linked objects,Stel een JSON-dokument saam uit verskeie gekoppelde voorwerpe,تركيب مستند JSON واحد من عدة عناصر مربوطة,Composer un document JSON à partir de plusieurs objets reliés,Ein JSON-Dokument aus mehreren verbundenen Objekten zusammensetzen,Egy JSON-dokumentum összeállítása több összekötött objektumból,Compunerea unui document JSON din mai multe obiecte legate,Componer un documento JSON a partir de varios objetos enlazados
+DesktopScreenshotCaption10,159,Text,,"The monthly budget sample, with a linked chart","Die voorbeeld van ’n maandelikse begroting, met ’n gekoppelde grafiek",مثال الميزانية الشهرية مع مخطط مربوط,"L’exemple du budget mensuel, avec un graphique relié",Das Beispiel Monatsbudget mit verbundenem Diagramm,A havi költségvetés mintája összekötött diagrammal,"Exemplul de buget lunar, cu un grafic legat","El ejemplo de presupuesto mensual, con un gráfico enlazado"
 DesktopScreenshotCaption11,160,Text,,,,,,,,,
 DesktopScreenshotCaption12,161,Text,,,,,,,,,
 DesktopScreenshotCaption13,162,Text,,,,,,,,,
@@ -421,10 +429,10 @@ Feature13,712,Text,,"AI agent with your own key: on new input or on a schedule, 
 Feature14,713,Text,,Email box that reads the messages matching your filters,E-posblok wat die boodskappe lees wat by jou filters pas,عنصر بريد يقرأ الرسائل المطابقة لمرشحاتك,Boîte e-mail qui lit les messages correspondant à vos filtres,"E-Mail-Objekt, das die zu Ihren Filtern passenden Nachrichten liest","E-mail-doboz, amely a szűrőknek megfelelő leveleket olvassa",Casetă de e-mail care citește mesajele potrivite filtrelor,Caja de correo que lee los mensajes que cumplen sus filtros
 Feature15,714,Text,,"Fuel prices near you, with your own Google Places key","Brandstofpryse naby jou, met jou eie Google Places-sleutel",أسعار الوقود القريبة منك بمفتاح Google Places الخاص بك,"Prix des carburants près de chez vous, avec votre clé Google Places","Kraftstoffpreise in der Nähe, mit eigenem Google-Places-Schlüssel",Közeli üzemanyagárak saját Google Places-kulccsal,"Prețuri la carburanți în apropiere, cu cheia dumneavoastră Google Places","Precios de combustible cercanos, con su clave de Google Places"
 Feature16,715,Text,,"Ready-made samples: family menu, weekend ideas, budget, team board and more","Gereed voorbeelde: gesinspyskaart, naweekidees, begroting, spanbord en meer",أمثلة جاهزة: قائمة طعام الأسرة وأفكار نهاية الأسبوع والميزانية ولوحة الفريق وغيرها,"Exemples prêts : menu familial, idées de week-end, budget, tableau d’équipe, etc.","Fertige Beispiele: Familienmenü, Wochenendideen, Budget, Teamtafel und mehr","Kész minták: családi menü, hétvégi ötletek, költségvetés, csapattábla és egyebek","Exemple gata făcute: meniul familiei, idei de weekend, buget, panoul echipei și altele","Ejemplos listos: menú familiar, ideas de fin de semana, presupuesto, tablero y más"
-Feature17,716,Text,,,,,,,,,
-Feature18,717,Text,,,,,,,,,
-Feature19,718,Text,,,,,,,,,
-Feature20,719,Text,,,,,,,,,
+Feature17,716,Text,,"JSON tools: make tables from JSON, compose and wrap it by clicking values","JSON-gereedskap: tabelle uit JSON, stel saam en omvou deur waardes te klik",أدوات JSON: جداول من JSON، وتركيبه وتغليفه بالنقر على القيم,"Outils JSON : tableaux à partir de JSON, composition et enveloppe en un clic","JSON-Werkzeuge: Tabellen aus JSON, Zusammensetzen und Umhüllen per Klick","JSON-eszközök: táblázat JSON-ból, összeállítás és becsomagolás kattintással","Unelte JSON: tabele din JSON, compunere și împachetare cu un clic pe valori","Herramientas JSON: tablas desde JSON, componer y envolver pulsando valores"
+Feature18,717,Text,,"Run buttons on objects, a push button, and Run and Stop in the title bar","Loopknoppies op voorwerpe, ’n drukknop, en Loop en Stop in die titelbalk",أزرار تشغيل على العناصر وزر ضغط، وتشغيل وإيقاف في شريط العنوان,"Boutons Exécuter sur les objets, bouton-poussoir, Exécuter et Arrêter en haut","Ausführen-Tasten an Objekten, ein Drucktaster, Start und Stopp in der Titelleiste","Futtatás gombok az objektumokon, nyomógomb, valamint indítás és leállítás fent","Butoane de rulare pe obiecte, un buton de apăsare, Rulează și Oprește sus","Botones de ejecución en los objetos, un pulsador, y Ejecutar y Detener arriba"
+Feature19,718,Text,,"Reports of the drawing: print, or save as PDF, PNG or Markdown","Verslae van die tekening: druk, of stoor as PDF, PNG of Markdown",تقارير عن الرسم: اطبعها أو احفظها بصيغة PDF أو PNG أو Markdown,"Rapports du dessin : imprimez ou enregistrez en PDF, PNG ou Markdown","Berichte der Zeichnung: drucken oder als PDF, PNG oder Markdown speichern","Jelentés a rajzról: nyomtatás, vagy mentés PDF, PNG vagy Markdown formában","Rapoarte ale desenului: tipăriți sau salvați ca PDF, PNG ori Markdown","Informes del dibujo: imprima o guarde como PDF, PNG o Markdown"
+Feature20,719,Text,,"Add records to CSV and TSV files, or update them by primary key","Voeg rekords by CSV- en TSV-lêers, of werk hulle by volgens primêre sleutel",أضف سجلات إلى ملفات CSV وTSV أو حدّثها حسب المفتاح الأساسي,"Ajout d’enregistrements aux fichiers CSV et TSV, ou mise à jour par clé primaire",Datensätze an CSV- und TSV-Dateien anhängen oder per Primärschlüssel ändern,"Rekordok hozzáadása CSV- és TSV-fájlokhoz, vagy frissítés elsődleges kulccsal",Adăugați înregistrări în fișiere CSV și TSV sau actualizați-le după cheia primară,"Añada registros a archivos CSV y TSV, o actualícelos por clave principal"
 MinimumHardwareReq1,800,Text,,Windows 10 version 1809 (x64),Windows 10 version 1809 (x64),Windows 10 version 1809 (x64),Windows 10 version 1809 (x64),Windows 10 version 1809 (x64),Windows 10 version 1809 (x64),Windows 10 version 1809 (x64),Windows 10 version 1809 (x64)
 MinimumHardwareReq2,801,Text,,Microsoft Edge WebView2 Runtime,Microsoft Edge WebView2 Runtime,Microsoft Edge WebView2 Runtime,Microsoft Edge WebView2 Runtime,Microsoft Edge WebView2 Runtime,Microsoft Edge WebView2 Runtime,Microsoft Edge WebView2 Runtime,Microsoft Edge WebView2 Runtime
 MinimumHardwareReq3,802,Text,,,,,,,,,

@@ -50,6 +50,12 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- #150 Microsoft Store listing package: ten new 1600x900 screenshots from
+  v0.28.0 (virtual X display, demo data only), texts, captions and four more
+  features in all eight languages, `msstore/listing.csv` regenerated and checked
+  against the ten files. **Left for the maintainer:** review the pictures and
+  the machine-written translations, import `msstore/` in Partner Center.
+
 - #149 library upgrade on open (D-064): built; unit tests on documents saved
   by v0.7.0, v0.15.0 and v0.22.0 (made by `tools/library-history/dump.sh`), an
   e2e test with the real sidecar that nothing is sent, asked, made or written,
@@ -225,6 +231,8 @@ path inside a prototype drawing, exporting one).
 
 ## Session log (newest first)
 
+- 2026-12-03: #150 Store listing package refreshed (screenshots and texts);
+  documentation and packaging only, no tests run. Commit `docs(store): ...`.
 - **2026-12-03:** old documents take the current library boxes (#149, D-064).
   Checked: `cargo test -p firecanvas` (184 pass, 1 ignored),
   `-p firecanvas-core` (52), `-p firecanvas-db`, UI tsc/build and tests (105),
