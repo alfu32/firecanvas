@@ -21,17 +21,18 @@ first, then the code. Architecture & milestone definitions live in
 ## Verification commands
 
 - Core: `cargo test -p firecanvas-core` (52)
-- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (175)
+- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (176)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
-- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (101 tests)
-- Script host: `cd script-runtime && bun test` (155)
+- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (105 tests)
+- Script host: `cd script-runtime && bun test` (168)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
   with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
   CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (a full debug build
   directory reached 33 GB and filled the disk).
-- Visual checks: `target/visual/agent.sh` (git-ignored) builds into
-  `target/agent` and runs on a virtual X display, so a running copy of the app
-  is left alone. `cargo build` also rebuilds `script-runtime/dist` when stale.
+- Visual checks: build into `target/agent` and run on a virtual X display
+  (Xvfb, xdotool, `import`) with `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and
+  `XDG_CACHE_HOME` pointing at a temporary folder, so a running copy of the app
+  and the user's settings are left alone. `cargo build` also rebuilds `script-runtime/dist` when stale.
 - Monaco in WebKitGTK: paste needs `pasteAs.enabled = false` and the default
   paste keybinding removed (`ui/src/uirender/UiEditor.tsx`).
 - **Run the app — one command** (plain build embeds the UI automatically;
@@ -48,6 +49,16 @@ first, then the code. Architecture & milestone definitions live in
   shows "Connection refused" unless Vite runs.
 
 ## In progress / half-done
+
+- #146 JSON composer and wrapper (D-063): built; unit tests, a web-engine test
+  and an e2e test with the real sidecar (six linked inputs into the composer,
+  wrapped, bad template). Both editors tried in the real window on a virtual X
+  display with typed and linked inputs (`docs/screenshots/json-composer.png`).
+  All three JSON boxes checked in an exported web app in headless Chrome (page
+  built from a headless session; the window's export button was not used).
+  **Not tried:** more than three inputs in the window, a real desktop, Windows,
+  macOS. Known: the wrapper editor makes one undo step per right template while
+  typing. Open for the maintainer.
 
 - #144 JSON to table (D-062): built; unit tests, a web-engine test and an e2e
   test with the real sidecar (rows into a CSV file and a Table viewer, CSV
@@ -204,9 +215,14 @@ path inside a prototype drawing, exporting one).
 
 ## Session log (newest first)
 
+- **2026-12-03:** JSON to table (#144, D-062) and JSON composer / wrapper
+  (#146, D-063), one commit each. Checked: `cargo test -p firecanvas` (176
+  pass, 1 ignored), `-p firecanvas-core`, UI tsc/build and tests (105),
+  script-runtime tests (168), real window and web export as above.
+
 - **2026-12-03:** table shapes (#145, D-061). Checked: `cargo test -p
   firecanvas` (174 pass, 1 ignored), UI tsc/build and tests (101),
-  script-runtime tests (155), real window as above. Found on the way: #147
+  script-runtime tests (168), real window as above. Found on the way: #147
   (headless sessions use the user's permissions store) and #148 (script host
   left running after SIGTERM).
 
@@ -214,11 +230,11 @@ path inside a prototype drawing, exporting one).
   `records` input, `key` property with a header dropdown. Checked: `cargo test
   -p firecanvas` (173 pass, 1 ignored; `e2e_every_builtin_prototype_draws`
   timed out once under load and passed twice alone), UI tsc/build and tests
-  (101), script-runtime tests (155).
+  (101), script-runtime tests (168).
 
 - **2026-12-03:** path fields (#142, D-059): `$PATH`, Browse, extensions.
   Checked: core tests (52), `cargo test -p firecanvas` (166, 1 ignored), UI
-  tsc/build and tests (99), script-runtime tests (155), real window as above.
+  tsc/build and tests (99), script-runtime tests (168), real window as above.
 
 - **2026-12-03:** reference fields (#140, D-058): `$REFERENCE`,
   `PrototypeProperty.reference`, searchable list with Add new. Checked: core

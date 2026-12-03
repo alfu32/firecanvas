@@ -681,6 +681,20 @@ editor's preview. **Pick from the JSON…** (Properties, app only;
 a column, choose the rows list, rename, reorder, edit paths. In an exported
 web app the box computes and the two properties are edited as text.
 
+**JSON composer and wrapper (D-063, #146).** Both are **Data** built-ins with
+one `json` output, computing in `jsonpath.ts` (`compose`, `wrap`).
+**JSON composer** (`json-compose`) has inputs `a` to `h` and a `places`
+property, one `target = input[.path]` per line (`customer.name = a`,
+`items[] = b`, `. = c` merges into the top); empty: every linked input under its
+letter. Lines whose input says nothing are left out and named; two lines for
+one place are an error; list positions go to 10,000. Eight ports are fixed
+(the four of #108 is a property of its count boxes, not of slots).
+**JSON wrapper** (`json-wrap`) has input `in` and a `template`: valid JSON in
+which the strings `"{{input}}"` / `"{{input.path}}"` are replaced, at least
+one required. A wrong template shows its reason and gives `null`. Their
+editors (app only) share the tree of the mapper; the web app computes both and
+edits the properties as text.
+
 Built-ins (ribbon tab **Tables**): **Table file**, **Table from content**,
 **CSV to JSON**, **Table** (viewer: column choice, first row), **Select
 columns**, **Filter rows**, **Join tables** (without a choice it joins on the

@@ -245,4 +245,156 @@ export function csv(rows: Array<Record<string, unknown>>, columns: string[], del
   return [line(columns), ...rows.map((row) => line(columns.map((c) => (Object.hasOwn(row, c) ? row[c] : null))))].join("\n") + "\n";
 }
 
-export const json = { read, parsePath, formatPath, lookup, rowsAt, parseColumns, map, csv } as const;
+// ---------------------------------------------------------------- composing (#146)
+
+export interface Placement {
+  /** Where it goes: a path; `.` is the whole result, `[]` appends. */
+  target: string;
+  /** The input it comes from. */
+  port: string;
+  /** What of the input: a path, `.` for all of it. */
+  path: string;
+}
+
+const MAX_INDEX = 10_000;
+
+/** One placement per line: `target = port` or `target = port.path`. */
+export function parsePlacements(text: unknown, ports: string[]): Placement[] {
+  return String(text ?? "")
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((line) => {
+      // a quoted name in the target may hold `=`
+      const found = /^((?:\["(?:[^"\\]|\\.)*"\]|[^="])*)=(.*)$/.exec(line);
+      const source = found ? /^\s*([^.[\s]+)\s*(.*)$/.exec(found[2]) : null;
+      if (!found || !found[1].trim() || !source) throw new Error(`'${line}': write target = input, e.g. customer.name = a`);
+      const [, port, rest] = source;
+      if (!ports.includes(port)) throw new Error(`'${line}': there is no input '${port}'; there are: ${ports.join(", ")}`);
+      const target = found[1].trim();
+      if (parsePath(target).root) throw new Error(`'${line}': the target starts in the result, without $`);
+      parsePath(rest || ".");
+      return { target, port, path: rest.trim() || "." };
+    });
+}
+
+export const formatPlacements = (placements: Placement[]): string =>
+  placements.map((p) => `${p.target} = ${p.port}${p.path === "." ? "" : p.path.startsWith("[") ? p.path : `.${p.path}`}`).join("\n");
+
+/** An own property, whatever its name (`__proto__` included). */
+const define = (into: object, key: string | number, value: unknown) =>
+  Object.defineProperty(into, key, { value, enumerable: true, writable: true, configurable: true });
+
+const copy = (v: unknown): unknown => (v !== null && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v);
+
+/** `value` put at `segments` of `into`, which it returns. Nothing is written over. */
+function place(into: unknown, segments: Segment[], value: unknown, where: string): unknown {
+  const clash = () => new Error(`'${where}' is already taken by another line`);
+  if (!segments.length) {
+    if (into === undefined) return value;
+    if (!isObject(into) || !isObject(value)) throw clash();
+    for (const [key, v] of Object.entries(value)) {
+      if (Object.hasOwn(into, key)) throw clash();
+      define(into, key, v);
+    }
+    return into;
+  }
+  const [s, ...rest] = segments;
+  if (typeof s === "string") {
+    const object = into === undefined ? {} : into;
+    if (!isObject(object)) throw clash();
+    define(object, s, place(Object.hasOwn(object, s) ? object[s] : undefined, rest, value, where));
+    return object;
+  }
+  const list = into === undefined ? [] : into;
+  if (!Array.isArray(list)) throw clash();
+  const at = s ?? list.length;
+  if (at > MAX_INDEX) throw new Error(`'${where}': list positions go up to ${MAX_INDEX}`);
+  while (list.length < at) list.push(null);
+  // a gap filled with null may still be given a value
+  list[at] = place(list[at] ?? undefined, rest, value, where);
+  return list;
+}
+
+export interface Composed {
+  value: unknown;
+  /** The lines whose input says nothing; they are left out. */
+  missing: Placement[];
+}
+
+/** The structure the placements make of the inputs (by port). */
+export function compose(spec: unknown, inputs: Record<string, unknown>, ports: string[] = Object.keys(inputs)): Composed {
+  const missing: Placement[] = [];
+  let value: unknown;
+  for (const p of parsePlacements(spec, ports)) {
+    const raw = inputs[p.port];
+    const found = raw === undefined || raw === null ? null : lookup(read(raw), parsePath(p.path).segments);
+    if (!found?.found) {
+      missing.push(p);
+      continue;
+    }
+    value = place(value, parsePath(p.target).segments, copy(found.value), p.target);
+  }
+  return { value: value === undefined ? null : value, missing };
+}
+
+// ---------------------------------------------------------------- wrapping (#146)
+
+const PLACEHOLDER = /^\{\{\s*input(?![\w])\s*([\s\S]*?)\}\}$/;
+
+export interface Wrapped {
+  value: unknown;
+  /** Paths of the input that placeholders name and it does not have. */
+  missing: string[];
+}
+
+/**
+ * The template with `"{{input}}"` (or `"{{input.path}}"`) replaced by the
+ * input. The template is JSON, and a placeholder is a whole string in it.
+ * Without an input the template is only checked and the value is `null`.
+ */
+export function wrap(template: unknown, input: unknown): Wrapped {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(String(template ?? ""));
+  } catch (e) {
+    throw new Error(`the template is not JSON (write the placeholder in quotes, "{{input}}"): ${(e as Error).message}`);
+  }
+  const absent = input === undefined || input === null;
+  const source = absent ? input : read(input);
+  const missing: string[] = [];
+  let placed = 0;
+  const walk = (node: unknown): unknown => {
+    if (typeof node === "string") {
+      const found = PLACEHOLDER.exec(node);
+      if (!found) {
+        if (/\{\{\s*input\b/.test(node)) throw new Error(`'${node}': a placeholder is the whole string, "{{input}}" or "{{input.name}}"`);
+        return node;
+      }
+      placed++;
+      const at = lookup(source, parsePath(found[1].trim() || ".").segments);
+      if (absent) return null;
+      if (!at.found) missing.push(found[1].trim().replace(/^\./, ""));
+      return at.found ? copy(at.value) : null;
+    }
+    if (Array.isArray(node)) return node.map(walk);
+    if (!isObject(node)) return node;
+    return Object.fromEntries(
+      Object.entries(node).map(([key, v]) => {
+        if (/\{\{\s*input\b/.test(key)) throw new Error(`'${key}': a placeholder cannot be a name`);
+        return [key, walk(v)];
+      }),
+    );
+  };
+  const value = walk(parsed);
+  if (!placed) throw new Error('the template has no placeholder: write "{{input}}" where the input goes');
+  return { value: absent ? null : value, missing };
+}
+
+/** The placeholder for the value clicked in the input's tree. */
+export const placeholderFor = (clicked: Segment[]): string => {
+  const path = formatPath(clicked);
+  return `"{{input${path === "." ? "" : path.startsWith("[") ? path : `.${path}`}}}"`;
+};
+
+export const json = { read, parsePath, formatPath, lookup, rowsAt, parseColumns, map, csv, parsePlacements, compose, wrap } as const;

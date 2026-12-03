@@ -15,7 +15,7 @@ export type Scope = "prototype" | "instance";
 export type PathTarget = "file" | "folder" | "save-file";
 export type ReferenceTarget = "apikey" | "ai-account" | "mail-account" | "db-connection" | "column";
 /** What a multi-line text describes, so the app can offer an editor for it. */
-export type TextEditor = "json-columns";
+export type TextEditor = "json-columns" | "json-places" | "json-template";
 export type PropertyKind = "text" | "multiline" | "location" | "button" | "number" | "boolean" | "color" | "enum";
 export type HotspotShapeName = "circle" | "square" | "diamond" | "triangleUp" | "triangleDown";
 export type HotspotOperationName = "move" | "scale" | "rotate" | "stretch";

@@ -438,6 +438,18 @@ component (ui/src/components/Icon.tsx) references entries by name:
       </g>
     </symbol>
 
+    <symbol id="icon-shape-json-compose" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 6h4l4 6h3M3 12h11M3 18h4l4-6" /><path d="M21 5c-2 0-2.5 1-2.5 2.500v2c0 1.5-.8 2.500-2 2.500 1.2 0 2 1 2 2.500v2c0 1.500.5 2.500 2.500 2.500" />
+      </g>
+    </symbol>
+
+    <symbol id="icon-shape-json-wrap" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 4C6 4 5.500 5 5.500 6.500v3c0 1.500-.8 2.500-2 2.500 1.200 0 2 1 2 2.500v3C5.500 19 6 20 8 20M16 4c2 0 2.500 1 2.500 2.500v3c0 1.500.8 2.500 2 2.500-1.200 0-2 1-2 2.500v3c0 1.500-.5 2.500-2.500 2.500" /><path d="M9 9h6v6H9z" />
+      </g>
+    </symbol>
+
     <symbol id="icon-shape-table-select" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3 5h18v14H3zM9 5v14M15 5v14" /><path d="M10.5 12l1.2 1.4 2-2.8" />

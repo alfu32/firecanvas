@@ -10,9 +10,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { InstanceNode, PrototypeProperty, PrototypeSummary } from "@/types";
 
+import { ComposerEditor } from "./ComposerEditor";
 import { MapperEditor } from "./MapperEditor";
+import { WrapperEditor } from "./WrapperEditor";
 
-export const JSON_EDITORS = ["json-columns"] as const;
+export const JSON_EDITORS = ["json-columns", "json-places", "json-template"] as const;
 
 export const isJsonEditor = (reference: string | null | undefined) => (JSON_EDITORS as readonly string[]).includes(reference ?? "");
 
@@ -38,6 +40,7 @@ export function JsonProp({
   /** What the object reads: the input, else its typed stand-in. */
   const arriving = (key: string, stand?: string) => latestValue(inputs?.[key]) ?? (stand === undefined ? undefined : text(stand));
   const value = text(prop.key);
+  const ports = (prototype.slots ?? []).filter((s) => s.direction === "input").map((s) => s.key);
   return (
     <div className="flex flex-col gap-1">
       <textarea
@@ -51,7 +54,7 @@ export function JsonProp({
         onBlur={(e) => e.target.value !== value && onCommit(prop.key, e.target.value)}
       />
       <Button size="sm" variant="outline" className="h-7 self-start text-xs" onClick={() => setOpen(true)}>
-        Pick from the JSON…
+        {prop.reference === "json-places" ? "Place the inputs…" : prop.reference === "json-template" ? "Edit with preview…" : "Pick from the JSON…"}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[92vh] w-[64rem] max-w-[95vw] overflow-auto sm:max-w-[95vw] lg:max-w-[64rem]">
@@ -59,9 +62,13 @@ export function JsonProp({
             <DialogTitle>{prototype.name}</DialogTitle>
             <DialogDescription>Changes are applied as you make them.</DialogDescription>
           </DialogHeader>
-          {open && (
+          {open && prop.reference === "json-columns" && (
             <MapperEditor data={arriving("json", "content")} rows={text("rows")} columns={value} onCommit={onCommit} />
           )}
+          {open && prop.reference === "json-places" && (
+            <ComposerEditor ports={ports} inputs={Object.fromEntries(ports.map((p) => [p, arriving(p)]))} places={value} onCommit={onCommit} />
+          )}
+          {open && prop.reference === "json-template" && <WrapperEditor input={arriving("in")} template={value} onCommit={onCommit} />}
         </DialogContent>
       </Dialog>
     </div>

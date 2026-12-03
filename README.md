@@ -103,6 +103,11 @@ Under the **Tables** tab:
 
 ![Choosing columns from a tree of JSON](docs/screenshots/json-mapper.png)
 
+**JSON composer** places up to eight inputs into one structure, and **JSON
+wrapper** puts one input into a JSON template. Both show a preview.
+
+![Placing several inputs into one JSON structure](docs/screenshots/json-composer.png)
+
 Tables read up to 10,000 rows and 256 columns from files up to 10 MB.
 
 ## Pick places on a map

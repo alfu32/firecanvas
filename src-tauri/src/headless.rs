@@ -943,6 +943,55 @@ mod tests {
     }
 
     #[test]
+    fn json_is_composed_from_several_inputs_and_wrapped() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        session.state.permissions.lock().unwrap().store = None;
+        let place = |key: &str| {
+            let prototype = session.run("prototype.library.import", json!({ "key": key })).unwrap()["prototypeId"].clone();
+            session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone()
+        };
+        let set = |id: &Value, key: &str, value: &str| {
+            session.run("prototype.property.set", json!({ "instanceId": id, "key": key, "value": value })).unwrap();
+        };
+        let link = |from: &Value, out: &str, to: &Value, into: &str| {
+            session.run("link.create", json!({ "from": { "instance": from, "slot": out }, "to": { "instance": to, "slot": into } })).unwrap();
+        };
+        // six sources, more than the four ports of the stream boxes
+        let composer = place("json-compose");
+        for (n, port) in ["a", "b", "c", "d", "e", "f"].iter().enumerate() {
+            let source = place("json-table");
+            set(&source, "content", &format!(r#"[{{"n":{n}}}]"#));
+            set(&source, "rows", "");
+            link(&source, "rows", &composer, port);
+        }
+        let wrapper = place("json-wrap");
+        set(&composer, "places", "order.first = a[0].n\nitems[] = b[0]\nitems[] = f[0].n\nrest.c = c\ngone = d.nope\nlast = e[0].n");
+        set(&wrapper, "template", r#"{"v":1,"payload":"{{input}}","first":"{{input.order.first}}"}"#);
+        link(&composer, "json", &wrapper, "in");
+        let output = |id: &Value| {
+            let slots = session.state.slots.lock().unwrap();
+            slots.outputs.get(&id.as_u64().unwrap()).and_then(|m| m.get("json")).cloned()
+        };
+        let wait_for = |what: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !what() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(what(), "{}\n{:?}", session.script_output(), session.state.slots.lock().unwrap().outputs);
+        };
+        let composed = json!({ "order": { "first": 0 }, "items": [{ "n": 1 }, 5], "rest": { "c": [{ "n": 2 }] }, "last": 4 });
+        wait_for(&|| output(&composer) == Some(composed.clone()));
+        wait_for(&|| output(&wrapper) == Some(json!({ "v": 1, "payload": composed, "first": 0 })));
+        assert!(session.script_output().to_string().contains("missing: gone"));
+        set(&wrapper, "template", "{broken");
+        wait_for(&|| output(&wrapper) == Some(Value::Null) && session.script_output().to_string().contains("not JSON"));
+    }
+
+    #[test]
     fn tables_give_objects_lists_and_headers() {
         if std::process::Command::new("bun").arg("--version").output().is_err() {
             eprintln!("skipping: bun not available");

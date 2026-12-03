@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { columnPathFor, csv, formatPath, freeTitle, lookup, map, parseColumns, parsePath, rowsAt } from "../src/jsonpath.ts";
+import { columnPathFor, compose, csv, formatPath, formatPlacements, freeTitle, lookup, map, parseColumns, parsePath, parsePlacements, placeholderFor, rowsAt, wrap } from "../src/jsonpath.ts";
 
 const data = {
   shop: "Corner",
@@ -71,5 +71,57 @@ describe("csv", () => {
     expect(csv([{ a: null }], ["a"])).toBe('a\n""\n');
     expect(csv([], [])).toBe("");
     expect(() => csv([], ["a"], ";;")).toThrow("delimiter");
+  });
+});
+
+describe("compose", () => {
+  const ports = ["a", "b"];
+  test("names, nested paths, list items and parts of an input", () => {
+    const made = compose("customer.name = a.name\nitems[] = b[1]\nitems[] = b[0]\nall = a\nlist[2] = a.name", { a: '{"name":"Ana"}', b: [1, 2] }, ports);
+    expect(made.value).toEqual({ customer: { name: "Ana" }, items: [2, 1], all: { name: "Ana" }, list: [null, null, "Ana"] });
+    expect(compose(". = a\nextra = b", { a: { x: 1 }, b: "plain text" }).value).toEqual({ x: 1, extra: "plain text" });
+    expect(compose("[] = a\n[] = b", { a: 1, b: 2 }).value).toEqual([1, 2]);
+  });
+
+  test("missing inputs are left out and named, nothing is written over", () => {
+    const made = compose("x = a.no\ny = b\nz = a", { a: { k: 1 }, b: null }, ports);
+    expect(made.value).toEqual({ z: { k: 1 } });
+    expect(made.missing.map((m) => m.target)).toEqual(["x", "y"]);
+    expect(() => compose("x = a\nx = a", { a: 1 })).toThrow("already taken");
+    expect(() => compose("x = a\nx.y = a", { a: 1 })).toThrow("already taken");
+    expect(() => compose("x[20000] = a", { a: 1 })).toThrow("positions");
+    expect(() => compose("x = q", { a: 1 }, ports)).toThrow("no input 'q'");
+    expect(() => compose("just text", {}, ports)).toThrow("target = input");
+  });
+
+  test("a name like __proto__ is an ordinary name", () => {
+    const made = compose("__proto__.polluted = a", { a: 1 });
+    expect(({} as any).polluted).toBeUndefined();
+    expect(JSON.stringify(made.value)).toBe('{"__proto__":{"polluted":1}}');
+  });
+
+  test("lines round trip", () => {
+    const text = 'a.b = a\n["x=y"] = b[0].c';
+    expect(formatPlacements(parsePlacements(text, ports))).toBe(text);
+  });
+});
+
+describe("wrap", () => {
+  test("replaces placeholders, keeping types", () => {
+    const made = wrap('{"v":1,"all":"{{input}}","list":["{{ input.n }}","{{input[\\"a.b\\"]}}","{{input.gone}}"]}', '{"n":2,"a.b":true}');
+    expect(made.value).toEqual({ v: 1, all: { n: 2, "a.b": true }, list: [2, true, null] });
+    expect(made.missing).toEqual(["gone"]);
+    expect(wrap('"{{input}}"', 5).value).toBe(5);
+    expect(wrap('{"d":"{{input}}"}', null)).toEqual({ value: null, missing: [] });
+    expect(wrap(placeholderFor([0, "a"]), [{ a: 3 }]).value).toBe(3);
+    expect(placeholderFor([])).toBe('"{{input}}"');
+  });
+
+  test("a wrong template says why", () => {
+    expect(() => wrap('{"d": {{input}}}', 1)).toThrow("not JSON");
+    expect(() => wrap('{"d": 1}', 1)).toThrow("no placeholder");
+    expect(() => wrap('{"d": "Hi {{input}}"}', 1)).toThrow("whole string");
+    expect(() => wrap('{"{{input}}": "{{input}}"}', 1)).toThrow("cannot be a name");
+    expect(() => wrap('"{{input..a}}"', 1)).toThrow("path");
   });
 });

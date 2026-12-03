@@ -8,6 +8,7 @@ import {
   formatPath,
   freeTitle,
   type ColumnSpec,
+  type Placement,
   type Segment,
 } from "../../../../script-runtime/src/jsonpath.ts";
 
@@ -40,6 +41,18 @@ export const columnLines = (text: string): ColumnSpec[] =>
 
 export const columnText = (columns: ColumnSpec[]): string =>
   formatColumns(columns.map((c) => ({ title: c.title.replaceAll("=", "-"), path: c.path })).filter((c) => c.title || c.path));
+
+/** A placement for the value clicked in an input's tree, named after it. */
+export function addPlacement(placements: Placement[], port: string, clicked: Segment[]): Placement[] {
+  const path = formatPath(clicked);
+  if (placements.some((p) => p.port === port && p.path === path)) return placements;
+  const name = [...clicked].reverse().find((s) => typeof s === "string");
+  const target = formatPath([freeTitle(name === undefined ? port : String(name), placements.map((p) => p.target))]);
+  return [...placements, { target, port, path }];
+}
+
+/** The template with the placeholder put in place of the selected text. */
+export const insertAt = (text: string, start: number, end: number, insert: string): string => text.slice(0, start) + insert + text.slice(end);
 
 /** A value as one short line. */
 export function short(value: unknown, limit = 60): string {

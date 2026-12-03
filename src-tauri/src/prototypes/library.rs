@@ -108,6 +108,25 @@ const numbers = (source, field) => list(source).map((v) => numberOf(v, field)).f
 const label = (x, y, content, size = 12, color = "#0f172aff", weight = 400) =>
   canvas.text(x, y, String(content), { size, color, weight });"##;
 
+/// A card showing a JSON value.
+const JSON_CARD: &str = r##"function jsonCard(args, w, h, style, value, note, error, warning = "") {
+  const fit = Math.max(8, Math.floor((w - 20) / 6.4));
+  const cut = (s) => (s.length > fit ? s.slice(0, fit - 1) + "…" : s);
+  const rows = Math.max(0, Math.floor((h - (warning ? 52 : 36)) / 14));
+  const text = value === undefined || value === null ? "—" : JSON.stringify(value, null, 2);
+  const lines = error
+    ? Array.from({ length: Math.ceil(error.length / fit) }, (_, i) => error.slice(i * fit, (i + 1) * fit))
+    : text.split("\n");
+  const shown = lines.length > rows ? [...lines.slice(0, Math.max(0, rows - 1)), "…"] : lines;
+  return [
+    canvas.rect(0, 0, w, h, { fill: "#ffffffff", stroke: error ? "#dc2626ff" : style.color, strokeWidth: style.width, radius: 6 }),
+    canvas.text(8, 18, cut(String(args.properties.title)), { size: 13, color: "#0f172aff", weight: 700 }),
+    canvas.text(Math.max(8, w - 8 - note.length * 5.8), 17, note, { size: 10, color: "#64748bff" }),
+    ...shown.map((line, i) => canvas.text(10, 36 + i * 14, cut(line), { size: 11, color: error ? "#b91c1cff" : "#0f172aff" })),
+    ...(warning ? [canvas.text(8, h - 8, cut(warning), { size: 11, color: "#b45309ff" })] : []),
+  ];
+}"##;
+
 /// The table boxes: a card with a title, a note and the first rows; a mistake
 /// in the properties shows on the card.
 const TABLE: &str = r##"const cache = new Map();
@@ -1714,6 +1733,55 @@ const BUILTINS: &[Builtin] = &[
     }
   }
   return card(w, h, style, "combineLatest", `newest of ${used.join(", ").toUpperCase()}`, s.last);"##,
+    },
+    Builtin {
+        key: "json-compose",
+        name: "JSON composer",
+        category: DATA,
+        size: (300, 220),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "JSON composer"), Prop::Edited("places", "Places (target = input.path, one per line)", "", "json-places")],
+        hotspot: None,
+        inputs: &[("a", "A"), ("b", "B"), ("c", "C"), ("d", "D"), ("e", "E"), ("f", "F"), ("g", "G"), ("h", "H")],
+        outputs: &[("json", "JSON")],
+        refresh_ms: None,
+        helpers: JSON_CARD,
+        body: r##"const ports = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  const linked = ports.filter((p) => args.inputs[p] !== undefined && args.inputs[p] !== null);
+  try {
+    // without a choice: every input under its own letter
+    const spec = String(args.properties.places ?? "").trim() || linked.map((p) => `${p} = ${p}`).join("\n");
+    const made = args.json.compose(spec, args.inputs, ports);
+    args.outputs.json = made.value;
+    const missing = made.missing.length ? `missing: ${made.missing.map((m) => m.target).join(", ")}` : "";
+    return jsonCard(args, w, h, style, made.value, `${linked.length} inputs`, "", missing);
+  } catch (e) {
+    args.outputs.json = null;
+    return jsonCard(args, w, h, style, null, "", String(e.message ?? e));
+  }"##,
+    },
+    Builtin {
+        key: "json-wrap",
+        name: "JSON wrapper",
+        category: DATA,
+        size: (300, 170),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "JSON wrapper"), Prop::Edited("template", "Template (JSON with \"{{input}}\")", "{\n  \"data\": \"{{input}}\"\n}", "json-template")],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("json", "JSON")],
+        refresh_ms: None,
+        helpers: JSON_CARD,
+        body: r##"try {
+    const made = args.json.wrap(args.properties.template, args.inputs.in);
+    const waiting = args.inputs.in === undefined || args.inputs.in === null;
+    args.outputs.json = made.value;
+    const missing = made.missing.length ? `missing: ${made.missing.join(", ")}` : "";
+    return jsonCard(args, w, h, style, made.value, waiting ? "link an input" : "", "", missing);
+  } catch (e) {
+    args.outputs.json = null;
+    return jsonCard(args, w, h, style, null, "", String(e.message ?? e));
+  }"##,
     },
     Builtin {
         key: "report",

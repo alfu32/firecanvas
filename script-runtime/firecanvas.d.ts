@@ -203,6 +203,12 @@ interface JsonApi {
   map(data: unknown, rowsPath?: string, columns?: string): { columns: Array<{ title: string; path: string; missing: number }>; rows: TableRow[]; total: number; noRows: boolean };
   /** CSV text with a header line. */
   csv(rows: TableRow[], columns: string[], delimiter?: string): string;
+  /** One per line: `target = input` or `target = input.path`. */
+  parsePlacements(text: unknown, ports: string[]): Array<{ target: string; port: string; path: string }>;
+  /** Inputs placed into one structure; lines without a value are `missing`. */
+  compose(spec: unknown, inputs: Record<string, unknown>, ports?: string[]): { value: any; missing: Array<{ target: string; port: string; path: string }> };
+  /** A JSON template with `"{{input}}"` or `"{{input.path}}"` replaced. */
+  wrap(template: unknown, input: unknown): { value: any; missing: string[] };
 }
 
 /** Rows and columns: CSV, Excel, OpenDocument and HTML tables. */
@@ -379,7 +385,7 @@ declare function $REFERENCE(id: string, target: "apikey" | "ai-account" | "mail-
 declare function $PATH(id: string, target: "file" | "folder" | "save-file", label?: string, extensions?: string[], defaultValue?: string): void;
 /** A number property. */
 /** Text of several lines: rows, lists, queries. */
-declare function $TEXTAREA(id: string, label?: string, defaultValue?: string, editor?: "json-columns"): void;
+declare function $TEXTAREA(id: string, label?: string, defaultValue?: string, editor?: "json-columns" | "json-places" | "json-template"): void;
 /** A place picked on a map: `{ name, lat, lon }`, `null` until picked. */
 declare function $LOCATION(id: string, label?: string, defaultValue?: { name?: string; lat: number; lon: number } | null): void;
 /** A button in Properties. Its value is the time of the last press (0: never). */

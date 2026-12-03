@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { addColumn, columnLines, columnText, moveItem, rowsPathFor } from "../src/components/json/edit";
+import { addColumn, addPlacement, columnLines, columnText, insertAt, moveItem, rowsPathFor } from "../src/components/json/edit";
 
 const data = { orders: [{ id: 1, customer: { name: "Ana" } }] };
 
@@ -21,5 +21,20 @@ describe("column picking", () => {
     expect(columns).toEqual([{ title: "a", path: "x" }, { title: "", path: "y.z" }]);
     expect(moveItem(columns, 0, 1)[1].title).toBe("a");
     expect(moveItem(columns, 0, -1)).toBe(columns);
+  });
+});
+
+describe("placing and wrapping", () => {
+  test("a clicked part is placed under its name", () => {
+    let places = addPlacement([], "a", ["customer", "name"]);
+    places = addPlacement(places, "b", ["name"]);
+    places = addPlacement(places, "b", []);
+    expect(places).toEqual([
+      { target: "name", port: "a", path: "customer.name" },
+      { target: "name 2", port: "b", path: "name" },
+      { target: "b", port: "b", path: "." },
+    ]);
+    expect(addPlacement(places, "b", [])).toBe(places);
+    expect(insertAt("[1]", 1, 2, "x")).toBe("[x]");
   });
 });

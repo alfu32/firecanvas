@@ -57,12 +57,14 @@ describe("web app engine", () => {
   $OUTPUT("csv", "CSV");
   const m = args.json.map({ list: [{ a: { b: 1 } }, {}] }, "list", "B = a.b");
   args.outputs.csv = args.json.csv(m.rows, ["B"]);
+  args.outputs.made = args.json.wrap('{"d":"{{input}}"}', args.json.compose("x.y = a", { a: 4 }).value).value;
   return [];
 }`, { slots: [slot("csv", "output")] });
     const engine = new Engine({ ...data(), prototypes: [mapper], instances: [{ id: 20, prototype: 3 }], links: [] }, fake());
     engine.start();
     await until(() => engine.outputs(20).csv !== undefined);
     expect(engine.outputs(20).csv).toBe('B\n1\n""\n');
+    expect(engine.outputs(20).made).toEqual({ d: { x: { y: 4 } } });
   });
 
   test("runs objects, follows links and keeps edits", async () => {

@@ -78,6 +78,8 @@ export type IconName =
   | "shape-table-parse"
   | "shape-csv-json"
   | "shape-json-table"
+  | "shape-json-compose"
+  | "shape-json-wrap"
   | "shape-table-select"
   | "shape-table-filter"
   | "shape-table-join"
