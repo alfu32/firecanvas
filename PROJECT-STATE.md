@@ -222,7 +222,7 @@ path inside a prototype drawing, exporting one).
 
 - **2026-12-03:** table shapes (#145, D-061). Checked: `cargo test -p
   firecanvas` (174 pass, 1 ignored), UI tsc/build and tests (101),
-  script-runtime tests (168), real window as above. Found on the way: #147
+  script-runtime tests (155), real window as above. Found on the way: #147
   (headless sessions use the user's permissions store) and #148 (script host
   left running after SIGTERM).
 
@@ -230,11 +230,11 @@ path inside a prototype drawing, exporting one).
   `records` input, `key` property with a header dropdown. Checked: `cargo test
   -p firecanvas` (173 pass, 1 ignored; `e2e_every_builtin_prototype_draws`
   timed out once under load and passed twice alone), UI tsc/build and tests
-  (101), script-runtime tests (168).
+  (101), script-runtime tests (155).
 
 - **2026-12-03:** path fields (#142, D-059): `$PATH`, Browse, extensions.
   Checked: core tests (52), `cargo test -p firecanvas` (166, 1 ignored), UI
-  tsc/build and tests (99), script-runtime tests (168), real window as above.
+  tsc/build and tests (99), script-runtime tests (155), real window as above.
 
 - **2026-12-03:** reference fields (#140, D-058): `$REFERENCE`,
   `PrototypeProperty.reference`, searchable list with Add new. Checked: core
