@@ -9,23 +9,19 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.26.0)
+## In this release (v0.27.0)
 
-- **Table file can write records:** a new records input and a primary key
-  property. A matching key updates the supplied columns, a new key inserts; with
-  no key, records are appended. Only UTF-8 **CSV and TSV** are written. Excel,
-  OpenDocument and HTML files are refused, because rewriting them would lose
-  formatting, formulas and other sheets.
-- The same value is not written twice, if the document is saved after the write.
-  Closing without saving can write it again (a duplicate when appending).
-- Values starting with `=` are written as given; spreadsheet programs treat them
-  as formulas.
-- New outputs: **JSON** (objects), **rows as lists** (`row[0]`...) and
-  **headers**. New **CSV to JSON** box.
-- Add a new Table file to get the new ports; boxes in existing documents keep
-  their earlier interface. Web apps do not write files.
+- **JSON to table:** see the incoming JSON as a tree and click values to make
+  columns; choose which list becomes the rows, rename and reorder, with a live
+  preview. Missing paths are marked. Outputs rows, CSV and headers.
+- **JSON composer** puts up to eight inputs into one structure; **JSON wrapper**
+  drops one input into a JSON template.
+- Web apps compute these boxes too; the tree editors are in the application only.
+- CSV output is not protected against values spreadsheets read as formulas.
+- Fixed: the script host no longer keeps running after the app is killed.
 
-![Records written by primary key, rows as lists beside](https://raw.githubusercontent.com/alfu32/firecanvas/v0.26.0/docs/screenshots/table-upsert.png)
+![Building table columns from a JSON tree](https://raw.githubusercontent.com/alfu32/firecanvas/v0.27.0/docs/screenshots/json-mapper.png)
+![Composing several inputs into one JSON](https://raw.githubusercontent.com/alfu32/firecanvas/v0.27.0/docs/screenshots/json-composer.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
