@@ -885,6 +885,10 @@ if (isMain) {
         if (line !== "") host.handleLine(line);
       }
     }
+    // the pipe closed: the app is gone (killed, or crashed) and no
+    // `shutdown` message will come, so leave instead of living on (#148)
+    await host.shutdown();
+    process.exit(0);
   })();
 
   process.on("SIGTERM", () => {
