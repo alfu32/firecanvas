@@ -46,6 +46,7 @@
 pub mod cache;
 pub mod interface;
 pub mod library;
+pub mod upgrade;
 #[cfg(test)]
 mod tests;
 

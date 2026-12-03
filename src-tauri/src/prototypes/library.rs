@@ -7,6 +7,8 @@
 //! and slots with it. The same table seeds the prototype, so the interface is
 //! known before the script first runs (click construction needs it).
 
+use std::sync::OnceLock;
+
 use firecanvas_core::{
     Construction, ConstructionBase, HotspotDef, HotspotMode, HotspotShape, PropKind, PropertyScope,
     Prototype, PrototypeId, PrototypeProperty, SlotDef, SlotDirection,
@@ -1888,7 +1890,10 @@ const BUILTINS: &[Builtin] = &[
     s.blocked = false;
     s.error = "";
   }
-  const unsent = content && content !== s.memory?.content;
+  // up to v0.19 the mark left the attached files out (D-064): such a mark
+  // still means "sent", or an upgraded box would send again
+  const before = files.length ? "" : fingerprint(JSON.stringify([to, subject, text, events]));
+  const unsent = content && content !== s.memory?.content && before !== s.memory?.content;
   // by itself only once the inputs have settled
   const auto = args.properties.auto && unsent && content !== s.failed && Date.now() - s.since >= 3000;
   if (s.blocked && Date.now() - s.at > 3000) s.blocked = false;
@@ -2352,18 +2357,45 @@ pub fn list() -> Vec<LibraryEntry> {
         .collect()
 }
 
-/// Copy built-in `key` into the document. A prototype that already carries the
-/// built-in's name is reused (so repeated inserts share one definition).
+/// The current definition of every built-in, by key.
+pub(super) fn current() -> &'static [(&'static str, &'static str, Prototype)] {
+    static CURRENT: OnceLock<Vec<(&str, &str, Prototype)>> = OnceLock::new();
+    CURRENT.get_or_init(|| BUILTINS.iter().map(|b| (b.key, b.name, definition(b))).collect())
+}
+
+/// Whether `name` is `base`, or `base` with a number added by [`import`].
+pub(super) fn is_named(name: &str, base: &str) -> bool {
+    name == base
+        || name
+            .strip_prefix(base)
+            .and_then(|rest| rest.strip_prefix(' '))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+}
+
+/// Copy built-in `key` into the document. A copy that already has the current
+/// script under the built-in's name is reused (so repeated inserts share one
+/// definition); an older or edited one is left alone and the new copy gets a
+/// number (D-064).
 pub fn import(state: &AppState, key: &str) -> Result<PrototypeId, String> {
     let builtin = BUILTINS
         .iter()
         .find(|b| b.key == key)
         .ok_or_else(|| format!("no built-in prototype '{key}'"))?;
     let mut doc = state.doc.lock().expect("document mutex poisoned");
-    if let Some(existing) = doc.prototypes.iter().find(|p| p.name == builtin.name) {
+    let mut prototype = definition(builtin);
+    if let Some(existing) = doc
+        .prototypes
+        .iter()
+        .find(|p| p.source == prototype.source && is_named(&p.name, builtin.name))
+    {
         return Ok(existing.id);
     }
-    Ok(doc.add_prototype(definition(builtin)))
+    let mut n = 1;
+    while doc.prototypes.iter().any(|p| p.name == prototype.name) {
+        n += 1;
+        prototype.name = format!("{} {n}", builtin.name);
+    }
+    Ok(doc.add_prototype(prototype))
 }
 
 /// A new, empty-handed prototype: a starter script drawing a rectangle from

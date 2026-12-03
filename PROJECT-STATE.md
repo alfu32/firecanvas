@@ -21,7 +21,7 @@ first, then the code. Architecture & milestone definitions live in
 ## Verification commands
 
 - Core: `cargo test -p firecanvas-core` (52)
-- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (176)
+- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (184)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
 - UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (105 tests)
 - Script host: `cd script-runtime && bun test` (168)
@@ -49,6 +49,16 @@ first, then the code. Architecture & milestone definitions live in
   shows "Connection refused" unless Vite runs.
 
 ## In progress / half-done
+
+- #149 library upgrade on open (D-064): built; unit tests on documents saved
+  by v0.7.0, v0.15.0 and v0.22.0 (made by `tools/library-history/dump.sh`), an
+  e2e test with the real sidecar that nothing is sent, asked, made or written,
+  and a one-off check that all 1327 library copies of all tags end up current.
+  Seen in the real window on a virtual X display (bar, Update to latest,
+  unsaved mark after it) and in a web page built from an upgraded file in
+  headless Chrome. **Not tried:** the maintainer's own documents, Undo and the
+  Properties button by hand in the window, the window's web export button, real
+  mail / AI accounts, a real desktop, Windows, macOS. Open for the maintainer.
 
 - #146 JSON composer and wrapper (D-063): built; unit tests, a web-engine test
   and an e2e test with the real sidecar (six linked inputs into the composer,
@@ -214,6 +224,11 @@ path inside a prototype drawing, exporting one).
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- **2026-12-03:** old documents take the current library boxes (#149, D-064).
+  Checked: `cargo test -p firecanvas` (184 pass, 1 ignored),
+  `-p firecanvas-core` (52), `-p firecanvas-db`, UI tsc/build and tests (105),
+  script-runtime tests (168).
 
 - **2026-12-03:** JSON to table (#144, D-062) and JSON composer / wrapper
   (#146, D-063), one commit each. Checked: `cargo test -p firecanvas` (176

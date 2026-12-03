@@ -64,6 +64,8 @@ pub struct AppState {
     pub keys: Mutex<crate::capabilities::keys::ApiKeys>,
     /// What the open document's scripts are allowed to do (D-029).
     pub permissions: Mutex<Permissions>,
+    /// What opening the document did to its library copies (D-064).
+    pub opened: Mutex<crate::prototypes::upgrade::Opened>,
     /// Slot output values (D-028) — runtime state of the open document.
     pub slots: Mutex<SlotState>,
 }
@@ -96,6 +98,7 @@ impl AppState {
             script_frames: Mutex::new(HashMap::new()),
             slots: Mutex::new(SlotState::default()),
             permissions: Mutex::new(Permissions::default()),
+            opened: Default::default(),
             ai: Default::default(),
             mail: Default::default(),
             keys: Default::default(),
@@ -187,6 +190,8 @@ pub struct DocumentSnapshot {
     pub script_frames: Vec<ScriptFrameState>,
     /// Changed since the document was created, opened or saved.
     pub unsaved: bool,
+    /// What opening did to library copies, and which were left alone (D-064).
+    pub library: crate::prototypes::upgrade::LibraryState,
     /// Whether there is a step to undo / redo.
     pub can_undo: bool,
     pub can_redo: bool,

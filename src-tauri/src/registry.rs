@@ -741,6 +741,14 @@ pub fn registry() -> &'static [Command] {
                     .expect("LibraryImportArgs schema"),
             },
             Command {
+                id: "prototype.library.update".into(),
+                title: "Update a changed library copy to latest".into(),
+                icon: "refresh".into(),
+                category: "Prototypes".into(),
+                args: serde_json::to_value(schema_for!(EntityIdArgs))
+                    .expect("EntityIdArgs schema"),
+            },
+            Command {
                 id: "prototype.list".into(),
                 title: "List prototypes".into(),
                 icon: "prototype-list".into(),

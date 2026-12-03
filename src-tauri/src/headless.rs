@@ -1337,6 +1337,61 @@ mod tests {
         assert!(!session.document().to_string().contains("pw-secret"));
     }
 
+    /// Opening a document of an old release upgrades its boxes; that must not
+    /// send, ask, make or write anything by itself (D-064).
+    #[test]
+    fn upgraded_old_documents_do_nothing_by_themselves() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        for name in ["v0.15.0-send", "v0.22.0-effects"] {
+            let folder = std::env::temp_dir().join(format!("fc-old-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&folder).unwrap();
+            let csv = folder.join("stock.csv");
+            std::fs::write(&csv, "item,qty\ndesk,2\n").unwrap();
+            let old = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("src/prototypes/fixtures/{name}.fcx"));
+            let file = folder.join("doc.fcx");
+            std::fs::write(&file, std::fs::read_to_string(old).unwrap().replace("@CSV@", csv.to_str().unwrap())).unwrap();
+            let saved = std::fs::read(&file).unwrap();
+
+            let session = Session::open(Some(file.to_str().unwrap()), Duration::from_secs(20)).unwrap();
+            let memories = |s: &Session| s.document()["instances"].as_array().unwrap().iter().map(|i| i["memory"].clone()).collect::<Vec<_>>();
+            let before = memories(&session);
+            // let the table be read, as a user who allowed it before would
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while session.state.permissions.lock().unwrap().list().pending.is_empty() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let asked = session.state.permissions.lock().unwrap().list().pending.clone();
+            assert_eq!(asked.len(), 1, "only the table file is asked about: {asked:?}");
+            assert!(asked[0].label.starts_with("read files in"), "{asked:?}");
+            // upgrading is not a change of the user's (granting a permission
+            // below keeps results in the document, which is)
+            assert!(!session.state.history.lock().unwrap().unsaved() && !session.state.history.lock().unwrap().can_undo(), "{name}");
+            session.run("permission.grant", json!({ "grant": asked[0].grant })).unwrap();
+            // longer than the waits of the boxes that act by themselves
+            std::thread::sleep(Duration::from_millis(7000));
+            let output = session.script_output().to_string();
+            let mut shows = vec!["sent to ana@example.com", "desk"];
+            if name == "v0.22.0-effects" {
+                shows.extend(["saved answer of", "saved words", "kept.pdf"]);
+            }
+            for text in shows {
+                assert!(output.contains(text), "{name} {text}: {output}");
+            }
+            for text in ["name a mail account", "name an AI account", "sending", "about to"] {
+                assert!(!output.contains(text), "{name} {text}: {output}");
+            }
+            let pending = session.state.permissions.lock().unwrap().list().pending.clone();
+            assert!(pending.is_empty(), "{name}: {pending:?}");
+            assert_eq!(memories(&session), before, "{name}");
+            assert_eq!(std::fs::read_to_string(&csv).unwrap(), "item,qty\ndesk,2\n");
+            assert_eq!(std::fs::read(&file).unwrap(), saved, "the file itself is not rewritten");
+            std::fs::remove_dir_all(folder).ok();
+        }
+    }
+
     /// Stands in for a provider: its token address and its mail interface.
     fn stand_in_provider() -> (String, std::sync::mpsc::Receiver<String>) {
         use std::io::Read;

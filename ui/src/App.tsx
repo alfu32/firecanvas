@@ -32,6 +32,7 @@ import { buildActionGroups, DEFAULT_TOOL, shapeIcon, type LibraryEntry, type Sel
 import { ContextMenu, type MenuItem } from "@/components/ContextMenu";
 import { DataDialog } from "@/components/DataDialog";
 import { PermissionBar } from "@/components/PermissionBar";
+import { LibraryBar } from "@/components/LibraryBar";
 import { LeftPanel } from "@/components/LeftPanel";
 import { AiAccountsDialog } from "@/components/AiAccountsDialog";
 import { ApiKeysDialog } from "@/components/ApiKeysDialog";
@@ -731,6 +732,11 @@ export function App() {
         <PermissionBar
           requests={snapshot?.permissions?.pending ?? []}
           onAnswer={(command, request) => dispatch(command, { grant: request.grant })}
+        />
+        <LibraryBar
+          key={snapshot?.path ?? ""}
+          library={snapshot?.library}
+          onUpdate={(id) => dispatch("prototype.library.update", { id })}
         />
         {editContextPrototype && (
           <EditContextBar

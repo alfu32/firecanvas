@@ -1,0 +1,252 @@
+{
+  "magic": "firecanvas",
+  "version": 3,
+  "document": {
+    "version": 3,
+    "next_id": 1,
+    "entities": [],
+    "camera": {
+      "pan_x": 0.0,
+      "pan_y": 0.0,
+      "zoom": 1.0
+    },
+    "prototypes": [
+      {
+        "id": 1,
+        "name": "Table",
+        "source": "// Object script. Declare the interface with $TEXT, $NUMBER, $CHECKBOX,\n// $COLOR, $LIST, $HOTSPOT, $INPUT and $OUTPUT: at the top level a value is\n// shared by every instance, inside onCreate each instance has its own.\n// Return the drawables, in local coordinates (0,0 = the instance origin).\n// Typing a hook's argument as HookArgs gives completion (Ctrl+Space or\n// Ctrl+Enter).\nimport { canvas } from \"firecanvas\";\n\n$CONSTRUCTION(\"box\"); // clicks that place a new one\n\nconst list = (source) => Array.isArray(source) ? source\n  : Array.isArray(source?.rows) ? source.rows\n  : typeof source === \"string\" ? source.split(\",\") : [];\nconst numberOf = (item, field) => {\n  if (item === null || typeof item !== \"object\") return Number(item);\n  if (field) return Number(item[field]);\n  return Number(Object.values(item).find((v) => typeof v === \"number\"));\n};\nconst numbers = (source, field) => list(source).map((v) => numberOf(v, field)).filter(Number.isFinite);\nconst label = (x, y, content, size = 12, color = \"#0f172aff\", weight = 400) =>\n  canvas.text(x, y, String(content), { size, color, weight });\n\nfunction draw(args: HookArgs) {\n  const num = (key, fallback) => {\n    const v = Number(args.properties[key] ?? fallback);\n    return Number.isFinite(v) ? v : fallback;\n  };\n  const handle = (key) => args.hotspots[key].current;\n  const w = num(\"width\", 360), h = num(\"height\", 180);\n  const style = {\n    fill: args.properties.fill,\n    color: args.properties.stroke,\n    width: num(\"strokeWidth\", 2),\n  };\n  const poly = (points) => canvas.path(points, { ...style, close: true });\n  const ring = (n, cx, cy, rx, ry) => Array.from({ length: n }, (_, i) => {\n    const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;\n    return [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry];\n  });\n  const rows = list(args.inputs.rows);\n  const named = rows.some((r) => r !== null && typeof r === \"object\" && !Array.isArray(r));\n  const columns = args.inputs.rows?.columns\n    ?? (named ? [...new Set(rows.flatMap((r) => Object.keys(r ?? {})))] : rows[0] && Array.isArray(rows[0]) ? rows[0].map((_, i) => `#${i + 1}`) : [\"value\"]);\n  const cells = (r) => Array.isArray(r) ? r : r !== null && typeof r === \"object\" ? columns.map((c) => r[c]) : [r];\n  const cw = w / Math.max(1, columns.length), fit = Math.max(1, Math.floor((cw - 10) / 7));\n  const show = (v) => (v === null || v === undefined ? \"\" : typeof v === \"object\" ? JSON.stringify(v) : String(v)).slice(0, fit);\n  const visible = Math.max(0, Math.floor((h - 48) / 18));\n  return [\n    canvas.rect(0, 0, w, h, { fill: \"#ffffffff\", stroke: style.color, strokeWidth: style.width, radius: 6 }),\n    label(8, 16, args.properties.title, 13, \"#0f172aff\", 700),\n    canvas.rect(1, 24, w - 2, 20, { fill: style.fill }),\n    ...columns.map((c, i) => label(8 + i * cw, 38, show(c), 11, \"#0f172aff\", 700)),\n    ...rows.slice(0, visible).flatMap((r, y) => cells(r).slice(0, columns.length).map((v, x) => label(8 + x * cw, 58 + y * 18, show(v), 11))),\n    ...(rows.length > visible ? [label(w - 90, 16, `${visible} of ${rows.length}`, 10, \"#64748bff\")] : []),\n  ];\n}\n\nexport function onCreate(args: HookArgs) {\n  $NUMBER(\"width\", \"Width\", 360);\n  $NUMBER(\"height\", \"Height\", 180);\n  $COLOR(\"fill\", \"Fill\", \"#bfdbfeff\");\n  $COLOR(\"stroke\", \"Stroke\", \"#1e3a8aff\");\n  $NUMBER(\"strokeWidth\", \"Stroke width\", 2);\n  $TEXT(\"title\", \"Title\", \"Table\");\n  $INPUT(\"rows\", \"Rows\");\n  return draw(args);\n}\n\nexport function onUpdate(args: HookArgs) {\n  return draw(args);\n}\n",
+        "drawing": [],
+        "properties": [
+          {
+            "key": "width",
+            "label": "Width",
+            "kind": {
+              "kind": "number"
+            },
+            "default": 360,
+            "scope": "instance",
+            "declared": true,
+            "script_default": 360
+          },
+          {
+            "key": "height",
+            "label": "Height",
+            "kind": {
+              "kind": "number"
+            },
+            "default": 180,
+            "scope": "instance",
+            "declared": true,
+            "script_default": 180
+          },
+          {
+            "key": "fill",
+            "label": "Fill",
+            "kind": {
+              "kind": "color"
+            },
+            "default": "#bfdbfeff",
+            "scope": "instance",
+            "declared": true,
+            "script_default": "#bfdbfeff"
+          },
+          {
+            "key": "stroke",
+            "label": "Stroke",
+            "kind": {
+              "kind": "color"
+            },
+            "default": "#1e3a8aff",
+            "scope": "instance",
+            "declared": true,
+            "script_default": "#1e3a8aff"
+          },
+          {
+            "key": "strokeWidth",
+            "label": "Stroke width",
+            "kind": {
+              "kind": "number"
+            },
+            "default": 2,
+            "scope": "instance",
+            "declared": true,
+            "script_default": 2
+          },
+          {
+            "key": "title",
+            "label": "Title",
+            "kind": {
+              "kind": "text"
+            },
+            "default": "Table",
+            "scope": "instance",
+            "declared": true,
+            "script_default": "Table"
+          }
+        ],
+        "hotspots": [],
+        "children": [],
+        "slots": [
+          {
+            "key": "rows",
+            "label": "Rows",
+            "direction": "input",
+            "scope": "instance",
+            "default": null,
+            "declared": true
+          }
+        ],
+        "construction": {
+          "base": "box",
+          "steps": []
+        }
+      },
+      {
+        "id": 2,
+        "name": "Map",
+        "source": "// Object script. Declare the interface with $TEXT, $NUMBER, $CHECKBOX,\n// $COLOR, $LIST, $HOTSPOT, $INPUT and $OUTPUT: at the top level a value is\n// shared by every instance, inside onCreate each instance has its own.\n// Return the drawables, in local coordinates (0,0 = the instance origin).\n// Typing a hook's argument as HookArgs gives completion (Ctrl+Space or\n// Ctrl+Enter).\nimport { canvas } from \"firecanvas\";\n\n$CONSTRUCTION(\"point\"); // clicks that place a new one\n\nconst states = new Map();\nconst state = (args, init) => {\n  if (!states.has(args.id)) states.set(args.id, init());\n  return states.get(args.id);\n};\nconst expression = (source, ...names) => {\n  try {\n    return new Function(...names, `return (${source});`);\n  } catch (e) {\n    throw new Error(`expression '${source}': ${e.message}`);\n  }\n};\nconst PORTS = [\"a\", \"b\", \"c\", \"d\"];\n/** The first `count` of the ports a to d. */\nconst ports = (args) => PORTS.slice(0, Math.max(1, Math.min(4, Math.round(Number(args.properties.count) || 2))));\nconst shown = (value, fit) => {\n  const text = value === undefined ? \"—\" : JSON.stringify(value);\n  return text.length > fit ? `${text.slice(0, fit - 1)}…` : text;\n};\nfunction card(w, h, style, title, detail, last) {\n  const fit = Math.max(4, Math.floor((w - 20) / 6.6));\n  return [\n    canvas.rect(0, 0, w, h, { fill: style.fill, stroke: style.color, strokeWidth: style.width, radius: 8 }),\n    canvas.text(10, 20, title, { size: 13, color: \"#0f172aff\", weight: 700 }),\n    canvas.text(10, 38, String(detail).slice(0, fit), { size: 11, color: \"#334155ff\" }),\n    canvas.text(10, 56, shown(last, fit), { size: 11, color: \"#1e3a8aff\" }),\n  ];\n}\n/** Pass the packets of `in` through `step(value, send, s)` and draw the card. */\nfunction operate(args, w, h, style, title, detail, step, init = () => ({})) {\n  const s = state(args, init);\n  const send = (value) => {\n    s.last = value;\n    args.emit(\"out\", value);\n  };\n  for (const value of args.receive(\"in\")) step(value, send, s);\n  return card(w, h, style, title, typeof detail === \"function\" ? detail(s) : detail, s.last);\n}\n\nfunction draw(args: HookArgs) {\n  const num = (key, fallback) => {\n    const v = Number(args.properties[key] ?? fallback);\n    return Number.isFinite(v) ? v : fallback;\n  };\n  const handle = (key) => args.hotspots[key].current;\n  const w = num(\"width\", 150), h = num(\"height\", 70);\n  const style = {\n    fill: args.properties.fill,\n    color: args.properties.stroke,\n    width: num(\"strokeWidth\", 2),\n  };\n  const poly = (points) => canvas.path(points, { ...style, close: true });\n  const ring = (n, cx, cy, rx, ry) => Array.from({ length: n }, (_, i) => {\n    const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;\n    return [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry];\n  });\n  const source = String(args.properties.expression);\n  const f = expression(source, \"value\", \"index\");\n  return operate(args, w, h, style, \"map\", source, (v, send, s) => send(f(v, (s.index = (s.index ?? -1) + 1))));\n}\n\nexport function onCreate(args: HookArgs) {\n  $NUMBER(\"width\", \"Width\", 150);\n  $NUMBER(\"height\", \"Height\", 70);\n  $COLOR(\"fill\", \"Fill\", \"#bfdbfeff\");\n  $COLOR(\"stroke\", \"Stroke\", \"#1e3a8aff\");\n  $NUMBER(\"strokeWidth\", \"Stroke width\", 2);\n  $TEXT(\"expression\", \"Expression of value, index\", \"value\");\n  $INPUT(\"in\", \"In\");\n  $OUTPUT(\"out\", \"Out\");\n  return draw(args);\n}\n\nexport function onUpdate(args: HookArgs) {\n  return draw(args);\n}\n",
+        "drawing": [],
+        "properties": [
+          {
+            "key": "width",
+            "label": "Width",
+            "kind": {
+              "kind": "number"
+            },
+            "default": 150,
+            "scope": "instance",
+            "declared": true,
+            "script_default": 150
+          },
+          {
+            "key": "height",
+            "label": "Height",
+            "kind": {
+              "kind": "number"
+            },
+            "default": 70,
+            "scope": "instance",
+            "declared": true,
+            "script_default": 70
+          },
+          {
+            "key": "fill",
+            "label": "Fill",
+            "kind": {
+              "kind": "color"
+            },
+            "default": "#bfdbfeff",
+            "scope": "instance",
+            "declared": true,
+            "script_default": "#bfdbfeff"
+          },
+          {
+            "key": "stroke",
+            "label": "Stroke",
+            "kind": {
+              "kind": "color"
+            },
+            "default": "#1e3a8aff",
+            "scope": "instance",
+            "declared": true,
+            "script_default": "#1e3a8aff"
+          },
+          {
+            "key": "strokeWidth",
+            "label": "Stroke width",
+            "kind": {
+              "kind": "number"
+            },
+            "default": 2,
+            "scope": "instance",
+            "declared": true,
+            "script_default": 2
+          },
+          {
+            "key": "expression",
+            "label": "Expression of value, index",
+            "kind": {
+              "kind": "text"
+            },
+            "default": "value",
+            "scope": "instance",
+            "declared": true,
+            "script_default": "value"
+          }
+        ],
+        "hotspots": [],
+        "children": [],
+        "slots": [
+          {
+            "key": "in",
+            "label": "In",
+            "direction": "input",
+            "scope": "instance",
+            "default": null,
+            "declared": true
+          },
+          {
+            "key": "out",
+            "label": "Out",
+            "direction": "output",
+            "scope": "instance",
+            "default": null,
+            "declared": true
+          }
+        ],
+        "construction": {
+          "base": "point",
+          "steps": []
+        }
+      }
+    ],
+    "next_prototype_id": 3,
+    "instances": [
+      {
+        "id": 1,
+        "prototype": 1,
+        "origin": [
+          400.0,
+          40.0
+        ],
+        "axisU": [
+          1.0,
+          0.0
+        ],
+        "axisV": [
+          0.0,
+          1.0
+        ],
+        "propertyValues": {},
+        "hotspotValues": {},
+        "children": []
+      },
+      {
+        "id": 2,
+        "prototype": 2,
+        "origin": [
+          800.0,
+          40.0
+        ],
+        "axisU": [
+          1.0,
+          0.0
+        ],
+        "axisV": [
+          0.0,
+          1.0
+        ],
+        "propertyValues": {
+          "expression": "value * 2"
+        },
+        "hotspotValues": {},
+        "children": []
+      }
+    ],
+    "nextInstanceId": 3,
+    "editContext": null,
+    "connections": [],
+    "links": [],
+    "nextLinkId": 0
+  }
+}

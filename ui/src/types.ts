@@ -194,6 +194,8 @@ export interface Snapshot {
   /** Changed since the document was created, opened or saved. */
   unsaved?: boolean;
   can_undo?: boolean;
+  /** Library copies upgraded on opening, and changed ones (D-064). */
+  library?: LibraryState;
   can_redo?: boolean;
 }
 
@@ -432,4 +434,17 @@ export type SelectionTarget =
 /** Build the §5.4 wire shape from its parts. */
 export function selectionTarget(type: "entity" | "instance", id: number): SelectionTarget {
   return { type, id };
+}
+
+/** A copy of a built-in that differs from the library (D-064). */
+export interface EditedCopy {
+  id: number;
+  name: string;
+}
+
+export interface LibraryState {
+  upgraded: string[];
+  /** Changed copies the opened file already had. */
+  left: EditedCopy[];
+  edited: EditedCopy[];
 }

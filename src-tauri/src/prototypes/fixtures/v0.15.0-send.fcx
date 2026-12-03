@@ -1,0 +1,399 @@
+{
+  "magic": "firecanvas",
+  "version": 3,
+  "document": {
+    "version": 3,
+    "next_id": 1,
+    "entities": [],
+    "camera": {
+      "pan_x": 0.0,
+      "pan_y": 0.0,
+      "zoom": 1.0
+    },
+    "prototypes": [
+      {
+        "id": 1,
+        "name": "Send email",
+        "source": "// Object script. Declare the interface with $TEXT, $NUMBER, $CHECKBOX,\n// $COLOR, $LIST, $HOTSPOT, $INPUT and $OUTPUT: at the top level a value is\n// shared by every instance, inside onCreate each instance has its own.\n// Return the drawables, in local coordinates (0,0 = the instance origin).\n// Typing a hook's argument as HookArgs gives completion (Ctrl+Space or\n// Ctrl+Enter).\nimport { canvas } from \"firecanvas\";\n\n$REFRESH(1000); // call onUpdate periodically\n$CONSTRUCTION(\"box\"); // clicks that place a new one\n\nconst outboxes = new Map();\nconst outbox = (args) => {\n  if (!outboxes.has(args.id)) outboxes.set(args.id, { at: 0, since: 0, error: \"\" });\n  return outboxes.get(args.id);\n};\nconst fingerprint = (text) => {\n  let h = 0x811c9dc5;\n  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;\n  return h.toString(16) + \":\" + text.length;\n};\n\nasync function draw(args: HookArgs) {\n  const num = (key, fallback) => {\n    const v = Number(args.properties[key] ?? fallback);\n    return Number.isFinite(v) ? v : fallback;\n  };\n  const handle = (key) => args.hotspots[key].current;\n  const w = num(\"width\", 320), h = num(\"height\", 120);\n  const style = {\n    fill: args.properties.fill,\n    color: args.properties.stroke,\n    width: num(\"strokeWidth\", 2),\n  };\n  const poly = (points) => canvas.path(points, { ...style, close: true });\n  const ring = (n, cx, cy, rx, ry) => Array.from({ length: n }, (_, i) => {\n    const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;\n    return [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry];\n  });\n  const s = outbox(args);\n  // what was already sent is remembered in the document\n  if (!s.loaded) {\n    s.loaded = true;\n    s.memory = await args.memory.load();\n  }\n  const newest = (v) => (v && v.$stream ? v.packets.at(-1)?.[1] : v);\n  const given = newest(args.inputs.text);\n  const text = given === undefined || given === null ? \"\" : typeof given === \"string\" ? given : JSON.stringify(given, null, 2);\n  const listed = newest(args.inputs.events);\n  const events = listed ? args.table.rows(listed) : [];\n  const to = String(args.properties.to).trim();\n  const subject = String(args.properties.subject);\n  const content = text || events.length ? fingerprint(JSON.stringify([to, subject, text, events])) : \"\";\n  if (content !== s.content) {\n    s.content = content;\n    s.since = Date.now();\n  }\n  const pressed = Number(args.properties.run) || 0;\n  if (pressed > (s.pressed ?? s.memory?.run ?? 0)) {\n    s.pressed = pressed;\n    s.wanted = true;\n    s.blocked = false;\n    s.error = \"\";\n  }\n  const unsent = content && content !== s.memory?.content;\n  // by itself only once the inputs have settled\n  const auto = args.properties.auto && unsent && content !== s.failed && Date.now() - s.since >= 3000;\n  if (s.blocked && Date.now() - s.at > 3000) s.blocked = false;\n  if (to && content && !s.busy && !s.blocked && (s.wanted || auto)) {\n    s.busy = true;\n    s.at = Date.now();\n    const run = s.pressed ?? s.memory?.run ?? 0;\n    try {\n      const attachments = events.length\n        ? [{ name: String(args.properties.file).trim() || \"calendar.ics\", type: \"text/calendar; charset=utf-8\", content: args.calendar.ics(events) }]\n        : [];\n      const sent = await args.mail.send({\n        account: String(args.properties.account).trim(),\n        to,\n        subject,\n        text: text || events.length + \" calendar entries are attached.\",\n        attachments,\n      });\n      s.memory = { content, run, at: Date.now(), to: sent.to };\n      await args.memory.save(s.memory);\n      s.wanted = false;\n      s.error = \"\";\n    } catch (e) {\n      s.error = String(e.message ?? e);\n      // waiting for the user: nothing has left, so try again\n      s.blocked = /^(permission required|name a mail account|no mail account)|sender address/.test(s.error);\n      if (!s.blocked) {\n        s.wanted = false;\n        s.failed = content;\n      }\n    } finally {\n      s.busy = false;\n    }\n  }\n  const status = !to ? \"enter who it is for in Properties\"\n    : !content ? \"waiting for something to send\"\n    : s.busy ? \"sending…\"\n    : s.error ? s.error\n    : !unsent ? \"sent to \" + s.memory.to.join(\", \") + \" · \" + new Date(s.memory.at).toLocaleString()\n    : s.memory ? \"changed since it was sent: press Send now\"\n    : args.properties.auto ? \"about to send\" : \"ready: press Send now in Properties\";\n  const fit = Math.max(8, Math.floor((w - 24) / 6.4));\n  const lines = status.match(new RegExp(\".{1,\" + fit + \"}(\\\\s|$)|.{1,\" + fit + \"}\", \"g\"))?.slice(0, 4) ?? [];\n  return [\n    canvas.rect(0, 0, w, h, { fill: style.fill, stroke: s.error ? \"#dc2626ff\" : style.color, strokeWidth: style.width, radius: 10 }),\n    canvas.text(12, 22, \"Send email\", { size: 14, color: \"#0f172aff\", weight: 700 }),\n    canvas.text(12, 40, (subject + (events.length ? \" · \" + events.length + \" calendar entries\" : \"\")).slice(0, fit), { size: 11, color: \"#334155ff\" }),\n    ...lines.map((line, i) => canvas.text(12, 60 + i * 14, line, { size: 11, color: s.error ? \"#b91c1cff\" : \"#475569ff\" })),\n  ];\n}\n\nexport function onCreate(args: HookArgs) {\n  $NUMBER(\"width\", \"Width\", 320);\n  $NUMBER(\"height\", \"Height\", 120);\n  $COLOR(\"fill\", \"Fill\", \"#bfdbfeff\");\n  $COLOR(\"stroke\", \"Stroke\", \"#1e3a8aff\");\n  $NUMBER(\"strokeWidth\", \"Stroke width\", 2);\n  $TEXT(\"to\", \"To (addresses, separated by commas)\", \"\");\n  $TEXT(\"subject\", \"Subject\", \"From FireCanvas\");\n  $BUTTON(\"run\", \"Send now\");\n  $CHECKBOX(\"auto\", \"Send by itself when the content changes\", false);\n  $TEXT(\"account\", \"Mail account (Objects ▸ Mail accounts)\", \"\");\n  $TEXT(\"file\", \"Calendar file name\", \"calendar.ics\");\n  $INPUT(\"text\", \"Text\");\n  $INPUT(\"events\", \"Calendar events\");\n  return draw(args);\n}\n\nexport function onUpdate(args: HookArgs) {\n  return draw(args);\n}\n",
+        "drawing": [],
+        "properties": [
+          {
+            "key": "width",
+            "label": "Width",
+            "kind": {
+              "kind": "number"
+            },
+            "default": 320,
+            "scope": "instance",
+            "declared": true,
+            "script_default": 320
+          },
+          {
+            "key": "height",
+            "label": "Height",
+            "kind": {
+              "kind": "number"
+            },
+            "default": 120,
+            "scope": "instance",
+            "declared": true,
+            "script_default": 120
+          },
+          {
+            "key": "fill",
+            "label": "Fill",
+            "kind": {
+              "kind": "color"
+            },
+            "default": "#bfdbfeff",
+            "scope": "instance",
+            "declared": true,
+            "script_default": "#bfdbfeff"
+          },
+          {
+            "key": "stroke",
+            "label": "Stroke",
+            "kind": {
+              "kind": "color"
+            },
+            "default": "#1e3a8aff",
+            "scope": "instance",
+            "declared": true,
+            "script_default": "#1e3a8aff"
+          },
+          {
+            "key": "strokeWidth",
+            "label": "Stroke width",
+            "kind": {
+              "kind": "number"
+            },
+            "default": 2,
+            "scope": "instance",
+            "declared": true,
+            "script_default": 2
+          },
+          {
+            "key": "to",
+            "label": "To (addresses, separated by commas)",
+            "kind": {
+              "kind": "text"
+            },
+            "default": "",
+            "scope": "instance",
+            "declared": true,
+            "script_default": ""
+          },
+          {
+            "key": "subject",
+            "label": "Subject",
+            "kind": {
+              "kind": "text"
+            },
+            "default": "From FireCanvas",
+            "scope": "instance",
+            "declared": true,
+            "script_default": "From FireCanvas"
+          },
+          {
+            "key": "run",
+            "label": "Send now",
+            "kind": {
+              "kind": "button"
+            },
+            "default": 0,
+            "scope": "instance",
+            "declared": true,
+            "script_default": 0
+          },
+          {
+            "key": "auto",
+            "label": "Send by itself when the content changes",
+            "kind": {
+              "kind": "boolean"
+            },
+            "default": false,
+            "scope": "instance",
+            "declared": true,
+            "script_default": false
+          },
+          {
+            "key": "account",
+            "label": "Mail account (Objects ▸ Mail accounts)",
+            "kind": {
+              "kind": "text"
+            },
+            "default": "",
+            "scope": "instance",
+            "declared": true,
+            "script_default": ""
+          },
+          {
+            "key": "file",
+            "label": "Calendar file name",
+            "kind": {
+              "kind": "text"
+            },
+            "default": "calendar.ics",
+            "scope": "instance",
+            "declared": true,
+            "script_default": "calendar.ics"
+          }
+        ],
+        "hotspots": [],
+        "children": [],
+        "slots": [
+          {
+            "key": "text",
+            "label": "Text",
+            "direction": "input",
+            "scope": "instance",
+            "default": null,
+            "declared": true
+          },
+          {
+            "key": "events",
+            "label": "Calendar events",
+            "direction": "input",
+            "scope": "instance",
+            "default": null,
+            "declared": true
+          }
+        ],
+        "construction": {
+          "base": "box",
+          "steps": []
+        }
+      },
+      {
+        "id": 2,
+        "name": "Table file",
+        "source": "// Object script. Declare the interface with $TEXT, $NUMBER, $CHECKBOX,\n// $COLOR, $LIST, $HOTSPOT, $INPUT and $OUTPUT: at the top level a value is\n// shared by every instance, inside onCreate each instance has its own.\n// Return the drawables, in local coordinates (0,0 = the instance origin).\n// Typing a hook's argument as HookArgs gives completion (Ctrl+Space or\n// Ctrl+Enter).\nimport { canvas } from \"firecanvas\";\n\n$REFRESH(1000); // call onUpdate periodically\n$CONSTRUCTION(\"box\"); // clicks that place a new one\n\nconst cache = new Map();\nconst reading = (args) => ({\n  format: args.properties.format,\n  sheet: String(args.properties.sheet ?? \"\").trim(),\n  header: !!args.properties.header,\n  delimiter: String(args.properties.delimiter ?? \"\"),\n});\nconst clip = (text, width) => {\n  const fit = Math.max(1, Math.floor((width - 8) / 6.6));\n  const s = String(text);\n  return s.length > fit ? s.slice(0, Math.max(0, fit - 1)) + \"…\" : s;\n};\nconst cell = (v) => (v === null || v === undefined ? \"\" : typeof v === \"object\" ? JSON.stringify(v) : String(v));\n/// Columns as wide as their contents ask for, sharing the width of the card.\nfunction grid(args, data, first, w, h, head) {\n  const names = args.table.columns(data);\n  const room = Math.max(1, Math.floor((w - 12) / 48));\n  const shown = names.length > room ? names.slice(0, room) : names;\n  const body = data.slice(first - 1, first - 1 + Math.max(0, Math.floor((h - 50) / 18)));\n  const asked = shown.map((n) => Math.max(5, Math.min(30, Math.max(n.length, ...body.map((r) => cell(r[n]).length)))));\n  const total = asked.reduce((a, b) => a + b, 0);\n  let x = 6;\n  const places = asked.map((a) => {\n    const width = ((w - 12) * a) / Math.max(1, total);\n    x += width;\n    return [x - width, width];\n  });\n  const text = (px, py, content, weight = 400) => canvas.text(px, py, content, { size: 11, color: \"#0f172aff\", weight });\n  return [\n    ...(shown.length ? [canvas.rect(1, 26, w - 2, 19, { fill: head })] : []),\n    ...shown.map((n, i) => text(places[i][0] + 2, 40, clip(n, places[i][1]), 700)),\n    ...body.flatMap((row, y) => [\n      ...(y % 2 ? [canvas.rect(1, 46 + y * 18, w - 2, 18, { fill: \"#f1f5f9ff\" })] : []),\n      ...shown.map((n, i) => text(places[i][0] + 2, 59 + y * 18, clip(cell(row[n]), places[i][1]))),\n    ]),\n    ...(names.length > shown.length ? [canvas.text(w - 70, h - 6, `+${names.length - shown.length} columns`, { size: 9, color: \"#64748bff\" })] : []),\n  ];\n}\n/// Text broken into lines of at most `fit` characters, at spaces.\nconst folded = (text, fit) => String(text).split(\"\\n\").flatMap((raw) => {\n  const lines = [];\n  let rest = raw.trim();\n  while (rest.length > fit) {\n    const space = rest.lastIndexOf(\" \", fit);\n    const cut = space > 0 ? space : fit;\n    lines.push(rest.slice(0, cut));\n    rest = rest.slice(cut).trimStart();\n  }\n  return [...lines, rest];\n});\n/// A card that shows whole cells: rows grow to hold their text, and the card\n/// grows to hold the rows.\nfunction tall(args, data, first, w, h, style, note, source) {\n  const names = args.table.columns(data);\n  const shown = names.slice(0, Math.max(1, Math.floor((w - 12) / 48)));\n  const body = data.slice(first - 1, first - 1 + 200);\n  // wide enough for the longest word, so that words are not cut\n  const word = (n) => Math.max(...[n, ...body.map((r) => cell(r[n]))].map((t) => Math.max(...String(t).split(/\\s+/).map((w) => w.length))));\n  const asked = shown.map((n) => Math.max(Math.min(18, word(n) + 3), Math.min(26, Math.max(n.length, ...body.map((r) => cell(r[n]).length)))));\n  const total = asked.reduce((a, b) => a + b, 0);\n  let x = 6;\n  const places = asked.map((a) => {\n    const width = ((w - 12) * a) / Math.max(1, total);\n    x += width;\n    return [x - width, width];\n  });\n  const fit = (i) => Math.max(3, Math.floor((places[i][1] - 8) / 6.3));\n  const text = (px, py, content, weight = 400) => canvas.text(px, py, content, { size: 11, color: \"#0f172aff\", weight });\n  const out = [];\n  let y = 26;\n  const line = (cells, weight, fill) => {\n    const lines = cells.map((c, i) => folded(c, fit(i)));\n    const height = Math.max(1, ...lines.map((l) => l.length)) * 14 + 6;\n    if (fill) out.push(canvas.rect(1, y, w - 2, height, { fill }));\n    lines.forEach((l, i) => l.forEach((content, n) => content && out.push(text(places[i][0] + 2, y + 14 + n * 14, content, weight))));\n    y += height;\n  };\n  if (shown.length) line(shown, 700, style.fill);\n  body.forEach((row, i) => line(shown.map((n) => cell(row[n])), 400, i % 2 ? \"#f1f5f9ff\" : null));\n  if (names.length > shown.length) out.push(canvas.text(w - 70, y + 10, `+${names.length - shown.length} columns`, { size: 9, color: \"#64748bff\" }));\n  const height = Math.max(h, y + (source ? 22 : 10));\n  const title = clip(args.properties.title, w * 0.5);\n  return [\n    canvas.rect(0, 0, w, height, { fill: \"#ffffffff\", stroke: style.color, strokeWidth: style.width, radius: 6 }),\n    canvas.text(8, 18, title, { size: 13, color: \"#0f172aff\", weight: 700 }),\n    canvas.text(Math.max(8, w - 8 - clip(note, w * 0.5).length * 5.8), 17, clip(note, w * 0.5), { size: 10, color: \"#64748bff\" }),\n    ...out,\n    ...(source ? [canvas.text(8, height - 6, source, { size: 12, color: \"#5e5e5eff\" })] : []),\n  ];\n}\nfunction card(args, w, h, style, note, error, data = [], first = 1, source = \"\") {\n  const title = clip(args.properties.title, w * 0.5);\n  const wrapped = error ? Array.from({ length: 4 }, (_, i) => {\n    const fit = Math.max(8, Math.floor((w - 20) / 6.4));\n    return error.slice(i * fit, (i + 1) * fit);\n  }).filter(Boolean) : [];\n  return [\n    canvas.rect(0, 0, w, h, { fill: \"#ffffffff\", stroke: error ? \"#dc2626ff\" : style.color, strokeWidth: style.width, radius: 6 }),\n    canvas.text(8, 18, title, { size: 13, color: \"#0f172aff\", weight: 700 }),\n    canvas.text(Math.max(8, w - 8 - clip(note, w * 0.5).length * 5.8), 17, clip(note, w * 0.5), { size: 10, color: \"#64748bff\" }),\n    ...(error\n      ? wrapped.map((line, i) => canvas.text(10, 44 + i * 15, line, { size: 11, color: \"#b91c1cff\" }))\n      : grid(args, data, first, w, source ? h - 18 : h, style.fill)),\n    ...(source ? [canvas.text(8, h - 6, source, { size: 12, color: \"#5e5e5eff\" })] : []),\n  ];\n}\n/// A box computed from its inputs.\nfunction framed(args, w, h, style, work) {\n  try {\n    const { data, note, first, source, wrap } = work();\n    if (wrap) return tall(args, data, first, w, h, style, note, source);\n    return card(args, w, h, style, note, \"\", data, first, source);\n  } catch (e) {\n    args.outputs.rows = [];\n    return card(args, w, h, style, \"\", String(e.message ?? e));\n  }\n}\n/// A box that loads a table: again when `key` changes or `every` has passed.\nasync function source(args, key, every, load, hint, w, h, style) {\n  let last = cache.get(args.id);\n  // after a refused permission, try again soon\n  const wait = last?.error?.startsWith(\"permission required\") ? 3000 : every;\n  if (key && (!last || last.key !== key || Date.now() - last.at >= wait)) {\n    last = { key, at: Date.now(), table: last?.key === key ? last.table : undefined, error: \"\" };\n    try {\n      last.table = await load();\n    } catch (e) {\n      last.error = String(e.message ?? e);\n    }\n    cache.set(args.id, last);\n  }\n  const table = key ? last?.table : undefined;\n  args.outputs.rows = table?.rows ?? [];\n  if (!key) return card(args, w, h, style, \"\", \"\", []).concat(canvas.text(10, 44, clip(hint, w - 10), { size: 11, color: \"#64748bff\" }));\n  const note = table\n    ? [table.sheet, `${table.rows.length} rows${table.truncated ? \" (cut off)\" : \"\"}`].filter(Boolean).join(\" · \")\n    : \"\";\n  return card(args, w, h, style, note, last?.error ?? \"\", table?.rows ?? []);\n}\n\nasync function draw(args: HookArgs) {\n  const num = (key, fallback) => {\n    const v = Number(args.properties[key] ?? fallback);\n    return Number.isFinite(v) ? v : fallback;\n  };\n  const handle = (key) => args.hotspots[key].current;\n  const w = num(\"width\", 320), h = num(\"height\", 150);\n  const style = {\n    fill: args.properties.fill,\n    color: args.properties.stroke,\n    width: num(\"strokeWidth\", 2),\n  };\n  const poly = (points) => canvas.path(points, { ...style, close: true });\n  const ring = (n, cx, cy, rx, ry) => Array.from({ length: n }, (_, i) => {\n    const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;\n    return [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry];\n  });\n  const file = String(args.properties.file ?? \"\").trim();\n  const every = Math.max(1, num(\"interval\", 30)) * 1000;\n  const options = reading(args);\n  return await source(args, file && JSON.stringify([file, options]), every, () => args.table.read(file, options), \"set the file in Properties\", w, h, style);\n}\n\nexport function onCreate(args: HookArgs) {\n  $NUMBER(\"width\", \"Width\", 320);\n  $NUMBER(\"height\", \"Height\", 150);\n  $COLOR(\"fill\", \"Fill\", \"#bfdbfeff\");\n  $COLOR(\"stroke\", \"Stroke\", \"#1e3a8aff\");\n  $NUMBER(\"strokeWidth\", \"Stroke width\", 2);\n  $TEXT(\"title\", \"Title\", \"Table file\");\n  $TEXT(\"file\", \"File path (csv, xlsx, xls, ods, html)\", \"\");\n  $LIST(\"format\", [\"auto\", \"csv\", \"tsv\", \"xlsx\", \"xls\", \"ods\", \"html\"], \"Format\");\n  $TEXT(\"sheet\", \"Sheet or table (name or number)\", \"\");\n  $CHECKBOX(\"header\", \"First row names the columns\", true);\n  $TEXT(\"delimiter\", \"CSV delimiter (empty: guessed)\", \"\");\n  $NUMBER(\"interval\", \"Refresh every (s)\", 30);\n  $OUTPUT(\"rows\", \"Rows\");\n  return draw(args);\n}\n\nexport function onUpdate(args: HookArgs) {\n  return draw(args);\n}\n",
+        "drawing": [],
+        "properties": [
+          {
+            "key": "width",
+            "label": "Width",
+            "kind": {
+              "kind": "number"
+            },
+            "default": 320,
+            "scope": "instance",
+            "declared": true,
+            "script_default": 320
+          },
+          {
+            "key": "height",
+            "label": "Height",
+            "kind": {
+              "kind": "number"
+            },
+            "default": 150,
+            "scope": "instance",
+            "declared": true,
+            "script_default": 150
+          },
+          {
+            "key": "fill",
+            "label": "Fill",
+            "kind": {
+              "kind": "color"
+            },
+            "default": "#bfdbfeff",
+            "scope": "instance",
+            "declared": true,
+            "script_default": "#bfdbfeff"
+          },
+          {
+            "key": "stroke",
+            "label": "Stroke",
+            "kind": {
+              "kind": "color"
+            },
+            "default": "#1e3a8aff",
+            "scope": "instance",
+            "declared": true,
+            "script_default": "#1e3a8aff"
+          },
+          {
+            "key": "strokeWidth",
+            "label": "Stroke width",
+            "kind": {
+              "kind": "number"
+            },
+            "default": 2,
+            "scope": "instance",
+            "declared": true,
+            "script_default": 2
+          },
+          {
+            "key": "title",
+            "label": "Title",
+            "kind": {
+              "kind": "text"
+            },
+            "default": "Table file",
+            "scope": "instance",
+            "declared": true,
+            "script_default": "Table file"
+          },
+          {
+            "key": "file",
+            "label": "File path (csv, xlsx, xls, ods, html)",
+            "kind": {
+              "kind": "text"
+            },
+            "default": "",
+            "scope": "instance",
+            "declared": true,
+            "script_default": ""
+          },
+          {
+            "key": "format",
+            "label": "Format",
+            "kind": {
+              "kind": "enum",
+              "options": [
+                "auto",
+                "csv",
+                "tsv",
+                "xlsx",
+                "xls",
+                "ods",
+                "html"
+              ]
+            },
+            "default": "auto",
+            "scope": "instance",
+            "declared": true,
+            "script_default": "auto"
+          },
+          {
+            "key": "sheet",
+            "label": "Sheet or table (name or number)",
+            "kind": {
+              "kind": "text"
+            },
+            "default": "",
+            "scope": "instance",
+            "declared": true,
+            "script_default": ""
+          },
+          {
+            "key": "header",
+            "label": "First row names the columns",
+            "kind": {
+              "kind": "boolean"
+            },
+            "default": true,
+            "scope": "instance",
+            "declared": true,
+            "script_default": true
+          },
+          {
+            "key": "delimiter",
+            "label": "CSV delimiter (empty: guessed)",
+            "kind": {
+              "kind": "text"
+            },
+            "default": "",
+            "scope": "instance",
+            "declared": true,
+            "script_default": ""
+          },
+          {
+            "key": "interval",
+            "label": "Refresh every (s)",
+            "kind": {
+              "kind": "number"
+            },
+            "default": 30,
+            "scope": "instance",
+            "declared": true,
+            "script_default": 30
+          }
+        ],
+        "hotspots": [],
+        "children": [],
+        "slots": [
+          {
+            "key": "rows",
+            "label": "Rows",
+            "direction": "output",
+            "scope": "instance",
+            "default": null,
+            "declared": true
+          }
+        ],
+        "construction": {
+          "base": "box",
+          "steps": []
+        }
+      }
+    ],
+    "next_prototype_id": 3,
+    "instances": [
+      {
+        "id": 1,
+        "prototype": 1,
+        "origin": [
+          400.0,
+          40.0
+        ],
+        "axisU": [
+          1.0,
+          0.0
+        ],
+        "axisV": [
+          0.0,
+          1.0
+        ],
+        "propertyValues": {
+          "subject": "Menu",
+          "run": 5000,
+          "to": "ana@example.com",
+          "auto": true
+        },
+        "hotspotValues": {},
+        "children": [],
+        "slotValues": {
+          "text": "hello"
+        },
+        "memory": {
+          "content": "dd9d5aaf:37",
+          "run": 5000,
+          "at": 1790000000000,
+          "to": [
+            "ana@example.com"
+          ]
+        }
+      },
+      {
+        "id": 2,
+        "prototype": 2,
+        "origin": [
+          800.0,
+          40.0
+        ],
+        "axisU": [
+          1.0,
+          0.0
+        ],
+        "axisV": [
+          0.0,
+          1.0
+        ],
+        "propertyValues": {
+          "file": "@CSV@",
+          "width": 300
+        },
+        "hotspotValues": {},
+        "children": []
+      }
+    ],
+    "nextInstanceId": 3,
+    "editContext": null,
+    "connections": [],
+    "links": [],
+    "nextLinkId": 0
+  }
+}

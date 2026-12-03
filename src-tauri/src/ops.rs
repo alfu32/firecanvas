@@ -38,6 +38,7 @@ pub fn new_document(state: &AppState) {
     state.script_frames.lock().expect("frames mutex poisoned").clear();
     *state.slots.lock().expect("slots mutex poisoned") = Default::default();
     state.permissions.lock().expect("permissions mutex poisoned").open(None);
+    *state.opened.lock().expect("library mutex poisoned") = Default::default();
     state.history.lock().expect("history mutex poisoned").clear();
 }
 
@@ -46,6 +47,10 @@ pub fn open_document(state: &AppState, path: &Path) -> Result<(), String> {
     let mut loaded = load_document(path)
         .map_err(|e| format!("failed to open {}: {e}", path.display()))?;
     sanitize_camera(&mut loaded);
+    // untouched copies of earlier library boxes take the current ones; part of
+    // reading the file, so neither an undo step nor an unsaved change (D-064)
+    let opened = crate::prototypes::upgrade::on_open(&mut loaded);
+    *state.opened.lock().expect("library mutex poisoned") = opened;
     *state.doc.lock().expect("document mutex poisoned") = loaded;
     *state.file_path.lock().expect("path mutex poisoned") = Some(path.to_path_buf());
     state.selection.lock().expect("selection mutex poisoned").clear();

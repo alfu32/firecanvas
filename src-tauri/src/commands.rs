@@ -193,7 +193,9 @@ pub fn document_get(state: State<AppState>) -> DocumentSnapshot {
         let history = state.history.lock().expect("history mutex poisoned");
         (history.can_undo(), history.can_redo(), history.unsaved())
     };
+    let library = prototypes::upgrade::report(&state.opened.lock().expect("library mutex poisoned"), &document);
     DocumentSnapshot {
+        library,
         unsaved,
         can_undo,
         can_redo,
@@ -919,6 +921,15 @@ fn dispatch_command(
             let prototype = prototypes::library::import(&state, &a.key)?;
             emit_changed_and_notify(&app, &supervisor, &id);
             Ok(json!({ "prototypeId": prototype }))
+        }
+        "prototype.library.update" => {
+            let a: EntityIdArgs = from_args(args, &id)?;
+            let affected = prototypes::upgrade::update_to_latest(&state, a.id)?;
+            for instance in affected {
+                notify_target(&supervisor, &state, DispatchTarget::Instance(instance));
+            }
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(Value::Null)
         }
         "prototype.list" => Ok(serde_json::to_value(prototypes::list(&state))
             .expect("prototypes serialize")),

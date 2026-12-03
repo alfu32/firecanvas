@@ -161,8 +161,30 @@ by their stroke, shapes by their rotated box, object instances by their bounds.
   them.
 - **Built-in library** (`src-tauri/src/prototypes/library.rs`): read-only
   definitions copied into the document on first use
-  (`prototype.library.list` / `.import`, reused by name), then ordinary
-  editable scripted prototypes with declared instance properties.
+  (`prototype.library.list` / `.import`), then ordinary editable scripted
+  prototypes with declared instance properties. `.import` reuses only a copy
+  with the current script under the built-in's name; otherwise it adds one
+  (`Name 2`, ...).
+- **Library upgrade** (D-064, `prototypes/upgrade.rs`): `document.open`
+  replaces every *untouched* copy of an earlier built-in with the current one.
+  Untouched: the script's SHA-256 is in `prototypes/shipped.txt` and nothing
+  was added by hand (drawing, children, own properties / handles / slots).
+  Kept: prototype id and name, every earlier default (so a changed library
+  default does not alter old boxes), instance values, positions, links,
+  memory and cached results; permissions belong to the file path and are not
+  involved. It is part of reading the file: no undo step, not unsaved; the
+  file changes when the user saves. Other copies (a built-in's name or shipped
+  script, not current) are listed and updated only by
+  `prototype.library.update` (one undo step). The snapshot's `library` field
+  (`upgraded`, `left`, `edited`) feeds the bar under the ribbon and the button
+  in the instance properties.
+  **Changing a built-in:** record the new script with
+  `FIRECANVAS_RECORD_SHIPPED=1 cargo test -p firecanvas shipped` and commit
+  `shipped.txt` (a test fails otherwise). Never remove lines. A new version
+  must also leave old `args.memory` meaning the same (marks of what was sent,
+  asked or written), or opening an old document would act again.
+  `tools/library-history/` rebuilds the table and the old-document fixtures
+  from the release tags.
 - **Prototype editor**: script, preview (latest frame of a placement),
   declared-property table, base drawing.
 - Property wire shape (`kind: {kind}`, lowercase scope/hotspot mode) is

@@ -21,6 +21,7 @@
  */
 
 import { runCommand } from "@/ipc";
+import { UPDATE_TITLE } from "@/components/LibraryBar";
 import { latestValue } from "@/canvas/ports";
 import { useEffect, useState } from "react";
 
@@ -146,6 +147,25 @@ export function InstanceEditor({
           </Tooltip>
         </div>
       </div>
+
+      {snapshot?.library?.edited.some((c) => c.id === instance.prototype) && (
+        <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-2 py-1.5 text-xs">
+          <span className="text-muted-foreground">Changed copy of a library box</span>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 text-xs"
+            title={UPDATE_TITLE}
+            onClick={() =>
+              void runCommand("prototype.library.update", { id: instance.prototype })
+                .then(onCommandRun)
+                .catch((err) => console.error("prototype.library.update failed:", err))
+            }
+          >
+            <Icon name="refresh" size={13} /> Update to latest
+          </Button>
+        </div>
+      )}
 
       {prototype?.snapshot && (
         <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-2 py-1.5 text-xs">
