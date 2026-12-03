@@ -199,8 +199,9 @@ path inside a prototype drawing, exporting one).
 
 - **2026-12-03:** table shapes (#145, D-061). Checked: `cargo test -p
   firecanvas` (174 pass, 1 ignored), UI tsc/build and tests (101),
-  script-runtime tests (155), real window as above. Note: headless test
-  sessions use the user's permissions store unless the test sets `store = None`.
+  script-runtime tests (155), real window as above. Found on the way: #147
+  (headless sessions use the user's permissions store) and #148 (script host
+  left running after SIGTERM).
 
 - **2026-12-03:** table file writes records (#143, D-060): `table.upsert`,
   `records` input, `key` property with a header dropdown. Checked: `cargo test
