@@ -9,20 +9,23 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.25.0)
+## In this release (v0.26.0)
 
-- **Pick stored keys, accounts and connections from a list:** fields that name an
-  API key, AI account, mail account or database connection are searchable lists
-  with *Add new…*. A name that no longer exists is marked as missing. Only the
-  name is stored in the document.
-- **Browse for files:** file, folder and save path fields have a *Browse…*
-  button and can still be typed. Choosing a path grants no access: the read and
-  write permission prompts still appear.
-- Web apps offer the browser's file chooser for file fields.
-- A box using these new field types does not run in older versions.
+- **Table file can write records:** a new records input and a primary key
+  property. A matching key updates the supplied columns, a new key inserts; with
+  no key, records are appended. Only UTF-8 **CSV and TSV** are written. Excel,
+  OpenDocument and HTML files are refused, because rewriting them would lose
+  formatting, formulas and other sheets.
+- The same value is not written twice, if the document is saved after the write.
+  Closing without saving can write it again (a duplicate when appending).
+- Values starting with `=` are written as given; spreadsheet programs treat them
+  as formulas.
+- New outputs: **JSON** (objects), **rows as lists** (`row[0]`...) and
+  **headers**. New **CSV to JSON** box.
+- Add a new Table file to get the new ports; boxes in existing documents keep
+  their earlier interface. Web apps do not write files.
 
-![Choosing an API key from a searchable list](https://raw.githubusercontent.com/alfu32/firecanvas/v0.25.0/docs/screenshots/key-picker.png)
-![A file field with a Browse button](https://raw.githubusercontent.com/alfu32/firecanvas/v0.25.0/docs/screenshots/path-picker.png)
+![Records written by primary key, rows as lists beside](https://raw.githubusercontent.com/alfu32/firecanvas/v0.26.0/docs/screenshots/table-upsert.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
