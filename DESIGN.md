@@ -653,10 +653,23 @@ with the document: if the document is closed without saving after a write,
 the value can be written again. Copies of the prototype already in a document
 keep their old source and have no input.
 
+**Shapes (D-061).** **Table file** puts out `rows` (row objects, unchanged),
+`json` (the same array of objects, keyed by header, numbers and booleans
+typed), `lists` (each row an array in column order, empty cells `null`, all of
+the same length, no header row) and `headers` (the column names; without a
+header row, `column N`). **CSV to JSON** (`csv-json`) turns linked or typed CSV
+text into `json`, `lists` and `headers` (properties: header row, delimiter).
+JavaScript puts integer-like keys such as `2024` first in an object; `lists`
+and `headers` keep the table's order. Each output is kept in the document up to
+1 MB (D-051), so a large table is stored more than once. Four outputs and one
+input: the four-port limit of #108 belongs to the boxes with a count property,
+not to slots in general. Copies of **Table file** already in a document keep
+their old interface.
+
 Built-ins (ribbon tab **Tables**): **Table file**, **Table from content**,
-**Table** (viewer: column choice, first row), **Select columns**, **Filter
-rows**, **Join tables** (without a choice it joins on the first shared
-column). Each shows its result; a mistake shows on the box.
+**CSV to JSON**, **Table** (viewer: column choice, first row), **Select
+columns**, **Filter rows**, **Join tables** (without a choice it joins on the
+first shared column). Each shows its result; a mistake shows on the box.
 
 ### 5.7 Editor language support
 

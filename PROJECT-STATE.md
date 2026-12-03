@@ -21,7 +21,7 @@ first, then the code. Architecture & milestone definitions live in
 ## Verification commands
 
 - Core: `cargo test -p firecanvas-core` (52)
-- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (174)
+- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (175)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
 - UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (101 tests)
 - Script host: `cd script-runtime && bun test` (155)
@@ -50,9 +50,16 @@ first, then the code. Architecture & milestone definitions live in
 ## In progress / half-done
 
 - #143 table file input with primary key (D-060): built; unit tests and an e2e
-  test with the real sidecar (insert, update, repeat, reopen). **Not tried:**
-  the real window (the column dropdown included), the web app (writing is
-  refused there), Windows, macOS, files saved by Excel. Open for the maintainer.
+  test with the real sidecar (insert, update, repeat, reopen). tried in the real
+  window on a virtual X display with isolated settings (write, column dropdown;
+  `docs/screenshots/table-upsert.png`). **Not tried:** the web app (writing is
+  refused there), a real desktop, Windows, macOS, CSV files saved by Excel.
+  Open for the maintainer.
+
+- #145 table shapes (D-061): `json`, `lists`, `headers` outputs and the CSV to
+  JSON box; e2e test with the real sidecar; the Table file outputs seen in the
+  real window. **Not tried:** the CSV to JSON box in the window or in a web
+  export. Open for the maintainer.
 
 - #142 path fields (D-059): built and tested; Table file's Browse tried in the
   real window on a virtual X display (filter, pick, permission prompt still
@@ -189,6 +196,11 @@ path inside a prototype drawing, exporting one).
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- **2026-12-03:** table shapes (#145, D-061). Checked: `cargo test -p
+  firecanvas` (174 pass, 1 ignored), UI tsc/build and tests (101),
+  script-runtime tests (155), real window as above. Note: headless test
+  sessions use the user's permissions store unless the test sets `store = None`.
 
 - **2026-12-03:** table file writes records (#143, D-060): `table.upsert`,
   `records` input, `key` property with a header dropdown. Checked: `cargo test

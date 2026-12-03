@@ -891,6 +891,51 @@ mod tests {
         std::fs::remove_dir_all(folder).ok();
     }
 
+    #[test]
+    fn tables_give_objects_lists_and_headers() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("fc-shapes-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let data = folder.join("shop.csv");
+        std::fs::write(&data, "item,qty,price,2024\nbread,2,3.5,\nmilk,6\n").unwrap();
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        session.state.permissions.lock().unwrap().store = None;
+        let place = |key: &str| {
+            let prototype = session.run("prototype.library.import", json!({ "key": key })).unwrap()["prototypeId"].clone();
+            session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone()
+        };
+        let (file, text) = (place("table-file"), place("csv-json"));
+        for (id, key, value) in [(&file, "file", data.display().to_string()), (&text, "content", "bread;2;3.5\nmilk;;1.2".into())] {
+            session.run("prototype.property.set", json!({ "instanceId": id, "key": key, "value": value })).unwrap();
+        }
+        session.run("prototype.property.set", json!({ "instanceId": text, "key": "header", "value": false })).unwrap();
+        let wait_for = |what: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !what() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(what(), "{}\n{:?}", session.script_output(), session.state.slots.lock().unwrap().outputs);
+        };
+        wait_for(&|| !session.state.permissions.lock().unwrap().list().pending.is_empty());
+        let grant = session.state.permissions.lock().unwrap().list().pending[0].grant.clone();
+        session.run("permission.grant", json!({ "grant": grant })).unwrap();
+        let output = |id: &Value, key: &str| {
+            let slots = session.state.slots.lock().unwrap();
+            slots.outputs.get(&id.as_u64().unwrap()).and_then(|m| m.get(key)).cloned()
+        };
+        wait_for(&|| output(&file, "lists") == Some(json!([["bread", 2, 3.5, null], ["milk", 6, null, null]])));
+        wait_for(&|| output(&file, "headers") == Some(json!(["item", "qty", "price", "2024"])));
+        assert_eq!(output(&file, "json"), output(&file, "rows"));
+        assert_eq!(output(&file, "json").unwrap()[0], json!({ "item": "bread", "qty": 2, "price": 3.5, "2024": null }));
+        wait_for(&|| output(&text, "lists") == Some(json!([["bread", 2, 3.5], ["milk", null, 1.2]])));
+        assert_eq!(output(&text, "headers"), Some(json!(["column 1", "column 2", "column 3"])));
+        assert_eq!(output(&text, "json").unwrap()[1], json!({ "column 1": "milk", "column 2": null, "column 3": 1.2 }));
+        std::fs::remove_dir_all(folder).ok();
+    }
+
     /// Stands in for Claude: the first answer pauses, as a search may.
     fn stand_in_claude() -> (String, std::sync::mpsc::Receiver<String>) {
         use std::io::Read;

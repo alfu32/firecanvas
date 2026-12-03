@@ -225,6 +225,15 @@ function framed(args, w, h, style, work) {
     return card(args, w, h, style, "", String(e.message ?? e));
   }
 }
+/// A table in the other shapes (#145): the row objects, the rows as lists of
+/// values in column order (an empty cell is null) and the column names.
+const shapes = (args, table) => {
+  const columns = table?.columns ?? [];
+  const rows = table?.rows ?? [];
+  args.outputs.json = rows;
+  args.outputs.lists = rows.map((row) => columns.map((name) => row[name] ?? null));
+  args.outputs.headers = columns;
+};
 /// Writing what arrives on `records` into the file (D-060). What was last
 /// written is kept with the object, so that opening the document again, or the
 /// same value arriving again, writes nothing.
@@ -1168,7 +1177,7 @@ const BUILTINS: &[Builtin] = &[
         properties: &[Prop::Text("title", "Title", "Table file"), Prop::File("file", "File path (csv, xlsx, xls, ods, html)", TABLE_FILES), Prop::Choice("format", "Format", &["auto", "csv", "tsv", "xlsx", "xls", "ods", "html"]), Prop::Text("sheet", "Sheet or table (name or number)", ""), Prop::Check("header", "First row names the columns", true), Prop::Text("delimiter", "CSV delimiter (empty: guessed)", ""), Prop::Number("interval", "Refresh every (s)", 30.0), Prop::Reference("key", "column", "Primary key columns (empty: always add)")],
         hotspot: None,
         inputs: &[("records", "Records to write")],
-        outputs: &[("rows", "Rows")],
+        outputs: &[("rows", "Rows"), ("json", "JSON (objects)"), ("lists", "Rows as lists"), ("headers", "Headers")],
         refresh_ms: Some(1000),
         helpers: TABLE,
         body: r##"const file = String(args.properties.file ?? "").trim();
@@ -1177,7 +1186,9 @@ const BUILTINS: &[Builtin] = &[
   // nothing is written until something is linked and the file is named
   const linked = args.inputs.records !== undefined && args.inputs.records !== null;
   const written = file && linked ? await upsert(args, file, options, every) : undefined;
-  return await source(args, file && JSON.stringify([file, options]), every, () => args.table.read(file, options), "set the file in Properties", w, h, style, written);"##,
+  const drawn = await source(args, file && JSON.stringify([file, options]), every, () => args.table.read(file, options), "set the file in Properties", w, h, style, written);
+  shapes(args, file ? cache.get(args.id)?.table : undefined);
+  return drawn;"##,
     },
     Builtin {
         key: "table-parse",
@@ -1196,6 +1207,27 @@ const BUILTINS: &[Builtin] = &[
   const options = reading(args);
   const empty = typeof data === "string" && !data.trim();
   return await source(args, empty ? "" : JSON.stringify([data, options]), Infinity, () => args.table.parse(data, options), "paste content in Properties or link it", w, h, style);"##,
+    },
+    Builtin {
+        key: "csv-json",
+        name: "CSV to JSON",
+        category: TABLES,
+        size: (320, 150),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "CSV to JSON"), Prop::Lines("content", "CSV text (used while nothing is linked)", "item,qty,price\nbread,2,3.5\nmilk,6,1.2"), Prop::Check("header", "First row names the columns", true), Prop::Text("delimiter", "Delimiter (empty: guessed; or tab)", "")],
+        hotspot: None,
+        inputs: &[("text", "CSV text")],
+        outputs: &[("json", "JSON (objects)"), ("lists", "Rows as lists"), ("headers", "Headers")],
+        refresh_ms: None,
+        helpers: TABLE,
+        body: r##"const linked = args.inputs.text;
+  const data = linked === undefined || linked === null ? String(args.properties.content ?? "") : linked;
+  const options = { format: "csv", header: !!args.properties.header, delimiter: String(args.properties.delimiter ?? "") };
+  const key = typeof data === "string" && !data.trim() ? "" : JSON.stringify([data, options]);
+  const drawn = await source(args, key, Infinity, () => args.table.parse(data, options), "paste CSV in Properties or link it", w, h, style);
+  delete args.outputs.rows;
+  shapes(args, key ? cache.get(args.id)?.table : undefined);
+  return drawn;"##,
     },
     Builtin {
         key: "table",

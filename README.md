@@ -90,12 +90,15 @@ Under the **Tables** tab:
 |---|---|
 | Table file | Reads a CSV, TSV, Excel (`.xlsx`, `.xls`), OpenDocument (`.ods`) or HTML file, in a folder you allow. Records linked into it are added to a CSV or TSV file, or update rows by a primary key |
 | Table from content | Turns pasted or linked CSV, HTML or spreadsheet data into a table |
+| CSV to JSON | Turns CSV text into objects, rows as lists and headers (Table file gives these too) |
 | Table | Shows rows; choose columns and the first row shown |
 | Select columns | Keeps, orders and renames columns: `*`, `name`, `name as Title`, `-name` |
 | Filter rows | One condition per line, such as `price > 30` or `name contains an`; all or any |
 | Join tables | Inner, left, right, full, semi and anti joins on the columns you name |
 
 ![Two tables filtered, joined and shown](docs/screenshots/tables.png)
+
+![Records written into a CSV file by primary key](docs/screenshots/table-upsert.png)
 
 Tables read up to 10,000 rows and 256 columns from files up to 10 MB.
 
