@@ -892,6 +892,57 @@ mod tests {
     }
 
     #[test]
+    fn mapped_json_rows_reach_a_file_a_table_and_csv_text() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("fc-mapper-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let data = folder.join("orders.csv");
+        std::fs::write(&data, "Order,Name,Currency\n").unwrap();
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        // grants of this test never reach the user's own file
+        session.state.permissions.lock().unwrap().store = None;
+        let place = |key: &str| {
+            let prototype = session.run("prototype.library.import", json!({ "key": key })).unwrap()["prototypeId"].clone();
+            session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone()
+        };
+        let set = |id: &Value, key: &str, value: &str| {
+            session.run("prototype.property.set", json!({ "instanceId": id, "key": key, "value": value })).unwrap();
+        };
+        let (mapper, file, view) = (place("json-table"), place("table-file"), place("table"));
+        set(&mapper, "content", r#"{"cur":"EUR","list":[{"id":7,"who":{"name":"Ana, A."}},{"id":8}]}"#);
+        set(&mapper, "rows", "list");
+        set(&mapper, "columns", "Order = id\nName = who.name\nCurrency = $.cur");
+        set(&file, "file", &data.display().to_string());
+        set(&file, "key", "Order");
+        for (to, slot) in [(&file, "records"), (&view, "rows")] {
+            session.run("link.create", json!({ "from": { "instance": mapper, "slot": "rows" }, "to": { "instance": to, "slot": slot } })).unwrap();
+        }
+        let output = |id: &Value, key: &str| {
+            let slots = session.state.slots.lock().unwrap();
+            slots.outputs.get(&id.as_u64().unwrap()).and_then(|m| m.get(key)).cloned()
+        };
+        let wait_for = |what: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !what() && Instant::now() < deadline {
+                let pending = session.state.permissions.lock().unwrap().list().pending;
+                if let Some(request) = pending.first() {
+                    session.run("permission.grant", json!({ "grant": request.grant })).unwrap();
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(what(), "{}\n{:?}", session.script_output(), session.state.slots.lock().unwrap().outputs);
+        };
+        wait_for(&|| output(&mapper, "csv") == Some(json!("Order,Name,Currency\n7,\"Ana, A.\",EUR\n8,,EUR\n")));
+        assert_eq!(output(&mapper, "headers"), Some(json!(["Order", "Name", "Currency"])));
+        wait_for(&|| session.script_output().as_array().is_some_and(|all| all.iter().any(|s| s["instance_id"] == view && s["draw"].to_string().contains("Ana, A."))));
+        wait_for(&|| std::fs::read_to_string(&data).unwrap().contains("Ana"));
+        std::fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
     fn tables_give_objects_lists_and_headers() {
         if std::process::Command::new("bun").arg("--version").output().is_err() {
             eprintln!("skipping: bun not available");

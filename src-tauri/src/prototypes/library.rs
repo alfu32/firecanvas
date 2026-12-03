@@ -32,6 +32,8 @@ enum Prop {
     /// Text of several lines.
     Lines(&'static str, &'static str, &'static str),
     Color(&'static str, &'static str, &'static str),
+    /// Several lines with an editor in the app: key, label, default, editor.
+    Edited(&'static str, &'static str, &'static str, &'static str),
     /// The first choice is the default.
     Choice(&'static str, &'static str, &'static [&'static str]),
     Check(&'static str, &'static str, bool),
@@ -1230,6 +1232,40 @@ const BUILTINS: &[Builtin] = &[
   return drawn;"##,
     },
     Builtin {
+        key: "json-table",
+        name: "JSON to table",
+        category: TABLES,
+        size: (380, 190),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "JSON to table"), Prop::Lines("content", "JSON (used while nothing is linked)", "{\"shop\": \"Corner\", \"orders\": [{\"id\": 1, \"customer\": {\"name\": \"Ana\"}, \"total\": 12.5}, {\"id\": 2, \"customer\": {\"name\": \"Dan\"}, \"total\": 7}]}"), Prop::Text("rows", "Rows are the items at (path; empty: the top)", "orders"), Prop::Edited("columns", "Columns (title = path; empty: all)", "", "json-columns"), Prop::Text("delimiter", "CSV delimiter (empty: comma; or tab)", "")],
+        hotspot: None,
+        inputs: &[("json", "JSON")],
+        outputs: &[("rows", "Rows"), ("csv", "CSV text"), ("headers", "Headers")],
+        refresh_ms: None,
+        helpers: TABLE,
+        body: r##"const linked = args.inputs.json;
+  const data = linked === undefined || linked === null ? String(args.properties.content ?? "") : linked;
+  try {
+    const source = args.json.read(data);
+    if (typeof source === "string" && source.trim()) throw new Error("this is text, not JSON");
+    const path = String(args.properties.rows ?? "").trim();
+    const mapped = args.json.map(source === "" ? null : source, path, args.properties.columns);
+    if (mapped.noRows) throw new Error(`nothing at the rows path '${path}'`);
+    const headers = mapped.columns.map((c) => c.title);
+    args.outputs.rows = mapped.rows;
+    args.outputs.headers = headers;
+    args.outputs.csv = args.json.csv(mapped.rows, headers, String(args.properties.delimiter ?? ""));
+    const gone = mapped.columns.filter((c) => c.missing).map((c) => (c.missing === mapped.rows.length ? c.title : `${c.title} (${c.missing} rows)`));
+    const note = `${mapped.total} rows${mapped.total > mapped.rows.length ? ", cut" : ""}`;
+    return card(args, w, h, style, note, "", mapped.rows, 1, gone.length ? clip(`missing: ${gone.join(", ")}`, w) : "");
+  } catch (e) {
+    args.outputs.rows = [];
+    args.outputs.headers = [];
+    args.outputs.csv = "";
+    return card(args, w, h, style, "", String(e.message ?? e));
+  }"##,
+    },
+    Builtin {
         key: "table",
         name: "Table",
         category: TABLES,
@@ -2056,6 +2092,7 @@ fn declaration(prop: &Prop) -> String {
         }
         Prop::Button(k, l) => format!("$BUTTON({}, {});", js(k), js(l)),
         Prop::Place(k, l) => format!("$LOCATION({}, {});", js(k), js(l)),
+        Prop::Edited(k, l, d, e) => format!("$TEXTAREA({}, {}, {}, {});", js(k), js(l), js(d), js(e)),
         Prop::Color(k, l, d) => format!("$COLOR({}, {}, {});", js(k), js(l), js(d)),
         Prop::Choice(k, l, choices) => {
             let list: Vec<String> = choices.iter().map(|c| js(c)).collect();
@@ -2069,6 +2106,7 @@ fn definition_property(prop: &Prop) -> PrototypeProperty {
     let reference = match *prop {
         Prop::Reference(_, target, _) => Some(target.to_string()),
         Prop::File(..) => Some("file".to_string()),
+        Prop::Edited(.., editor) => Some(editor.to_string()),
         _ => None,
     };
     let extensions = match *prop {
@@ -2078,7 +2116,7 @@ fn definition_property(prop: &Prop) -> PrototypeProperty {
     let (key, label, kind, default) = match *prop {
         Prop::Number(k, l, d) => (k, l, PropKind::Number, number(d)),
         Prop::Text(k, l, d) => (k, l, PropKind::Text, json!(d)),
-        Prop::Lines(k, l, d) => (k, l, PropKind::Multiline, json!(d)),
+        Prop::Lines(k, l, d) | Prop::Edited(k, l, d, _) => (k, l, PropKind::Multiline, json!(d)),
         Prop::Reference(k, _, l) => (k, l, PropKind::Text, json!("")),
         Prop::File(k, l, _) => (k, l, PropKind::Text, json!("")),
         Prop::Place(k, l) => (k, l, PropKind::Location, Value::Null),
@@ -2308,7 +2346,7 @@ mod tests {
             .flat_map(|b| {
                 let source = script(b);
                 definition(b).properties.into_iter().filter_map(move |p| {
-                    let target = p.reference.filter(|t| t != "file")?;
+                    let target = p.reference.filter(|t| t != "file" && !t.starts_with("json-"))?;
                     assert!(source.contains(&format!("$REFERENCE({}, {}", js(&p.key), js(&target))), "{}", b.key);
                     Some(format!("{}:{}:{target}", b.key, p.key))
                 })

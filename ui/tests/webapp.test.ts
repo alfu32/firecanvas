@@ -52,6 +52,19 @@ const until = async (what: () => boolean) => {
 const text = (engine: Engine, id: number) => (engine.shown.get(id)?.draw[0] as { content?: string } | undefined)?.content;
 
 describe("web app engine", () => {
+  test("objects have the json helpers", async () => {
+    const mapper = proto(3, `export function onCreate(args: HookArgs) {
+  $OUTPUT("csv", "CSV");
+  const m = args.json.map({ list: [{ a: { b: 1 } }, {}] }, "list", "B = a.b");
+  args.outputs.csv = args.json.csv(m.rows, ["B"]);
+  return [];
+}`, { slots: [slot("csv", "output")] });
+    const engine = new Engine({ ...data(), prototypes: [mapper], instances: [{ id: 20, prototype: 3 }], links: [] }, fake());
+    engine.start();
+    await until(() => engine.outputs(20).csv !== undefined);
+    expect(engine.outputs(20).csv).toBe('B\n1\n""\n');
+  });
+
   test("runs objects, follows links and keeps edits", async () => {
     const services = fake();
     const engine = new Engine(data(), services);

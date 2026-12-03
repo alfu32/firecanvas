@@ -17,6 +17,7 @@ import {
   type Manifest,
 } from "../../../script-runtime/src/declare.ts";
 import { graph } from "../../../script-runtime/src/graph.ts";
+import { json } from "../../../script-runtime/src/jsonpath.ts";
 import { normalizeHookResult } from "../../../script-runtime/src/protocol.ts";
 import { emit, latest, receive, type Cursor } from "../../../script-runtime/src/stream.ts";
 import { columns, filter, join, rows, select } from "../../../script-runtime/src/table.ts";
@@ -296,6 +297,7 @@ export class Engine {
       graph,
       calendar,
       xml,
+      json,
       properties,
       hotspots,
       inputs: Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, latest(v)])),

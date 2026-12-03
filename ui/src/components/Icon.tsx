@@ -77,6 +77,7 @@ export type IconName =
   | "shape-table-file"
   | "shape-table-parse"
   | "shape-csv-json"
+  | "shape-json-table"
   | "shape-table-select"
   | "shape-table-filter"
   | "shape-table-join"

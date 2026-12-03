@@ -432,6 +432,12 @@ component (ui/src/components/Icon.tsx) references entries by name:
       </g>
     </symbol>
 
+    <symbol id="icon-shape-json-table" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 4v13h4M4 10h4" /><path d="M2.5 4h3" /><path d="M11 6h10v12H11zM11 10h10M11 14h10M16 6v12" />
+      </g>
+    </symbol>
+
     <symbol id="icon-shape-table-select" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3 5h18v14H3zM9 5v14M15 5v14" /><path d="M10.5 12l1.2 1.4 2-2.8" />

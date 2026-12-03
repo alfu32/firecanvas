@@ -89,6 +89,7 @@ Under the **Tables** tab:
 | Box | What it does |
 |---|---|
 | Table file | Reads a CSV, TSV, Excel (`.xlsx`, `.xls`), OpenDocument (`.ods`) or HTML file, in a folder you allow. Records linked into it are added to a CSV or TSV file, or update rows by a primary key |
+| JSON to table | Picks columns out of JSON by clicking in a tree of what arrives; gives rows and CSV text |
 | Table from content | Turns pasted or linked CSV, HTML or spreadsheet data into a table |
 | CSV to JSON | Turns CSV text into objects, rows as lists and headers (Table file gives these too) |
 | Table | Shows rows; choose columns and the first row shown |
@@ -99,6 +100,8 @@ Under the **Tables** tab:
 ![Two tables filtered, joined and shown](docs/screenshots/tables.png)
 
 ![Records written into a CSV file by primary key](docs/screenshots/table-upsert.png)
+
+![Choosing columns from a tree of JSON](docs/screenshots/json-mapper.png)
 
 Tables read up to 10,000 rows and 256 columns from files up to 10 MB.
 

@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PropEditor } from "@/components/PropEditor";
 import { columnsOf } from "@/components/reference";
+import { isJsonEditor, JsonProp } from "@/components/json/JsonProp";
 import {
   Tooltip,
   TooltipContent,
@@ -197,6 +198,7 @@ export function InstanceEditor({
           instance={instance}
           prototype={prototype}
           columns={columnsOf(snapshot?.slot_values?.[String(instance.id)]?.outputs)}
+          inputs={snapshot?.slot_values?.[String(instance.id)]?.inputs}
           onCommandRun={onCommandRun}
         />
       )}
@@ -231,11 +233,13 @@ function InstanceProperties({
   instance,
   prototype,
   columns,
+  inputs,
   onCommandRun,
 }: {
   instance: InstanceNode;
   prototype: PrototypeSummary;
   columns: string[];
+  inputs: Record<string, unknown> | undefined;
   onCommandRun: () => void;
 }) {
   const properties = (prototype.properties ?? []) as PrototypeProperty[];
@@ -256,12 +260,14 @@ function InstanceProperties({
         const stored = instance.propertyValues?.[prop.key];
         const value = stored !== undefined ? stored : prop.default;
         const isPrototypeScope = prop.scope === "Prototype";
-        const commit = (v: unknown) => {
-          const op = isPrototypeScope
-            ? setProperty("Prototype", prototype.id, prop.key, v)
-            : setInstanceProperty(instance.id, prop.key, v);
+        const commitOf = (key: string, v: unknown) => {
+          const shared = properties.find((p) => p.key === key)?.scope === "Prototype";
+          const op = shared
+            ? setProperty("Prototype", prototype.id, key, v)
+            : setInstanceProperty(instance.id, key, v);
           void op.then(onCommandRun).catch((err) => console.error("property.set failed (m16-backend lane?):", err));
         };
+        const commit = (v: unknown) => commitOf(prop.key, v);
         return (
           <div key={prop.key} className="flex flex-col gap-0.5">
             <div className="flex items-center gap-1.5">
@@ -276,7 +282,11 @@ function InstanceProperties({
                 </span>
               )}
             </div>
-            <PropEditor prop={prop} value={value} onCommit={commit} columns={columns} />
+            {isJsonEditor(prop.reference) ? (
+              <JsonProp key={instance.id} prop={prop} instance={instance} prototype={prototype} inputs={inputs} onCommit={commitOf} />
+            ) : (
+              <PropEditor prop={prop} value={value} onCommit={commit} columns={columns} />
+            )}
           </div>
         );
       })}

@@ -456,7 +456,7 @@ function PropertyTable({
             className={cell}
             aria-label="Property type"
             disabled={p.declared}
-            value={p.reference ? `${REF}${p.reference}` : p.kind}
+            value={p.reference && p.kind === "text" ? `${REF}${p.reference}` : p.kind}
             onChange={(e) => {
               const kind = e.target.value;
               if (kind.startsWith(REF)) {

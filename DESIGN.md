@@ -666,6 +666,21 @@ input: the four-port limit of #108 belongs to the boxes with a count property,
 not to slots in general. Copies of **Table file** already in a document keep
 their old interface.
 
+**JSON to table (D-062, #144).** `json-table` turns the JSON on its input (or
+typed as `content`) into `rows` (row objects in column order; the shape Table
+file's `records` input and the **Table** viewer take), `csv` (text with a
+header line) and `headers`. Properties: `rows` (path of the items that become
+rows; empty is the top; `orders[].lines` gathers nested lists), `columns` (one
+`title = path` per line, empty: every property) and `delimiter`. Paths:
+`a.b`, `a[0]`, `a[]`, `["a.b"]`, `.` (the row itself), `$.x` (from the top).
+A missing path gives `null` and is named on the box and in the editor; 10,000
+rows at most. All of it is in `script-runtime/src/jsonpath.ts`, injected as
+`args.json` by the script host and the web app engine, and used by the
+editor's preview. **Pick from the JSON…** (Properties, app only;
+`ui/src/components/json/`) shows what arrives as a tree: click a value to add
+a column, choose the rows list, rename, reorder, edit paths. In an exported
+web app the box computes and the two properties are edited as text.
+
 Built-ins (ribbon tab **Tables**): **Table file**, **Table from content**,
 **CSV to JSON**, **Table** (viewer: column choice, first row), **Select
 columns**, **Filter rows**, **Join tables** (without a choice it joins on the

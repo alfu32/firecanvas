@@ -49,6 +49,13 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- #144 JSON to table (D-062): built; unit tests, a web-engine test and an e2e
+  test with the real sidecar (rows into a CSV file and a Table viewer, CSV
+  text). Editor tried in the real window on a virtual X display
+  (`docs/screenshots/json-mapper.png`: pick, rename, reorder, missing path).
+  **Not tried:** with a linked source in the window, a real desktop, Windows,
+  macOS. Open for the maintainer.
+
 - #143 table file input with primary key (D-060): built; unit tests and an e2e
   test with the real sidecar (insert, update, repeat, reopen). tried in the real
   window on a virtual X display with isolated settings (write, column dropdown;

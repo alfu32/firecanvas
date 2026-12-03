@@ -184,6 +184,27 @@ interface Table {
   /** More than 10 000 rows or 256 columns; the rest was left out. */
   truncated: boolean;
 }
+/**
+ * Paths into JSON values: `customer.name`, `lines[0].qty`, `lines[]`, `.`,
+ * `$.fromTheTop`.
+ */
+interface JsonApi {
+  /** Text that is JSON as the value it means; anything else unchanged. */
+  read(value: unknown): any;
+  /** `null` stands for `[]`, every item. */
+  parsePath(text: string): { root: boolean; segments: Array<string | number | null> };
+  formatPath(segments: Array<string | number | null>, root?: boolean): string;
+  lookup(value: unknown, segments: Array<string | number | null>): { found: boolean; value: any };
+  /** The items at a path, as rows. */
+  rowsAt(data: unknown, path: string): { found: boolean; items: any[] };
+  /** One column per line: `title = path`. */
+  parseColumns(text: unknown): Array<{ title: string; path: string }>;
+  /** A table from a JSON value: `columns` are lines `title = path`. */
+  map(data: unknown, rowsPath?: string, columns?: string): { columns: Array<{ title: string; path: string; missing: number }>; rows: TableRow[]; total: number; noRows: boolean };
+  /** CSV text with a header line. */
+  csv(rows: TableRow[], columns: string[], delimiter?: string): string;
+}
+
 /** Rows and columns: CSV, Excel, OpenDocument and HTML tables. */
 interface TableApi {
   /** A file in a folder the user allowed. */
@@ -296,6 +317,7 @@ interface HookArgs {
   http: HttpApi;
   fs: FsApi;
   table: TableApi;
+  json: JsonApi;
   calendar: CalendarApi;
   memory: MemoryApi;
   report: ReportApi;
@@ -357,7 +379,7 @@ declare function $REFERENCE(id: string, target: "apikey" | "ai-account" | "mail-
 declare function $PATH(id: string, target: "file" | "folder" | "save-file", label?: string, extensions?: string[], defaultValue?: string): void;
 /** A number property. */
 /** Text of several lines: rows, lists, queries. */
-declare function $TEXTAREA(id: string, label?: string, defaultValue?: string): void;
+declare function $TEXTAREA(id: string, label?: string, defaultValue?: string, editor?: "json-columns"): void;
 /** A place picked on a map: `{ name, lat, lon }`, `null` until picked. */
 declare function $LOCATION(id: string, label?: string, defaultValue?: { name?: string; lat: number; lon: number } | null): void;
 /** A button in Properties. Its value is the time of the last press (0: never). */

@@ -14,6 +14,8 @@
 export type Scope = "prototype" | "instance";
 export type PathTarget = "file" | "folder" | "save-file";
 export type ReferenceTarget = "apikey" | "ai-account" | "mail-account" | "db-connection" | "column";
+/** What a multi-line text describes, so the app can offer an editor for it. */
+export type TextEditor = "json-columns";
 export type PropertyKind = "text" | "multiline" | "location" | "button" | "number" | "boolean" | "color" | "enum";
 export type HotspotShapeName = "circle" | "square" | "diamond" | "triangleUp" | "triangleDown";
 export type HotspotOperationName = "move" | "scale" | "rotate" | "stretch";
@@ -28,7 +30,7 @@ export interface PropertyDecl {
   kind: PropertyKind;
   options?: string[];
   /** On text: what the value names, so the editor offers the entries. */
-  reference?: ReferenceTarget | PathTarget;
+  reference?: ReferenceTarget | PathTarget | TextEditor;
   /** Of a path: the file name extensions the picker offers. */
   extensions?: string[];
   default: unknown;
@@ -131,7 +133,7 @@ function property(
   kind: PropertyKind,
   def: unknown,
   options?: string[],
-  reference?: ReferenceTarget | PathTarget,
+  reference?: ReferenceTarget | PathTarget | TextEditor,
   extensions: string[] = [],
 ): void {
   const key = requireId(name, id);
@@ -179,8 +181,8 @@ export function $PATH(id: string, target: PathTarget, label?: string, extensions
 }
 
 /** Text of several lines: rows, lists, queries. */
-export function $TEXTAREA(id: string, label?: string, defaultValue = ""): void {
-  property("$TEXTAREA", id, label, "multiline", String(defaultValue));
+export function $TEXTAREA(id: string, label?: string, defaultValue = "", editor?: TextEditor): void {
+  property("$TEXTAREA", id, label, "multiline", String(defaultValue), undefined, editor);
 }
 
 /** A place picked on a map: `{ name, lat, lon }`, `null` until picked. */

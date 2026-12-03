@@ -29,6 +29,7 @@ import { Fragment } from "./protocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { initBridge, resolveHostCall, http, db, ai, mail, memory, report, fs, xml } from "./bridge.ts";
 import { table } from "./table.ts";
+import { json } from "./jsonpath.ts";
 import { calendar } from "./calendar.ts";
 import {
   declarationGlobals,
@@ -320,6 +321,7 @@ function makeArgs(hook: HookInbound, inst: Instance): Record<string, unknown> {
     mail,
     fs,
     table,
+    json,
     calendar,
     memory,
     report,
