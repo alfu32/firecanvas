@@ -11,7 +11,7 @@ first, then the code. Architecture & milestone definitions live in
 
 - **Tasks:** GitHub issues (D-027). Done: M18, M12 (exports), M13 (command
   panel, shortcuts, CLI, MCP), undo/redo, object handles, text editing.
-- **Releases:** semver (D-030). v0.2.0 to v0.30.1 tagged on (v0.30.0 built nothing and has no release)
+- **Releases:** semver (D-030). v0.2.0 to v0.31.0 tagged on (v0.30.0 built nothing and has no release)
   2026-11-28 to 30; the release workflow builds Linux, macOS and signed Windows
   (MSI, NSIS, MSIX) packages. The signing key is in the repository secrets,
   with a backup outside the repository on the maintainer's machine; the public
@@ -201,7 +201,7 @@ first, then the code. Architecture & milestone definitions live in
   AI server, so neither the prompts nor web search have met the real API; v0.14.0
   fuel prices (#125, D-043), tried only against a stand-in: Google's real
   answers and its price coverage in the maintainer's area are unverified.
-- Snap Store (2026-12-02): `edge` has v0.29.0 (revision 24); v0.28.0 was 23, v0.27.0 was 22, v0.26.0 was 21, v0.25.0 was 20, v0.24.0 was 19; v0.23.0 was 18, v0.22.0 was 17, v0.21.0 was 16; every release
+- Snap Store (2026-12-02): `edge` has v0.30.1 (revision 25); v0.29.0 was 24, v0.28.0 was 23, v0.27.0 was 22, v0.26.0 was 21, v0.25.0 was 20, v0.24.0 was 19; v0.23.0 was 18, v0.22.0 was 17, v0.21.0 was 16; every release
   since v0.10.0 was uploaded; `stable` was at v0.18.0 (the maintainer
   promotes).
 - v0.11.0: tables (#120, D-040, DESIGN §5.6.1). Fixtures in
@@ -273,6 +273,12 @@ path inside a prototype drawing, exporting one).
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- 2026-12-04: v0.30.1 uploaded (edge, revision 25). v0.31.0: links can be selected
+  and deleted (#153, D-069); checked by driving the built UI in headless Chrome
+  against a stand-in backend, not in the native window (this machine currently
+  lacks the GTK/WebKit -dev packages, so the app does not link here). Zip to
+  object box proposed (#154), awaiting the maintainer.
 
 - **2026-12-04:** #141 databases kept in the document (D-068). `cargo test`:
   firecanvas-core 54, firecanvas-db 17 unit + 4 SQLite + 1 doc (4 network
