@@ -72,7 +72,7 @@ export function renderDocument(snapshot: Snapshot, prototypes: PrototypeSummary[
   }
   for (const occ of occurrences) {
     for (const e of occ.entities) drawEntity(ctx, e, cam);
-    const frame = byInstance.get(occ.instanceId);
+    const frame = occ.standIn ?? byInstance.get(occ.instanceId);
     if (frame) drawPlacedCmds(ctx, transformDrawCmds(frame, occ.hotspotTransforms, IDENTITY_PLACEMENT), occ.world, cam);
   }
   return canvas;

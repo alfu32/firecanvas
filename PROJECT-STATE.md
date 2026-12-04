@@ -60,6 +60,26 @@ first, then the code. Architecture & milestone definitions live in
   drawn; the Interval card cuts "stopped" short (older). **Not tried:** a real
   desktop, Windows, macOS, real mail / AI accounts, the maintainer's own
   documents. Open for the maintainer, with the choices listed in D-065.
+- #147 headless runs and tests no longer write the permissions store (D-066):
+  **uncommitted and never compiled** in the worktree of branch
+  `worktree-agent-a3507b96390eabe85` (`headless.rs`, `permissions.rs`,
+  DECISIONS.md, DESIGN.md §8.3). To resume: `cargo test -p firecanvas` with an
+  isolated `XDG_CONFIG_HOME`, then commit.
+
+- #151 boxes and links missing while a loaded document waits (D-067): cause was
+  that a scripted object's bounds came only from its script's drawing, so
+  without one it had no box, no ports and no links. Fixed in
+  `ui/src/canvas/instances.ts` (`standIn`). Checked: `bunx --bun tsc -b` and
+  `bun test` in ui/ (108, three new), `bun run build`. The cause was found by
+  reading the code; it was **not** reproduced with the real sidecar. **Not
+  run:** any `cargo test` (the agent session's permission check refused it),
+  the window, the web export in a browser; `docs/screenshots/load-waiting.png`
+  was not made. A real-sidecar test,
+  `e2e_a_loaded_box_waiting_for_a_reply_has_no_drawing_yet`, is written but
+  never compiled and left **uncommitted** in the agent worktree
+  (`src-tauri/src/script/supervisor.rs`). To resume: compile and run it
+  (`cargo test -p firecanvas a_loaded_box`), then open a document with a slow
+  linked box in the window and in a web export.
 
 - #150 Microsoft Store listing package: ten new 1600x900 screenshots from
   v0.28.0 (virtual X display, demo data only), texts, captions and four more
@@ -250,6 +270,10 @@ path inside a prototype drawing, exporting one).
   script-runtime tests (168), upgrade from a v0.28.0 document, real window and
   headless Chrome as above. `cargo test -p firecanvas-db` not run (untouched).
 
+- 2026-12-04: #151 fixed (`3106753`, D-067), UI checks only; #147 written but
+  uncompiled and uncommitted. In both, `cargo test` was refused by the agent
+  session's permission check. script-runtime tests: 168 pass on the second run;
+  on the first, right after a reboot, `worker crash recovery` failed once.
 - 2026-12-03: #150 Store listing package refreshed (screenshots and texts);
   documentation and packaging only, no tests run. Commit `docs(store): ...`.
 - **2026-12-03:** old documents take the current library boxes (#149, D-064).

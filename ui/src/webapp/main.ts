@@ -147,7 +147,7 @@ function paint() {
   const placed = occurrences();
   for (const occ of placed) {
     for (const e of occ.entities) drawEntity(ctx, e, camera);
-    const frame = drawn.get(occ.instanceId);
+    const frame = occ.standIn ?? drawn.get(occ.instanceId);
     if (frame) drawPlacedCmds(ctx, transformDrawCmds(frame, occ.hotspotTransforms, IDENTITY_PLACEMENT), occ.world, camera);
   }
   ctx.strokeStyle = "#ea580c";

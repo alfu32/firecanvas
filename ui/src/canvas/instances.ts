@@ -357,6 +357,13 @@ export interface ResolvedOccurrence {
   inside: boolean;
   /** True when resolution detected a cycle / missing prototype above us. */
   broken: boolean;
+  /**
+   * Prototype-local DrawCmds shown while the script has drawn nothing (#151):
+   * a snapshot's saved drawing, else a placeholder with the name and size.
+   * Absent once there is a frame (or static content). Paint it exactly as a
+   * script frame.
+   */
+  standIn?: DrawCmd[];
 }
 
 export interface ResolutionOptions {
@@ -466,6 +473,11 @@ export function resolveInstances(opts: ResolutionOptions): Resolution {
     }
 
     const entities = drawing.map((e) => transformEntityByPlacement(e, world));
+    const frame = opts.scriptFrames?.get(node.id) ?? [];
+    // nothing to show yet (the script still waits, or has not started): the
+    // object keeps its place, so its ports and links are there from the start
+    const blank = frame.length === 0 && entities.length === 0 && !proto.children?.length;
+    const standIn = blank ? standInFor(proto, node) : undefined;
     occurrences.push({
       instanceId: node.id,
       prototypeId: node.prototype,
@@ -476,13 +488,14 @@ export function resolveInstances(opts: ResolutionOptions): Resolution {
       bbox: unionBBox(
         entitiesBBox(entities),
         placedBBox(
-          drawCmdsBBox(transformDrawCmds(opts.scriptFrames?.get(node.id) ?? [], transforms, IDENTITY_PLACEMENT)),
+          drawCmdsBBox(transformDrawCmds(standIn ?? frame, transforms, IDENTITY_PLACEMENT)),
           world,
         ),
       ),
       hotspotTransforms: transforms,
       inside,
       broken: false,
+      standIn,
     });
 
     // nested placements: owned by the PROTOTYPE's definition, placed in
@@ -530,6 +543,31 @@ export function resolveInstances(opts: ResolutionOptions): Resolution {
   }
 
   return { occurrences, rootEntitiesInside: editCtx == null, definition, brokenPrototypes };
+}
+
+/** Size of a placeholder whose prototype declares no width / height. */
+const STAND_IN_SIZE: [number, number] = [160, 80];
+
+/** The saved drawing of a snapshot object, else a named, sized box. */
+function standInFor(proto: PrototypeSummary, node: InstanceNode): DrawCmd[] {
+  if (proto.snapshot && node.captured?.draw?.length) return node.captured.draw;
+  const size = (key: string, fallback: number) => {
+    const v = Number(propertyOf(proto, node, key));
+    return v > 0 ? v : fallback;
+  };
+  const w = size("width", STAND_IN_SIZE[0]);
+  const h = size("height", STAND_IN_SIZE[1]);
+  const text = (content: string, y: number, px: number): DrawCmd => {
+    // kept inside the box: a longer text would widen the object's bounds
+    const room = Math.max(1, Math.floor((w - 16) / (px * 0.6)));
+    const shown = content.length > room ? `${content.slice(0, room - 1)}…` : content;
+    return { type: "text", x: 8, y, content: shown, size: px, color: [71, 85, 105, 255], weight: 400, family: "sans-serif" };
+  };
+  return [
+    { type: "rect", x: 0, y: 0, w, h, radius: 6, fill: [248, 250, 252, 255], stroke: [148, 163, 184, 255], stroke_width: 1 },
+    text(proto.name, Math.min(18, h), 12),
+    text(`${Math.round(w)} × ${Math.round(h)}`, Math.min(34, h), 10),
+  ];
 }
 
 function isIdentityTransform(t: OperatorTransform): boolean {

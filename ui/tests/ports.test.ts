@@ -83,3 +83,32 @@ describe("hotspot operators", () => {
     expect(occurrences[0].bbox).toMatchObject({ x: 0, y: 0 });
   });
 });
+
+// #151: a box whose script has not answered yet keeps its place and its links
+describe("objects without a drawing yet", () => {
+  const scripted = { ...proto, source: "x", hotspots: [] } as unknown as PrototypeSummary;
+  const node = { id: 7, prototype: 1, origin: [200, 100] as [number, number], propertyValues: { width: 240 } };
+  const rect = (w: number, h: number): DrawCmd[] => [{ type: "rect", x: 0, y: 0, w, h, radius: 0, fill: null, stroke: null, stroke_width: 1 }];
+
+  test("a placeholder with name and size gives bounds and ports", () => {
+    const [o] = resolveInstances({ instances: [node], prototypes: [scripted], scriptFrames: new Map() }).occurrences;
+    expect(o.bbox).toEqual({ x: 200, y: 100, w: 240, h: 60 });
+    expect(portsOf(o, scripted).length).toBe(3);
+    expect(o.standIn!.flatMap((c) => (c.type === "text" ? [c.content] : []))).toEqual(["p", "240 × 60"]);
+  });
+
+  test("the script's own drawing replaces it", () => {
+    const [o] = resolveInstances({ instances: [node], prototypes: [scripted], scriptFrames: new Map([[7, rect(50, 20)]]) }).occurrences;
+    expect(o.standIn).toBeUndefined();
+    expect(o.bbox).toEqual({ x: 200, y: 100, w: 50, h: 20 });
+  });
+
+  test("a snapshot shows its saved drawing", () => {
+    const saved = rect(90, 30);
+    const [o] = resolveInstances({
+      instances: [{ ...node, captured: { at: 1, draw: saved } }],
+      prototypes: [{ ...scripted, snapshot: true }],
+    }).occurrences;
+    expect(o.standIn).toBe(saved);
+  });
+});

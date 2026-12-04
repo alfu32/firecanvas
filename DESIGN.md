@@ -610,6 +610,10 @@ link, right-click a link to remove it, or pick the source in Properties. The
 prototype editor has tables for properties, slots and hotspots; entries declared
 by the script are read-only there.
 
+An object with no script frame, no static drawing and no nested placements is
+given a stand-in (D-067): a snapshot's saved drawing, else a box with its name
+and size. Its ports and links are therefore there while the script still waits.
+
 ### 5.6 Data access and permissions (D-029)
 
 Hooks get `fetch` (= `args.http.fetch`), `args.fs.readFile/writeFile/list/exists`,
