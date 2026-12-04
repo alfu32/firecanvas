@@ -682,6 +682,10 @@ component (ui/src/components/Icon.tsx) references entries by name:
       <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h14M13 7l5 5-5 5"/><circle cx="4" cy="6" r="2"/><rect x="17" y="3" width="4" height="4"/></g>
     </symbol>
 
+    <symbol id="icon-shape-flat-map" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h8M11 12c3 0 4-6 8-6M11 12h8M11 12c3 0 4 6 8 6"/><circle cx="4" cy="6" r="2"/></g>
+    </symbol>
+
     <symbol id="icon-shape-filter" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18l-7 8v8l-4-2v-6Z"/></g>
     </symbol>

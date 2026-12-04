@@ -642,6 +642,59 @@ mod tests {
     }
 
     #[test]
+    fn flat_map_sends_each_element_of_a_list() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        let place = |key: &str| {
+            let prototype = session.run("prototype.library.import", json!({ "key": key })).unwrap()["prototypeId"].clone();
+            session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone()
+        };
+        let (ticker, flat, log) = (place("interval"), place("flat-map"), place("log"));
+        // odd ticks: nothing; even ticks: two elements, the inner list kept whole
+        session.run("prototype.property.set", json!({ "instanceId": flat, "key": "expression", "value": "value % 2 ? [] : [value, [value]]" })).unwrap();
+        session.run("prototype.property.set", json!({ "instanceId": ticker, "key": "every", "value": 100 })).unwrap();
+        for (from, to) in [(&flat, &log), (&ticker, &flat)] {
+            session.run("link.create", json!({ "from": { "instance": from, "slot": "out" }, "to": { "instance": to, "slot": "in" } })).unwrap();
+        }
+        let received = || -> Vec<Value> {
+            let slots = session.state.slots.lock().unwrap();
+            let packets = slots.outputs.get(&log.as_u64().unwrap()).and_then(|m| m.get("out")).and_then(|v| v["packets"].as_array());
+            packets.into_iter().flatten().map(|p| p[1].clone()).collect()
+        };
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while received().len() < 6 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let got = received();
+        assert!(got.len() >= 6, "{got:?} {}", session.script_output());
+        let first = got.iter().position(Value::is_u64).unwrap();
+        for pair in got[first..].chunks_exact(2) {
+            assert_eq!(pair[0].as_u64().unwrap() % 2, 0, "{got:?}");
+            assert_eq!(pair[1], json!([pair[0]]), "{got:?}");
+        }
+        // a list from a data box (a plain output, not a stream) is spread too
+        let (list, spread, seen) = (place("json-wrap"), place("flat-map"), place("log"));
+        session.run("prototype.property.set", json!({ "instanceId": list, "key": "template", "value": "\"{{input}}\"" })).unwrap();
+        for (from, out, to) in [(&list, "json", &spread), (&spread, "out", &seen)] {
+            session.run("link.create", json!({ "from": { "instance": from, "slot": out }, "to": { "instance": to, "slot": "in" } })).unwrap();
+        }
+        session.run("prototype.slot.set", json!({ "instanceId": list, "key": "in", "value": ["x", "y", "z"] })).unwrap();
+        let spread_out = || -> Vec<Value> {
+            let slots = session.state.slots.lock().unwrap();
+            let packets = slots.outputs.get(&seen.as_u64().unwrap()).and_then(|m| m.get("out")).and_then(|v| v["packets"].as_array());
+            packets.into_iter().flatten().map(|p| p[1].clone()).collect()
+        };
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while spread_out().len() < 3 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(spread_out(), vec![json!("x"), json!("y"), json!("z")], "{}", session.script_output());
+    }
+
+    #[test]
     fn a_snapshot_runs_once_and_keeps_its_result_in_the_file() {
         if std::process::Command::new("bun").arg("--version").output().is_err() {
             eprintln!("skipping: bun not available");

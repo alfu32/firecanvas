@@ -162,6 +162,7 @@ export type IconName =
   | "stop-selected"
   | "stop-all"
   | "shape-map"
+  | "shape-flat-map"
   | "shape-filter"
   | "shape-scan"
   | "shape-take"

@@ -1529,6 +1529,23 @@ const BUILTINS: &[Builtin] = &[
   return operate(args, w, h, style, "map", source, (v, send, s) => send(f(v, (s.index = (s.index ?? -1) + 1))));"##,
     },
     Builtin {
+        key: "flat-map",
+        name: "Flat map",
+        category: OPERATORS,
+        size: (150, 70),
+        base: ConstructionBase::Point,
+        properties: &[Prop::Text("expression", "List from value, index", "value")],
+        hotspot: None,
+        inputs: &[("in", "In")],
+        outputs: &[("out", "Out")],
+        refresh_ms: None,
+        helpers: STREAM,
+        body: r##"const source = String(args.properties.expression);
+  const f = expression(source, "value", "index");
+  // a list goes out element by element (one level), anything else as it is
+  return operate(args, w, h, style, "flatMap", source, (v, send, s) => [f(v, (s.index = (s.index ?? -1) + 1))].flat().forEach(send));"##,
+    },
+    Builtin {
         key: "filter",
         name: "Filter",
         category: OPERATORS,
