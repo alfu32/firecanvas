@@ -9,14 +9,14 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.31.0)
+## In this release (v0.32.0)
 
-- **Links can be selected and deleted:** click one (shift-click adds more), or
-  take them with a window or crossing selection, alone or with objects.
-- **Delete**, Backspace or the Delete button removes everything selected, as one
-  undo step.
+- **Make record** (Insert, data boxes): link a list of keys and a list of values
+  and get one record: `["a","b","c"]` with `[1,2,3]` gives `{"a":1,"b":2,"c":3}`.
+- Unequal lists pair up to the shorter one and the box says what was left over; a
+  repeated key keeps its last value. The stream **Zip** box is unchanged.
 
-![Two links selected](https://raw.githubusercontent.com/alfu32/firecanvas/v0.31.0/docs/screenshots/select-links.png)
+![Make record pairing two lists](https://raw.githubusercontent.com/alfu32/firecanvas/v0.32.0/docs/screenshots/make-record.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can

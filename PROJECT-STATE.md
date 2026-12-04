@@ -11,7 +11,7 @@ first, then the code. Architecture & milestone definitions live in
 
 - **Tasks:** GitHub issues (D-027). Done: M18, M12 (exports), M13 (command
   panel, shortcuts, CLI, MCP), undo/redo, object handles, text editing.
-- **Releases:** semver (D-030). v0.2.0 to v0.31.0 tagged on (v0.30.0 built nothing and has no release)
+- **Releases:** semver (D-030). v0.2.0 to v0.32.0 tagged on (v0.30.0 built nothing and has no release)
   2026-11-28 to 30; the release workflow builds Linux, macOS and signed Windows
   (MSI, NSIS, MSIX) packages. The signing key is in the repository secrets,
   with a backup outside the repository on the maintainer's machine; the public
@@ -273,6 +273,11 @@ path inside a prototype drawing, exporting one).
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- 2026-12-04: v0.32.0: **Make record** box (#154, D-070). All 188 + new Rust tests,
+  UI tests and a native-window run on Xvfb, which also confirmed link select,
+  Delete and undo (#153). Without GTK/WebKit -dev packages, link by pointing
+  `LIBRARY_PATH` at a folder of `lib*.so` symlinks to the runtime libraries.
 
 - 2026-12-04: v0.30.1 uploaded (edge, revision 25). v0.31.0: links can be selected
   and deleted (#153, D-069); checked by driving the built UI in headless Chrome
