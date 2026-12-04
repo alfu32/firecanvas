@@ -50,6 +50,12 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- #147 headless runs and tests no longer write the permissions store (D-066):
+  **uncommitted and never compiled** in the worktree of branch
+  `worktree-agent-a3507b96390eabe85` (`headless.rs`, `permissions.rs`,
+  DECISIONS.md, DESIGN.md §8.3). To resume: `cargo test -p firecanvas` with an
+  isolated `XDG_CONFIG_HOME`, then commit.
+
 - #151 boxes and links missing while a loaded document waits (D-065): cause was
   that a scripted object's bounds came only from its script's drawing, so
   without one it had no box, no ports and no links. Fixed in
@@ -246,6 +252,10 @@ path inside a prototype drawing, exporting one).
 
 ## Session log (newest first)
 
+- 2026-12-04: #151 fixed (`3106753`, D-065), UI checks only; #147 written but
+  uncompiled and uncommitted. In both, `cargo test` was refused by the agent
+  session's permission check. script-runtime tests: 168 pass on the second run;
+  on the first, right after a reboot, `worker crash recovery` failed once.
 - 2026-12-03: #150 Store listing package refreshed (screenshots and texts);
   documentation and packaging only, no tests run. Commit `docs(store): ...`.
 - **2026-12-03:** old documents take the current library boxes (#149, D-064).
