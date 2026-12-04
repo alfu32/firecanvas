@@ -9,7 +9,7 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.30.0)
+## In this release (v0.30.1)
 
 - **Databases inside the document:** create a SQLite database kept in the .fcx
   (Data access, or *Add new…* in a connection list). No permission is needed; it
@@ -19,7 +19,7 @@ data-connected objects.
   when they save.
 - Web apps do not carry these databases yet.
 
-![Creating a database kept in the document](https://raw.githubusercontent.com/alfu32/firecanvas/v0.30.0/docs/screenshots/document-database.png)
+![Creating a database kept in the document](https://raw.githubusercontent.com/alfu32/firecanvas/v0.30.1/docs/screenshots/document-database.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
