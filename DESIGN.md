@@ -871,7 +871,8 @@ kept), `args.receive(input)` returns those not yet seen, in order; reading
 `args.inputs` gives the newest value, so ordinary objects work with streams.
 The ReactiveX operators are built-ins in the "Stream …" categories (the
 ribbon's Streams tab). Operator state lives in the script host and restarts
-with it.
+with it. **Flat map** (`flat-map`) emits each element of the list its expression
+returns (one level; a non-list passes as one packet).
 
 **Snapshot and live objects (D-036).** Scripts are live by default.
 `$SNAPSHOT()` makes an object run once: its first drawing and outputs are saved
