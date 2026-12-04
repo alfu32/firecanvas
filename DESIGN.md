@@ -734,6 +734,8 @@ which the strings `"{{input}}"` / `"{{input.path}}"` are replaced, at least
 one required. A wrong template shows its reason and gives `null`. Their
 editors (app only) share the tree of the mapper; the web app computes both and
 edits the properties as text.
+**Make record** (`make-record`, D-070) pairs inputs `keys` and `values` (lists)
+into the output `record`, as far as the shorter one.
 
 Built-ins (ribbon tab **Tables**): **Table file**, **Table from content**,
 **CSV to JSON**, **Table** (viewer: column choice, first row), **Select

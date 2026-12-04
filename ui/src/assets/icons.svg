@@ -456,6 +456,12 @@ component (ui/src/components/Icon.tsx) references entries by name:
       </g>
     </symbol>
 
+    <symbol id="icon-shape-make-record" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 7h5M3 17h5M16 7h5M16 17h5M8 7c4 0 4 10 8 10M8 17c4 0 4-10 8-10" />
+      </g>
+    </symbol>
+
     <symbol id="icon-shape-table-select" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3 5h18v14H3zM9 5v14M15 5v14" /><path d="M10.5 12l1.2 1.4 2-2.8" />

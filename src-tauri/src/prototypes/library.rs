@@ -1855,6 +1855,32 @@ const BUILTINS: &[Builtin] = &[
   }"##,
     },
     Builtin {
+        key: "make-record",
+        name: "Make record",
+        category: DATA,
+        size: (300, 150),
+        base: ConstructionBase::Box,
+        properties: &[Prop::Text("title", "Title", "Make record")],
+        hotspot: None,
+        inputs: &[("keys", "Keys"), ("values", "Values")],
+        outputs: &[("record", "Record")],
+        refresh_ms: None,
+        helpers: JSON_CARD,
+        body: r##"const { keys, values } = args.inputs;
+  const absent = (v) => v === undefined || v === null;
+  if (absent(keys) || absent(values) || !Array.isArray(keys) || !Array.isArray(values)) {
+    args.outputs.record = null;
+    const wrong = [["keys", keys], ["values", values]].filter(([, v]) => !absent(v) && !Array.isArray(v)).map(([n]) => n);
+    return jsonCard(args, w, h, style, null, wrong.length ? "" : "link two lists", wrong.length ? `not a list: ${wrong.join(", ")}` : "");
+  }
+  // as far as the shorter list; a repeated key keeps its last value
+  const n = Math.min(keys.length, values.length);
+  const record = Object.fromEntries(keys.slice(0, n).map((k, i) => [typeof k === "object" ? JSON.stringify(k) : String(k), values[i]]));
+  args.outputs.record = record;
+  const left = keys.length === values.length ? "" : `unpaired: ${keys.length - n} keys, ${values.length - n} values`;
+  return jsonCard(args, w, h, style, record, `${n} pairs`, "", left);"##,
+    },
+    Builtin {
         key: "report",
         name: "Report",
         category: DATA,

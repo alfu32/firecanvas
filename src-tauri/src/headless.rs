@@ -994,6 +994,37 @@ mod tests {
     }
 
     #[test]
+    fn two_lists_make_a_record() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        session.state.permissions.lock().unwrap().store = None;
+        let prototype = session.run("prototype.library.import", json!({ "key": "make-record" })).unwrap()["prototypeId"].clone();
+        let id = session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone();
+        let give = |slot: &str, value: Value| {
+            session.run("prototype.slot.set", json!({ "instanceId": id, "key": slot, "value": value })).unwrap();
+        };
+        let wait_for = |record: Value, card: &str| {
+            let output = || session.state.slots.lock().unwrap().outputs.get(&id.as_u64().unwrap()).and_then(|m| m.get("record")).cloned();
+            let deadline = Instant::now() + Duration::from_secs(20);
+            let ready = || output() == Some(record.clone()) && session.script_output().to_string().contains(card);
+            while !ready() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(ready(), "{:?} {}", output(), session.script_output());
+        };
+        give("keys", json!(["a", "b", "c"]));
+        give("values", json!([1, 2, 3]));
+        wait_for(json!({ "a": 1, "b": 2, "c": 3 }), "3 pairs");
+        give("keys", json!(["a", "a", "b", "c"]));
+        wait_for(json!({ "a": 2, "b": 3 }), "unpaired: 1 keys, 0 values");
+        give("values", json!("nope"));
+        wait_for(Value::Null, "not a list: values");
+    }
+
+    #[test]
     fn tables_give_objects_lists_and_headers() {
         if std::process::Command::new("bun").arg("--version").output().is_err() {
             eprintln!("skipping: bun not available");
