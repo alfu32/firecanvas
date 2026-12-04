@@ -9,14 +9,14 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.32.0)
+## In this release (v0.33.0)
 
-- **Make record** (Insert, data boxes): link a list of keys and a list of values
-  and get one record: `["a","b","c"]` with `[1,2,3]` gives `{"a":1,"b":2,"c":3}`.
-- Unequal lists pair up to the shorter one and the box says what was left over; a
-  repeated key keeps its last value. The stream **Zip** box is unchanged.
+- **Flat map** (stream operators): the expression returns a list and each element
+  goes out as its own packet. An empty list sends nothing, anything that is not a
+  list passes as one packet, and one level is flattened.
+- With the default expression, `value`, it spreads a list into a stream.
 
-![Make record pairing two lists](https://raw.githubusercontent.com/alfu32/firecanvas/v0.32.0/docs/screenshots/make-record.png)
+![Flat map turning each tick into two packets](https://raw.githubusercontent.com/alfu32/firecanvas/v0.33.0/docs/screenshots/flat-map.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
