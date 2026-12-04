@@ -9,14 +9,15 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.33.0)
+## In this release (v0.33.1)
 
-- **Flat map** (stream operators): the expression returns a list and each element
-  goes out as its own packet. An empty list sends nothing, anything that is not a
-  list passes as one packet, and one level is flattened.
-- With the default expression, `value`, it spreads a list into a stream.
+- **Flat map now returns one list:** inner lists are spread into it, so
+  `[[476, 26], true]` gives `[476, 26, true]` (one level). v0.33.0 sent the
+  elements as separate packets instead.
+- The expression applies to each element (`value`, `index`). Boxes you already
+  placed are updated when the document is opened, unless you edited their script.
 
-![Flat map turning each tick into two packets](https://raw.githubusercontent.com/alfu32/firecanvas/v0.33.0/docs/screenshots/flat-map.png)
+![Flat map spreading inner lists](https://raw.githubusercontent.com/alfu32/firecanvas/v0.33.1/docs/screenshots/flat-map-list.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can

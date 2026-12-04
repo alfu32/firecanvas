@@ -1,6 +1,6 @@
 [package]
 name = "firecanvas-db"
-version = "0.33.0"
+version = "0.33.1"
 edition = "2021"
 description = "FireCanvas DB connector layer: unified connection registry + driver API (DESIGN.md §7)"
 license-file = "../../LICENSE"

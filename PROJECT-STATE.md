@@ -11,7 +11,7 @@ first, then the code. Architecture & milestone definitions live in
 
 - **Tasks:** GitHub issues (D-027). Done: M18, M12 (exports), M13 (command
   panel, shortcuts, CLI, MCP), undo/redo, object handles, text editing.
-- **Releases:** semver (D-030). v0.2.0 to v0.33.0 tagged on (v0.30.0 built nothing and has no release)
+- **Releases:** semver (D-030). v0.2.0 to v0.33.1 tagged on (v0.30.0 built nothing and has no release)
   2026-11-28 to 30; the release workflow builds Linux, macOS and signed Windows
   (MSI, NSIS, MSIX) packages. The signing key is in the repository secrets,
   with a backup outside the repository on the maintainer's machine; the public
@@ -273,6 +273,9 @@ path inside a prototype drawing, exporting one).
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- 2026-12-04: v0.33.1: Flat map corrected to return one flattened list (#155,
+  D-071).
 
 - 2026-12-04: v0.33.0: **Flat map** stream operator (#155). Real-script-host test and
   native-window run; the full suite had one failure, the load-flaky draw test

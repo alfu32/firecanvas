@@ -51,6 +51,9 @@
   </categories>
 
   <releases>
+    <release version="0.33.1" date="2026-12-04">
+      <url type="details">https://github.com/alfu32/firecanvas/releases/tag/v0.33.1</url>
+    </release>
     <release version="0.33.0" date="2026-12-04">
       <url type="details">https://github.com/alfu32/firecanvas/releases/tag/v0.33.0</url>
     </release>
