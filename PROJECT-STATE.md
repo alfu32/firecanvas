@@ -50,6 +50,21 @@ first, then the code. Architecture & milestone definitions live in
 
 ## In progress / half-done
 
+- #151 boxes and links missing while a loaded document waits (D-065): cause was
+  that a scripted object's bounds came only from its script's drawing, so
+  without one it had no box, no ports and no links. Fixed in
+  `ui/src/canvas/instances.ts` (`standIn`). Checked: `bunx --bun tsc -b` and
+  `bun test` in ui/ (108, three new), `bun run build`. The cause was found by
+  reading the code; it was **not** reproduced with the real sidecar. **Not
+  run:** any `cargo test` (the agent session's permission check refused it),
+  the window, the web export in a browser; `docs/screenshots/load-waiting.png`
+  was not made. A real-sidecar test,
+  `e2e_a_loaded_box_waiting_for_a_reply_has_no_drawing_yet`, is written but
+  never compiled and left **uncommitted** in the agent worktree
+  (`src-tauri/src/script/supervisor.rs`). To resume: compile and run it
+  (`cargo test -p firecanvas a_loaded_box`), then open a document with a slow
+  linked box in the window and in a web export.
+
 - #150 Microsoft Store listing package: ten new 1600x900 screenshots from
   v0.28.0 (virtual X display, demo data only), texts, captions and four more
   features in all eight languages, `msstore/listing.csv` regenerated and checked

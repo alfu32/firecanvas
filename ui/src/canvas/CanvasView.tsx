@@ -605,7 +605,7 @@ export function CanvasView({
     const sized = ["width", "height"].every((key) => proto.properties.some((p) => p.key === key && p.scope === "Instance"));
     const local = sized
       ? { x: 0, y: 0, w: Number(propertyOf(proto, node, "width")), h: Number(propertyOf(proto, node, "height")) }
-      : unionBBox(entitiesBBox(proto.drawing ?? []), drawCmdsBBox(instanceFrames.get(occ.instanceId) ?? []));
+      : unionBBox(entitiesBBox(proto.drawing ?? []), drawCmdsBBox(occ.standIn ?? instanceFrames.get(occ.instanceId) ?? []));
     const box = instanceBox(local, occ.world);
     return box ? { id: occ.instanceId, box, sized } : null;
   }, [tool, selectedInstances, snapshot?.selection, occurrenceById, editCtxActive, prototypes, instanceNodeById, instanceFrames]);
@@ -828,9 +828,10 @@ export function CanvasView({
         : occ.entities;
       for (const e of drawList) drawEntity(ctx, e, camera);
       const frame = frameByInstance.get(occ.instanceId);
-      if (frame?.draw && frame.draw.length > 0) {
+      const cmds = occ.standIn ?? frame?.draw;
+      if (cmds && cmds.length > 0) {
         if (fade) ctx.globalAlpha = EDIT_CONTEXT_FADE;
-        drawPlacedCmds(ctx, transformDrawCmds(frame.draw, occ.hotspotTransforms, IDENTITY_PLACEMENT), occ.world, camera);
+        drawPlacedCmds(ctx, transformDrawCmds(cmds, occ.hotspotTransforms, IDENTITY_PLACEMENT), occ.world, camera);
         if (fade) ctx.globalAlpha = 1;
       }
       if (frame?.error) {

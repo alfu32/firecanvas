@@ -103,7 +103,7 @@ function elements(source: ReportSource): Element[] {
       paint: (ctx, cam) => {
         for (const o of mine) {
           for (const e of o.entities) drawEntity(ctx, e, cam);
-          const drawn = source.frames.get(o.instanceId);
+          const drawn = o.standIn ?? source.frames.get(o.instanceId);
           if (drawn) drawPlacedCmds(ctx, transformDrawCmds(drawn, o.hotspotTransforms, IDENTITY_PLACEMENT), o.world, cam);
         }
       },
