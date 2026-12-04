@@ -147,6 +147,13 @@ export function App() {
     [snapshot?.selectionTargets],
   );
 
+  // Selected links live here; the backend selection holds objects only.
+  const [pickedLinks, setPickedLinks] = useState<number[]>([]);
+  const selectedLinks = useMemo(
+    () => pickedLinks.filter((id) => snapshot?.document.links?.some((l) => l.id === id)),
+    [pickedLinks, snapshot?.document.links],
+  );
+
   // prototype registry — one shared hook (browser tab, canvas hotspots,
   // toolbar button). Re-sync key: document shape (NOT snapshot identity —
   // live `script-frames` merges create new snapshot objects at high
@@ -305,6 +312,9 @@ export function App() {
   /** Late-bound: the duplicate action is declared with the shared actions. */
   const duplicateRef = useRef<(() => void) | null>(null);
 
+  /** Late-bound like duplicate: Delete when links are selected. True if it acted. */
+  const deleteLinksRef = useRef<(() => boolean) | null>(null);
+
   const [aiOpen, setAiOpen] = useState(false);
   const [mailOpen, setMailOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
@@ -335,6 +345,11 @@ export function App() {
       const el = ev.target as HTMLElement | null;
       const inTextField =
         !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+      const deleting = (ev.key === "Delete" || ev.key === "Backspace") && !ev.ctrlKey && !ev.metaKey && !ev.altKey;
+      if (deleting && !inTextField && deleteLinksRef.current?.()) {
+        ev.preventDefault();
+        return;
+      }
       handleKeybinding(ev, {
         selection: (snapshot?.document.entities ?? []).filter((e) => snapshot?.selection.includes(e.id)),
         instanceSelection: selectedInstances,
@@ -440,7 +455,8 @@ export function App() {
 
   /** Replace the selection. */
   const select = useCallback(
-    (targets: SelectionTarget[]) => {
+    (targets: SelectionTarget[], links: number[] = []) => {
+      setPickedLinks(links);
       setSnapshot((s) =>
         s
           ? {
@@ -462,6 +478,7 @@ export function App() {
   const duplicate = useCallback(
     (targets: SelectionTarget[]) => {
       if (targets.length === 0) return;
+      setPickedLinks([]);
       void runCommand("selection.duplicate", { targets })
         .then(refreshAll) // the copies become the selection
         .catch((err) => console.error("selection.duplicate failed:", err));
@@ -472,19 +489,28 @@ export function App() {
   duplicateRef.current = () => duplicate(selectionTargets);
 
   const deleteTargets = useCallback(
-    (targets: SelectionTarget[]) => {
-      void undoGroup(() =>
-        Promise.allSettled(
+    (targets: SelectionTarget[], links: number[] = []) => {
+      setPickedLinks([]);
+      // one undo step; links first, since deleting an object removes its own
+      void undoGroup(async () => {
+        await Promise.allSettled(links.map((linkId) => runCommand("link.delete", { linkId })));
+        await Promise.allSettled(
           targets.map((t) =>
             t.type === "entity"
               ? runCommand("entity.delete", { id: t.id })
               : runCommand("instance.delete", { instanceId: t.id }),
           ),
-        ),
-      ).then(refreshAll);
+        );
+      }).then(refreshAll);
     },
     [refreshAll],
   );
+
+  deleteLinksRef.current = () => {
+    if (selectedLinks.length === 0) return false;
+    deleteTargets(selectionTargets, selectedLinks);
+    return true;
+  };
 
   /** Create / copy a prototype, place it (so it is visible) and open its editor. */
   const openEditor = useCallback(
@@ -589,7 +615,8 @@ export function App() {
       toggleIconStyle: () => setColouredIcons((on) => !on),
       select,
       duplicate: () => duplicate(targets),
-      deleteSelection: () => deleteTargets(targets),
+      linkCount: selectedLinks.length,
+      deleteSelection: () => deleteTargets(targets, selectedLinks),
       newPrototype,
       prototypeFromSelection,
       editPrototypeInPlace: enterEditContext,
@@ -621,6 +648,19 @@ export function App() {
   /** Right-click menu for the picked targets (or the empty canvas). */
   const menuSections = (request: ContextMenuRequest): MenuItem[][] => {
     const { targets, world, linkId } = request;
+    // a link among other selected things: act on the whole selection
+    const many = selectedLinks.length + selectionTargets.length > 1;
+    if (linkId != null && many && selectedLinks.includes(linkId)) {
+      return [[
+        {
+          id: "selection.delete",
+          label: "Delete selection",
+          icon: "trash",
+          title: "Delete everything selected (Del)",
+          run: () => deleteTargets(selectionTargets, selectedLinks),
+        },
+      ]];
+    }
     if (linkId != null) {
       return [[
         {
@@ -764,6 +804,7 @@ export function App() {
                 insertPrototype={insertPrototype}
                 constructPrototype={constructPrototype}
                 selectedInstances={selectedInstances}
+                selectedLinks={selectedLinks}
                 onSelect={select}
                 editContextId={editContextId}
                 onEnterEditContext={enterEditContext}

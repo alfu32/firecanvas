@@ -103,7 +103,7 @@ import {
 import { baseClicks, basePose, latestOnly, type Pose } from "./construction";
 import { instanceBox, resized, rotated, type InstanceBox } from "./instanceBox";
 import { isLineEnd, moveEnd, type LineEnd } from "./lineEnds";
-import { hitPort, latestValue, linkCurve, linkEnds, nearCurve, portsOf, type Port } from "./ports";
+import { hitPort, latestValue, linkCurve, linkEnds, marqueeSelectsCurve, nearCurve, portsOf, type Port } from "./ports";
 
 interface CanvasViewProps {
   snapshot: Snapshot | null;
@@ -125,8 +125,10 @@ interface CanvasViewProps {
    * SelectionTarget selection — the entity half stays in `snapshot.selection`).
    */
   selectedInstances?: number[];
+  /** Selected link ids. */
+  selectedLinks?: number[];
   /** Replace the selection (click / marquee / shift-toggle). */
-  onSelect: (targets: SelectionTarget[]) => void;
+  onSelect: (targets: SelectionTarget[], links?: number[]) => void;
   /** M16 (16.5): active edit context (prototype id) — fades + confines picking. */
   editContextId?: number | null;
   /** M16 (16.5): double-click an instance → enter in-place editing. */
@@ -234,6 +236,8 @@ const NO_ENTITIES: Entity[] = [];
 /** Grab radius for hotspot handles (screen px). */
 const HOTSPOT_HIT_PX = 11;
 
+const NO_LINKS: number[] = [];
+
 /** Alpha for content OUTSIDE the active edit context (§5.4: faded, unpickable). */
 const EDIT_CONTEXT_FADE = 0.25;
 
@@ -270,6 +274,7 @@ export function CanvasView({
   insertPrototype,
   constructPrototype,
   selectedInstances,
+  selectedLinks = NO_LINKS,
   onSelect,
   editContextId,
   onEnterEditContext,
@@ -310,6 +315,7 @@ export function CanvasView({
   const [constructHint, setConstructHint] = useState<string | null>(null);
   /** The port under the pointer and the link being dragged. */
   const [hoverPort, setHoverPort] = useState<Port | null>(null);
+  const [hoverLink, setHoverLink] = useState<number | null>(null);
   const [linkDrag, setLinkDrag] = useState<{ from: Port; to: WorldPoint; target: Port | null } | null>(null);
   /** M16 insert placement: live pointer position (snapped), preview anchor. */
   const [insertCursor, setInsertCursor] = useState<WorldPoint | null>(null);
@@ -974,7 +980,12 @@ export function CanvasView({
 
     // ---- slot links and ports (DESIGN §5.5)
     const selectedSet = new Set(selectedInstances ?? []);
-    for (const link of links) drawLink(ctx, link.curve, camera);
+    const lit = (id: number) => selectedLinks.includes(id) || (tool === "select" && hoverLink === id);
+    for (const link of links) if (!lit(link.id)) drawLink(ctx, link.curve, camera);
+    // picked and pointed-at links on top
+    for (const link of links) {
+      if (lit(link.id)) drawLink(ctx, link.curve, camera, { highlight: true, selected: selectedLinks.includes(link.id) });
+    }
     if (linkDrag) {
       const end = linkDrag.target ?? linkDrag.to;
       const [a, b] = linkDrag.from.direction === "output" ? [linkDrag.from, end] : [end, linkDrag.from];
@@ -1022,7 +1033,7 @@ export function CanvasView({
     setCullView(null);
     screen.setTransform(1, 0, 0, 1, 0, 0);
     screen.drawImage(buffer, 0, 0);
-  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, linkDrag, textEdit, handleBox, surface, paths.version, paintOverlay, prototypes]);
+  }, [camera, snapshot, viewport, dashPhase, creation, tool, snap, marquee, preview, applyPreview, resolvedHotspots, insertPrototype, insertCursor, editCtxActive, resolution, occurrenceById, selectedInstances, instanceHotspotHandles, instanceNodeById, ports, links, hoverPort, hoverLink, selectedLinks, linkDrag, textEdit, handleBox, surface, paths.version, paintOverlay, prototypes]);
 
   // ---- debounced camera sync to backend
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1347,6 +1358,19 @@ export function CanvasView({
         return;
       }
 
+      // 1.8) links are drawn over the objects, so they are picked before them
+      const link = links.find((l) => nearCurve(l.curve, world, PICK_TOLERANCE_PX / cam.zoom));
+      if (link) {
+        const picked = selectedLinks.includes(link.id);
+        const kept = targetsOf(selection, selectedInstances ?? []);
+        if (ev.shiftKey) {
+          onSelect(kept, picked ? selectedLinks.filter((id) => id !== link.id) : [...selectedLinks, link.id]);
+        } else if (!picked) {
+          onSelect([], [link.id]);
+        }
+        return;
+      }
+
       // 2) entity picking → move or (shift-)select
       const hit = pickEntity(entities, world, PICK_TOLERANCE_PX / cam.zoom);
       if (hit) {
@@ -1355,7 +1379,7 @@ export function CanvasView({
           const ids = selection.includes(hit.id)
             ? selection.filter((id) => id !== hit.id)
             : [...selection, hit.id];
-          onSelect(targetsOf(ids, selectedInstances ?? []));
+          onSelect(targetsOf(ids, selectedInstances ?? []), selectedLinks);
           return;
         }
         if (!selection.includes(hit.id)) {
@@ -1384,7 +1408,7 @@ export function CanvasView({
           next = prev;
         }
         // clicking an object drops the entities, unless shift-adding
-        if (ev.shiftKey || !prev.includes(occ.instanceId)) onSelect(targetsOf(ev.shiftKey ? selection : [], next));
+        if (ev.shiftKey || !prev.includes(occ.instanceId)) onSelect(targetsOf(ev.shiftKey ? selection : [], next), ev.shiftKey ? selectedLinks : []);
         const starts = new Map<number, [number, number]>();
         for (const id of next) {
           const o = occurrenceById.get(id);
@@ -1399,7 +1423,7 @@ export function CanvasView({
       dragRef.current = { kind: "marquee", start: world, current: world, additive: ev.shiftKey };
       setMarquee({ x: world.x, y: world.y, w: 0, h: 0, crossing: false });
     },
-    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, runButtonAt, toggleAt, bodyTargetAt, pressProperty, prototypes, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onSelect, occurrenceById, ports, constructPrototype, handleBox, paths],
+    [tool, snapshot, screenToWorld, screenPos, snap, onCommandRun, runButtonAt, toggleAt, bodyTargetAt, pressProperty, prototypes, applyPreview, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, selectedInstances, onSelect, occurrenceById, ports, links, selectedLinks, constructPrototype, handleBox, paths],
   );
 
   // ------------------------------------------------------------- move
@@ -1453,6 +1477,8 @@ export function CanvasView({
         }
         const over = tool === "select" ? hitPort(ports, world, HOTSPOT_HIT_PX / cam.zoom) : null;
         setHoverPort(over);
+        const overLink = over ? undefined : links.find((l) => nearCurve(l.curve, world, PICK_TOLERANCE_PX / cam.zoom));
+        setHoverLink(overLink?.id ?? null);
         if (over) {
           setCursor("crosshair");
           return;
@@ -1474,6 +1500,10 @@ export function CanvasView({
         const grip = handleBox && hitHandle(handleScreenPositions(handleBox.box.entity, cam), sx, sy);
         if (grip) {
           setCursor(cursorForHandle(grip));
+          return;
+        }
+        if (overLink) {
+          setCursor("pointer");
           return;
         }
         if (pickInstanceOccurrence(world, PICK_TOLERANCE_PX / cam.zoom)) {
@@ -1637,7 +1667,7 @@ export function CanvasView({
         }
       }
     },
-    [screenToWorld, screenPos, syncCamera, snapshot, tool, snap, spaceHeld, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, occurrenceById, ports, constructPrototype, sendHotspot, onCommandRun, handleBox, sendBox],
+    [screenToWorld, screenPos, syncCamera, snapshot, tool, snap, spaceHeld, hitHotspot, activeEntities, hitInstanceHotspot, pickInstanceOccurrence, occurrenceById, ports, links, constructPrototype, sendHotspot, onCommandRun, handleBox, sendBox],
   );
 
   // ------------------------------------------------------------- release
@@ -1825,7 +1855,11 @@ export function CanvasView({
           const nextInstances = drag.additive
             ? Array.from(new Set([...(selectedInstances ?? []), ...hitInstanceIds]))
             : hitInstanceIds;
-          onSelect(targetsOf(ids, nextInstances));
+          const hitLinks = links.filter((l) => marqueeSelectsCurve(l.curve, rect, crossing)).map((l) => l.id);
+          onSelect(
+            targetsOf(ids, nextInstances),
+            drag.additive ? Array.from(new Set([...selectedLinks, ...hitLinks])) : hitLinks,
+          );
           return;
         }
         case "insert": {
@@ -1847,7 +1881,7 @@ export function CanvasView({
         }
       }
     },
-    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, runButtonAt, toggleAt, bodyTargetAt, pressRun, activity, paintOverlay, instanceNodeById, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, onSelect, ports, constructPrototype, sendHotspot, sendBox, paths],
+    [tool, snap, snapshot, preview, screenToWorld, screenPos, onCommandRun, runButtonAt, toggleAt, bodyTargetAt, pressRun, activity, paintOverlay, instanceNodeById, insertPrototype, activeEntities, editCtxActive, resolution, selectedInstances, selectedLinks, onSelect, ports, links, constructPrototype, sendHotspot, sendBox, paths],
   );
 
   const onPointerCancel = useCallback(() => {
@@ -1911,6 +1945,7 @@ export function CanvasView({
     const instanceIds = selectedInstances ?? [];
     const link = links.find((l) => nearCurve(l.curve, world, tolerance));
     if (link) {
+      if (!selectedLinks.includes(link.id)) onSelect([], [link.id]);
       onContextMenu?.({ x: ev.clientX, y: ev.clientY, world, targets: [], linkId: link.id });
       return;
     }

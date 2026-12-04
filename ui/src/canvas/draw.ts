@@ -1016,12 +1016,12 @@ export function drawLink(
   ctx: CanvasRenderingContext2D,
   curve: Curve,
   cam: Cam,
-  opts: { highlight?: boolean; preview?: boolean } = {},
+  opts: { highlight?: boolean; preview?: boolean; selected?: boolean } = {},
 ) {
   const [a, b, c, d] = curve.map(([x, y]) => worldToScreen({ x, y }, cam));
   ctx.save();
   ctx.strokeStyle = opts.highlight ? ACCENT_DARK : "#7c3aed";
-  ctx.lineWidth = opts.highlight ? 2.5 : 1.75;
+  ctx.lineWidth = opts.selected ? 3.5 : opts.highlight ? 2.5 : 1.75;
   if (opts.preview) ctx.setLineDash([5, 4]);
   ctx.beginPath();
   ctx.moveTo(a.x, a.y);

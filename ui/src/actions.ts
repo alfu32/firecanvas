@@ -62,6 +62,8 @@ export interface ActionContext {
   dispatch: (commandId: string, args?: unknown) => void;
   select: (targets: SelectionTarget[]) => void;
   duplicate: () => void;
+  /** Selected links: they can be deleted, nothing else. */
+  linkCount?: number;
   deleteSelection: () => void;
   newPrototype: () => void;
   prototypeFromSelection: () => void;
@@ -214,8 +216,8 @@ export function buildActionGroups(ctx: ActionContext) {
         id: "selection.delete",
         label: "Delete",
         icon: "trash",
-        title: needsSelection("Delete the selection (Del)"),
-        disabled: !hasSelection,
+        title: ctx.linkCount ? "Delete the selection (Del)" : needsSelection("Delete the selection (Del)"),
+        disabled: !hasSelection && !ctx.linkCount,
         run: ctx.deleteSelection,
       },
       {

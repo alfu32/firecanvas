@@ -606,7 +606,10 @@ Commands: `link.create`, `link.delete`, `prototype.slot.set`,
 press-drag-release for the base) with the script drawing live; Escape discards
 the unfinished object. Handles redraw the object while dragged. Slot ports sit
 on an object's left (inputs) and right (outputs) edges: drag between ports to
-link, right-click a link to remove it, or pick the source in Properties. The
+link, right-click a link to remove it, or pick the source in Properties. Links
+are selected like objects (click, shift-click, window and crossing drags) and
+Delete removes the whole selection as one undo step; the link half of the
+selection is held by the UI, not the backend (D-069). The
 prototype editor has tables for properties, slots and hotspots; entries declared
 by the script are read-only there.
 

@@ -89,6 +89,43 @@ export function nearCurve(curve: Curve, p: { x: number; y: number }, tolerance: 
   return false;
 }
 
+/**
+ * Window selection of a link: a window drag takes the links wholly inside, a
+ * crossing drag those that pass through the rectangle at all.
+ */
+export function marqueeSelectsCurve(
+  curve: Curve,
+  rect: { x: number; y: number; w: number; h: number },
+  crossing: boolean,
+): boolean {
+  const right = rect.x + rect.w;
+  const bottom = rect.y + rect.h;
+  const points = Array.from({ length: 41 }, (_, i) => curvePoint(curve, i / 40));
+  const inside = ([x, y]: [number, number]) => x >= rect.x && x <= right && y >= rect.y && y <= bottom;
+  if (!crossing) return points.every(inside);
+  // a segment may cross the rectangle with both its ends outside it
+  return points.some((a, i) => {
+    if (inside(a)) return true;
+    const b = points[i + 1];
+    if (!b) return false;
+    let from = 0;
+    let to = 1;
+    for (const [start, delta, low, high] of [
+      [a[0], b[0] - a[0], rect.x, right],
+      [a[1], b[1] - a[1], rect.y, bottom],
+    ]) {
+      if (delta === 0) {
+        if (start < low || start > high) return false;
+        continue;
+      }
+      const [near, far] = [(low - start) / delta, (high - start) / delta].sort((m, n) => m - n);
+      from = Math.max(from, near);
+      to = Math.min(to, far);
+    }
+    return from <= to;
+  });
+}
+
 /** A slot's value as shown: a stream reads as its newest packet. */
 export function latestValue(slot: unknown): unknown {
   const packets = (slot as { $stream?: string; packets?: [number, unknown][] } | null | undefined)?.packets;

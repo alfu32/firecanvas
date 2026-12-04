@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { anchorOffset, occurrenceHotspots, resolveInstances, IDENTITY_PLACEMENT, type ResolvedOccurrence } from "../src/canvas/instances";
-import { hitPort, linkCurve, linkEnds, nearCurve, portsOf } from "../src/canvas/ports";
+import { hitPort, linkCurve, linkEnds, marqueeSelectsCurve, nearCurve, portsOf } from "../src/canvas/ports";
 import type { DrawCmd, PrototypeSummary } from "../src/types";
 
 const occ = (instanceId: number): ResolvedOccurrence => ({
@@ -110,5 +110,21 @@ describe("objects without a drawing yet", () => {
       prototypes: [{ ...scripted, snapshot: true }],
     }).occurrences;
     expect(o.standIn).toBe(saved);
+  });
+});
+
+describe("window selection of links", () => {
+  const curve = linkCurve({ x: 0, y: 0 }, { x: 200, y: 100 });
+
+  test("a window takes only a link wholly inside", () => {
+    expect(marqueeSelectsCurve(curve, { x: -10, y: -10, w: 220, h: 120 }, false)).toBe(true);
+    expect(marqueeSelectsCurve(curve, { x: -10, y: -10, w: 110, h: 120 }, false)).toBe(false);
+  });
+
+  test("a crossing drag takes a link passing through, not one beside it", () => {
+    expect(marqueeSelectsCurve(curve, { x: 90, y: 40, w: 20, h: 20 }, true)).toBe(true);
+    expect(marqueeSelectsCurve(curve, { x: 150, y: 0, w: 30, h: 20 }, true)).toBe(false);
+    // thinner than the sampling step, with no sample inside
+    expect(marqueeSelectsCurve(curve, { x: 101, y: -50, w: 0.5, h: 200 }, true)).toBe(true);
   });
 });
