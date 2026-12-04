@@ -54,6 +54,8 @@ export interface SlotDecl {
   label: string;
   scope: Scope;
   default: unknown;
+  each?: string;
+  level?: boolean;
 }
 export type Declaration = PropertyDecl | HotspotDecl | SlotDecl;
 
@@ -278,19 +280,40 @@ export function $HOTSPOT(
   }));
 }
 
-function slot(name: string, direction: "input" | "output", id: string, label: string | undefined, def: unknown): void {
+export interface SlotOptions {
+  /**
+   * The first of a series: every object has as many as its number property of
+   * this name says. The others are `<id>2`, `<id>3`, … or, when the id is `a`
+   * or ends in `_a`, `b`, `c`, …, `z`, `aa`, ….
+   */
+  each?: string;
+  /** An input read by level: `"pending"` while linked and nothing has arrived. */
+  level?: boolean;
+}
+
+function slot(name: string, direction: "input" | "output", id: string, label: string | undefined, def: unknown, options: SlotOptions): void {
   const key = requireId(name, id);
-  add(name, (scope) => ({ type: "slot", direction, key, label: label ?? key, scope, default: def }));
+  const { each, level } = options;
+  add(name, (scope) => ({
+    type: "slot",
+    direction,
+    key,
+    label: label ?? key,
+    scope,
+    default: def,
+    ...(each ? { each: String(each) } : {}),
+    ...(level && direction === "input" ? { level: true } : {}),
+  }));
 }
 
 /** A value that can be fed by a link; read it from `args.inputs[id]`. */
-export function $INPUT(id: string, label?: string, defaultValue: unknown = null): void {
-  slot("$INPUT", "input", id, label, defaultValue);
+export function $INPUT(id: string, label?: string, defaultValue: unknown = null, options: SlotOptions = {}): void {
+  slot("$INPUT", "input", id, label, defaultValue, options);
 }
 
 /** A value this object offers to links; assign `args.outputs[id]`. */
-export function $OUTPUT(id: string, label?: string, defaultValue: unknown = null): void {
-  slot("$OUTPUT", "output", id, label, defaultValue);
+export function $OUTPUT(id: string, label?: string, defaultValue: unknown = null, options: SlotOptions = {}): void {
+  slot("$OUTPUT", "output", id, label, defaultValue, options);
 }
 
 /** Call `onUpdate` every `ms` milliseconds (at least {@link MIN_REFRESH_MS}). */

@@ -16,14 +16,15 @@ first, then the code. Architecture & milestone definitions live in
   (MSI, NSIS, MSIX) packages. The signing key is in the repository secrets,
   with a backup outside the repository on the maintainer's machine; the public
   certificate is `packaging/windows/firecanvas-publisher.cer`.
-- **Last updated:** 2026-12-03.
+- **Last updated:** 2026-12-04.
 
 ## Verification commands
 
-- Core: `cargo test -p firecanvas-core` (52)
-- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (184)
+- Core: `cargo test -p firecanvas-core` (54)
+- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (186; use
+  `-- --test-threads=4` if the all-built-ins test times out under load)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
-- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (105 tests)
+- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (113 tests)
 - Script host: `cd script-runtime && bun test` (168)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
   with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
@@ -49,6 +50,16 @@ first, then the code. Architecture & milestone definitions live in
   shows "Connection refused" unless Vite runs.
 
 ## In progress / half-done
+
+- #138 push button marks and toggle switches, multiplied Push button and
+  Switches (D-065): built, committed, not released. Seen in the real window on a
+  virtual X display (`docs/screenshots/switches.png`) and clicked in a web page
+  in headless Chrome (page built by a script, not the window's export button).
+  1 000 buttons/switches tried in the window, 10 000 headless only. Known:
+  resize handles of a tall multi-row box follow its height property, not what is
+  drawn; the Interval card cuts "stopped" short (older). **Not tried:** a real
+  desktop, Windows, macOS, real mail / AI accounts, the maintainer's own
+  documents. Open for the maintainer, with the choices listed in D-065.
 
 - #150 Microsoft Store listing package: ten new 1600x900 screenshots from
   v0.28.0 (virtual X display, demo data only), texts, captions and four more
@@ -230,6 +241,14 @@ path inside a prototype drawing, exporting one).
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- **2026-12-04:** #138 run controls and multiplication (D-065); the session was
+  interrupted by a hard reboot and resumed. Checked: core tests (54), `cargo
+  test -p firecanvas -- --test-threads=4` (186 pass, 1 ignored; at full
+  parallelism `e2e_every_builtin_prototype_draws` hit its 1 s budget twice
+  after the reboot and passed alone), UI tsc/build and tests (113),
+  script-runtime tests (168), upgrade from a v0.28.0 document, real window and
+  headless Chrome as above. `cargo test -p firecanvas-db` not run (untouched).
 
 - 2026-12-03: #150 Store listing package refreshed (screenshots and texts);
   documentation and packaging only, no tests run. Commit `docs(store): ...`.

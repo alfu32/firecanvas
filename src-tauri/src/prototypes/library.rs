@@ -371,6 +371,34 @@ const runSignal = (s, args, last) => {
     };
 }
 
+/// A toggle input (D-065): true is on, false is off, and while it is fed it
+/// rules over the property. `pending` (linked, nothing yet) is off.
+macro_rules! switched {
+    () => {
+        r##"
+const switched = (v, set) => {
+  if (v === "pending" || v === false || v === 0 || v === "false") return false;
+  if (v === true || v === 1 || v === "true") return true;
+  return set;
+};
+"##
+    };
+}
+
+/// A count property as the app reads it (`series_count`): at least one.
+macro_rules! counted {
+    () => {
+        r##"
+const counted = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(10000, Math.max(1, Math.round(n))) : 1;
+};
+/// The height one row of a box with many buttons or switches takes.
+const ROW = 28;
+"##
+    };
+}
+
 /// Fuel prices of the stations a search found, cheapest first. Nothing is
 /// kept in the document: the provider's terms do not allow storing them.
 const FUEL: &str = concat!(r##"const states = new Map();
@@ -500,7 +528,7 @@ const hash = (text) => {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
   return h.toString(16) + ":" + text.length;
-};"##, run_signal!());
+};"##, switched!(), run_signal!());
 
 /// The sending box: what it is doing, and a short mark of what it sent.
 const OUTBOX: &str = concat!(r##"const outboxes = new Map();
@@ -512,7 +540,7 @@ const fingerprint = (text) => {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
   return h.toString(16) + ":" + text.length;
-};"##, run_signal!());
+};"##, switched!(), run_signal!());
 
 /// The email box keeps the last set it read.
 const MAILBOX: &str = r##"const boxes = new Map();
@@ -1376,19 +1404,20 @@ const BUILTINS: &[Builtin] = &[
         base: ConstructionBase::Point,
         properties: &[Prop::Number("every", "Every (ms)", 1000.0), Prop::Check("running", "Running", true)],
         hotspot: None,
-        inputs: &[],
+        inputs: &[("running", "Running (on/off)")],
         outputs: &[("out", "Out")],
         refresh_ms: Some(100),
         helpers: STREAM,
-        body: r##"const every = Math.max(100, num("every", 1000));
+        body: concat!(switched!(), r##"const every = Math.max(100, num("every", 1000));
+  const running = switched(args.inputs.running, !!args.properties.running);
   const s = state(args, () => ({ n: 0, due: Date.now() + every }));
-  if (!args.properties.running) s.due = Date.now() + every;
+  if (!running) s.due = Date.now() + every;
   else if (Date.now() >= s.due) {
     s.last = s.n++;
     args.emit("out", s.last);
     s.due = Math.max(s.due + every, Date.now());
   }
-  return card(w, h, style, "interval", `every ${every} ms${args.properties.running ? "" : " · stopped"}`, s.last);"##,
+  return card(w, h, style, "interval", `every ${every} ms${running ? "" : " · stopped"}`, s.last);"##),
     },
     Builtin {
         key: "switch",
@@ -1396,19 +1425,38 @@ const BUILTINS: &[Builtin] = &[
         category: SOURCES,
         size: (150, 70),
         base: ConstructionBase::Point,
-        properties: &[Prop::Number("count", "Switches (1-4)", 2.0), Prop::Check("a", "Switch A", false), Prop::Check("b", "Switch B", false), Prop::Check("c", "Switch C", false), Prop::Check("d", "Switch D", false)],
+        properties: &[Prop::Number("count", "Switches", 2.0), Prop::Check("a", "Switch A", false), Prop::Check("b", "Switch B", false), Prop::Check("c", "Switch C", false), Prop::Check("d", "Switch D", false), Prop::Text("more", "Others that are on (e, f, …)", "")],
         hotspot: None,
-        inputs: &[],
-        outputs: &[("a", "A"), ("b", "B"), ("c", "C"), ("d", "D")],
+        inputs: &[("set_a", "Set")],
+        outputs: &[("a", "")],
         refresh_ms: None,
         helpers: STREAM,
-        body: r##"const s = state(args, () => ({}));
-  const used = ports(args);
-  for (const key of used) {
-    const on = !!args.properties[key];
-    if (s[key] !== on) args.emit(key, (s[key] = on));
+        body: concat!(switched!(), counted!(), r##"const s = state(args, () => ({}));
+  const count = counted(args.properties.count);
+  const lettered = (n) => {
+    let out = "";
+    for (; n > 0; n = Math.floor(n / 26)) out = String.fromCharCode(97 + (--n % 26)) + out;
+    return out;
+  };
+  const more = new Set(String(args.properties.more ?? "").split(",").map((k) => k.trim().toLowerCase()));
+  const height = Math.max(h, (count + 1) * ROW);
+  const rows = [];
+  for (let i = 0; i < count; i++) {
+    const key = lettered(i + 1);
+    const set = i < 4 ? !!args.properties[key] : more.has(key);
+    const fed = args.inputs["set_" + key];
+    const on = switched(fed, set);
+    const locked = switched(fed, null) !== null;
+    // a linked switch says nothing until its source has
+    if (fed !== "pending" && s[key] !== on) args.emit(key, (s[key] = on));
+    const y = (height * (i + 1)) / (count + 1);
+    rows.push(
+      canvas.rect(12, y - 8, 30, 16, { fill: on ? (locked ? "#86efacff" : "#16a34aff") : "#cbd5e1ff", stroke: "#475569ff", strokeWidth: 1, radius: 8 }),
+      canvas.circle(on ? 34 : 20, y, 6, { fill: "#ffffffff", stroke: "#475569ff", strokeWidth: 1 }),
+      canvas.text(50, y + 4, key.toUpperCase() + (on ? " on" : " off") + (locked ? " (input)" : ""), { size: 11, color: "#334155ff" }),
+    );
   }
-  return card(w, h, style, "switch", used.map((k) => `${k.toUpperCase()} ${args.properties[k] ? "on" : "off"}`).join("  "), used.map((k) => !!args.properties[k]));"##,
+  return [canvas.rect(0, 0, w, height, { fill: style.fill, stroke: style.color, strokeWidth: style.width, radius: 8 }), ...rows];"##),
     },
     Builtin {
         key: "push-button",
@@ -1416,32 +1464,53 @@ const BUILTINS: &[Builtin] = &[
         category: SOURCES,
         size: (110, 110),
         base: ConstructionBase::Point,
-        properties: &[Prop::Text("label", "Label", "Push"), Prop::Button("press", "Push"), Prop::Check("down", "Held down", false)],
+        properties: &[Prop::Text("label", "Label", "Push"), Prop::Button("press", "Push"), Prop::Check("down", "Held down", false), Prop::Number("count", "Buttons", 1.0), Prop::Number("which", "Button pushed last", 1.0)],
         hotspot: None,
         inputs: &[],
         outputs: &[("pulse", "Pulse (counts the pushes)"), ("down", "Held down")],
         refresh_ms: None,
         helpers: STREAM,
-        body: r##"const s = state(args, () => ({ count: 0 }));
+        body: concat!(counted!(), r##"const s = state(args, () => ({ counts: [] }));
+  const count = counted(args.properties.count);
   const press = Number(args.properties.press) || 0;
   const down = !!args.properties.down;
+  const which = Math.min(count, counted(args.properties.which));
+  const port = (i) => (i ? "pulse" + (i + 1) : "pulse");
+  for (let i = 0; i < count; i++) if (s.counts[i] === undefined) args.emit(port(i), (s.counts[i] = 0));
   // what was pressed before this run (or before the document opened) is not a push
-  if (s.seen === undefined) {
+  if (s.seen === undefined) s.seen = press;
+  else if (press !== s.seen) {
     s.seen = press;
-    args.emit("pulse", s.count);
-  } else if (press !== s.seen) {
-    s.seen = press;
-    args.emit("pulse", ++s.count);
+    args.emit(port(which - 1), ++s.counts[which - 1]);
   }
   if (s.down !== down) args.emit("down", (s.down = down));
   const label = String(args.properties.label ?? "").slice(0, Math.max(3, Math.floor((w - 20) / 7)));
-  const r = Math.max(8, Math.min(w, h) * 0.32);
-  return [
-    canvas.rect(0, 0, w, h, { fill: style.fill, stroke: style.color, strokeWidth: style.width, radius: 10 }),
-    canvas.circle(w / 2, h / 2 - 8, r + 5, { fill: "#cbd5e1ff", stroke: "#94a3b8ff", strokeWidth: 1.5 }),
-    canvas.circle(w / 2, h / 2 - 8 + (down ? 2 : 0), r, { fill: down ? "#b91c1cff" : "#dc2626ff", stroke: "#7f1d1dff", strokeWidth: 1.5 }),
-    canvas.text(10, h - 10, label + " · " + s.count, { size: 11, color: "#334155ff" }),
-  ];"##,
+  const button = (x, y, r, held) => [
+    canvas.circle(x, y, r + (count > 1 ? 2 : 5), { fill: "#cbd5e1ff", stroke: "#94a3b8ff", strokeWidth: 1.5 }),
+    canvas.circle(x, y + (held ? 2 : 0), r, { fill: held ? "#b91c1cff" : "#dc2626ff", stroke: "#7f1d1dff", strokeWidth: 1.5 }),
+  ];
+  const card = (height) => canvas.rect(0, 0, w, height, { fill: style.fill, stroke: style.color, strokeWidth: style.width, radius: 10 });
+  if (count === 1) {
+    return [
+      card(h),
+      ...button(w / 2, h / 2 - 8, Math.max(8, Math.min(w, h) * 0.32), down),
+      canvas.text(10, h - 10, label + " · " + s.counts[0], { size: 11, color: "#334155ff" }),
+    ];
+  }
+  // one row per button, level with its output; the last output is "held"
+  const height = Math.max(h, (count + 2) * ROW);
+  const rows = [];
+  for (let i = 0; i < count; i++) {
+    const y = (height * (i + 1)) / (count + 2);
+    // the label gives way, never the number and the count
+    const tail = " " + (i + 1) + " · " + s.counts[i];
+    const room = Math.max(1, Math.floor((w - 42) / 6) - tail.length);
+    rows.push(
+      ...button(22, y, 9, down && which === i + 1),
+      canvas.text(40, y + 4, String(args.properties.label ?? "").slice(0, room) + tail, { size: 11, color: "#334155ff" }),
+    );
+  }
+  return [card(height), ...rows];"##),
     },
     Builtin {
         key: "map",
@@ -1793,7 +1862,7 @@ const BUILTINS: &[Builtin] = &[
         base: ConstructionBase::Box,
         properties: &[Prop::Text("title", "Title", "Report"), Prop::Choice("format", "Format", &["pdf", "png", "md"]), Prop::Button("run", "Make report"), Prop::Check("auto", "Make again when the linked objects change", true), Prop::Check("upstream", "Include what feeds the linked objects", true)],
         hotspot: None,
-        inputs: &[("a", "Part 1"), ("b", "Part 2"), ("c", "Part 3"), ("d", "Part 4"), ("run", "Run")],
+        inputs: &[("a", "Part 1"), ("b", "Part 2"), ("c", "Part 3"), ("d", "Part 4"), ("run", "Run"), ("auto", "Automatic (on/off)")],
         outputs: &[("file", "Report file")],
         refresh_ms: Some(1000),
         helpers: OUTBOX,
@@ -1817,7 +1886,8 @@ const BUILTINS: &[Builtin] = &[
     s.wanted = true;
   }
   // by itself only once the linked objects have settled
-  const due = args.properties.auto && key && key !== s.memory?.key && key !== s.failed && Date.now() - s.since >= 4000;
+  const auto = switched(args.inputs.auto, !!args.properties.auto);
+  const due = auto && key && key !== s.memory?.key && key !== s.failed && Date.now() - s.since >= 4000;
   if (!s.busy && (s.wanted || due)) {
     s.busy = true;
     s.wanted = false;
@@ -1857,7 +1927,7 @@ const BUILTINS: &[Builtin] = &[
         base: ConstructionBase::Box,
         properties: &[Prop::Text("to", "To (addresses, separated by commas)", ""), Prop::Text("subject", "Subject", "From FireCanvas"), Prop::Button("run", "Send now"), Prop::Check("auto", "Send by itself when the content changes", false), Prop::Reference("account", "mail-account", "Mail account (Objects ▸ Mail accounts)"), Prop::Text("file", "Calendar file name", "calendar.ics")],
         hotspot: None,
-        inputs: &[("text", "Text"), ("events", "Calendar events"), ("files", "Attachments"), ("run", "Run")],
+        inputs: &[("text", "Text"), ("events", "Calendar events"), ("files", "Attachments"), ("run", "Run"), ("auto", "Automatic (on/off)")],
         outputs: &[],
         refresh_ms: Some(1000),
         helpers: OUTBOX,
@@ -1895,7 +1965,8 @@ const BUILTINS: &[Builtin] = &[
   const before = files.length ? "" : fingerprint(JSON.stringify([to, subject, text, events]));
   const unsent = content && content !== s.memory?.content && before !== s.memory?.content;
   // by itself only once the inputs have settled
-  const auto = args.properties.auto && unsent && content !== s.failed && Date.now() - s.since >= 3000;
+  const automatic = switched(args.inputs.auto, !!args.properties.auto);
+  const auto = automatic && unsent && content !== s.failed && Date.now() - s.since >= 3000;
   if (s.blocked && Date.now() - s.at > 3000) s.blocked = false;
   if (to && content && !s.busy && !s.blocked && (s.wanted || auto)) {
     s.busy = true;
@@ -1935,7 +2006,7 @@ const BUILTINS: &[Builtin] = &[
     : s.error ? s.error
     : !unsent ? "sent to " + s.memory.to.join(", ") + " · " + new Date(s.memory.at).toLocaleString()
     : s.memory ? "changed since it was sent: press Send now"
-    : args.properties.auto ? "about to send" : "ready: press Send now in Properties";
+    : automatic ? "about to send" : "ready: press Send now in Properties";
   const fit = Math.max(8, Math.floor((w - 24) / 6.4));
   const lines = status.match(new RegExp(".{1," + fit + "}(\\s|$)|.{1," + fit + "}", "g"))?.slice(0, 4) ?? [];
   return [
@@ -1953,7 +2024,7 @@ const BUILTINS: &[Builtin] = &[
         base: ConstructionBase::Point,
         properties: &[Prop::Lines("task", "Task (what to do with each input)", "Summarize the input in one sentence."), Prop::Reference("account", "ai-account", "AI account (Data ▸ AI accounts)"), Prop::Text("model", "Model (blank: the provider's default, Claude only)", ""), Prop::Number("every", "Ask again every (days; 0: for each new input)", 0.0), Prop::Button("run", "Run now"), Prop::Check("search", "Search the web (Claude accounts)", false), Prop::Number("perMinute", "At most requests per minute", 6.0), Prop::Check("enabled", "Enabled", true)],
         hotspot: None,
-        inputs: &[("in", "In"), ("run", "Run")],
+        inputs: &[("in", "In"), ("run", "Run"), ("enabled", "Enabled (on/off)")],
         outputs: &[("out", "Out")],
         refresh_ms: Some(1000),
         helpers: AGENT,
@@ -1994,7 +2065,8 @@ const BUILTINS: &[Builtin] = &[
   const spacing = 60000 / Math.max(1, num("perMinute", 6));
   if (s.blocked && Date.now() - s.sentAt > 3000) s.blocked = false;
   const send = s.latest && (s.wanted || (due && Date.now() >= (s.hold ?? 0)));
-  if (args.properties.enabled && send && !s.blocked && !s.busy && Date.now() - s.sentAt >= spacing) {
+  const enabled = switched(args.inputs.enabled, !!args.properties.enabled);
+  if (enabled && send && !s.blocked && !s.busy && Date.now() - s.sentAt >= spacing) {
     const { value } = s.latest;
     const run = s.pressed ?? s.memory?.run ?? 0;
     s.wanted = false;
@@ -2033,7 +2105,7 @@ const BUILTINS: &[Builtin] = &[
   const fit = Math.max(8, Math.floor((w - 24) / 6.4));
   const lines = (text, count) => String(text).replace(/\s+/g, " ").match(new RegExp(".{1," + fit + "}(\\s|$)|.{1," + fit + "}", "g"))?.slice(0, count) ?? [];
   const changed = every > 0 && s.memory && s.latest && s.memory.key !== keyOf(s.latest.value);
-  const status = !args.properties.enabled ? "disabled"
+  const status = !enabled ? "disabled"
     : s.busy ? "asking…"
     : s.wanted && !s.blocked ? (s.latest ? "input waiting" : "waiting for input")
     : changed && !s.failed ? "the input changed: press Run now in Properties"
@@ -2245,8 +2317,18 @@ fn script(b: &Builtin) -> String {
             number(s.anchor[0].into()), number(s.anchor[1].into()),
         ));
     }
-    declared.extend(b.inputs.iter().map(|(k, l)| format!("$INPUT({}, {});", js(k), js(l))));
-    declared.extend(b.outputs.iter().map(|(k, l)| format!("$OUTPUT({}, {});", js(k), js(l))));
+    for (call, direction, list) in [("$INPUT", SlotDirection::Input, b.inputs), ("$OUTPUT", SlotDirection::Output, b.outputs)] {
+        declared.extend(list.iter().map(|(k, l)| {
+            let (each, level) = slot_options(b.key, direction, k);
+            let mut options = Vec::new();
+            options.extend(each.map(|e| format!("each: {}", js(e))));
+            options.extend(level.then(|| "level: true".to_string()));
+            match options.is_empty() {
+                true => format!("{call}({}, {});", js(k), js(l)),
+                false => format!("{call}({}, {}, null, {{ {} }});", js(k), js(l), options.join(", ")),
+            }
+        }));
+    }
 
     format!(
         r##"// Object script. Declare the interface with $TEXT, $NUMBER, $CHECKBOX,
@@ -2294,6 +2376,19 @@ export function onUpdate(args: HookArgs) {{
     )
 }
 
+/// What is special about a built-in's slot: the count property of the series
+/// it starts, and whether it is a toggle input read by level.
+fn slot_options(key: &str, direction: SlotDirection, slot: &str) -> (Option<&'static str>, bool) {
+    use SlotDirection::{Input, Output};
+    match (key, direction, slot) {
+        ("interval", Input, "running") | ("ai-agent", Input, "enabled") => (None, true),
+        ("report" | "send-email", Input, "auto") => (None, true),
+        ("switch", Input, "set_a") => (Some("count"), true),
+        ("switch", Output, "a") | ("push-button", Output, "pulse") => (Some("count"), false),
+        _ => (None, false),
+    }
+}
+
 /// Built-ins whose results may not be stored (the provider's terms).
 fn volatile(b: &Builtin) -> bool {
     b.key == "fuel-prices"
@@ -2317,12 +2412,15 @@ fn definition(b: &Builtin) -> Prototype {
         })
         .collect();
     let slot = |direction: SlotDirection| {
+        let builtin = b.key;
         move |(key, label): &(&str, &str)| SlotDef {
             key: key.to_string(),
             label: label.to_string(),
             direction,
             declared: true,
             script_default: Some(Value::Null),
+            each: slot_options(builtin, direction, key).0.map(str::to_string),
+            level: slot_options(builtin, direction, key).1,
             ..Default::default()
         }
     };

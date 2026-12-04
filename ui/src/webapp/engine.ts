@@ -23,6 +23,7 @@ import { emit, latest, receive, type Cursor } from "../../../script-runtime/src/
 import { columns, filter, join, rows, select } from "../../../script-runtime/src/table.ts";
 import { xml } from "../../../script-runtime/src/xml.ts";
 import { anchorOffset, propertyOf } from "../canvas/instances";
+import { slotsFor } from "../canvas/slots";
 import type { DrawCmd, Entity, InstanceNode, Link, PrototypeSummary } from "../types";
 
 /** What the desktop app puts into an exported page. */
@@ -200,14 +201,18 @@ export class Engine {
     const item = this.running.get(id);
     if (!item) return {};
     const values: Record<string, unknown> = {};
-    for (const slot of item.proto.slots ?? []) {
+    const slots = slotsFor(item.proto, item.node, this.data.links);
+    for (const slot of slots) {
       if (slot.direction === "input" && slot.default !== null && slot.default !== undefined) values[slot.key] = slot.default;
     }
     Object.assign(values, item.node.slotValues);
     for (const link of this.data.links) {
       if (link.to.instance !== id) continue;
       const value = this.running.get(link.from.instance)?.outputs[link.from.slot];
-      if (value === undefined) delete values[link.to.slot];
+      // linked and silent is "pending" for a toggle input, as in the app
+      const level = slots.some((s) => s.key === link.to.slot && s.direction === "input" && s.level);
+      if (level && (value === undefined || value === null)) values[link.to.slot] = "pending";
+      else if (value === undefined) delete values[link.to.slot];
       else values[link.to.slot] = value;
     }
     return values;

@@ -580,6 +580,17 @@ entries follow the script, except a default the user edited, which is kept
 while it still fits. Hand-added entries (editor tables) are kept and are
 overridden when the script declares the same id.
 
+**Series of slots** (D-065): `$INPUT`/`$OUTPUT(id, label, default, { each:
+"count", level: true })`. With `each`, the declared slot is the first of a
+series and every instance has as many as its number property of that name says
+(`Document::slots_of`, `series_key` in core; `ui/src/canvas/slots.ts`): `id`,
+`id2`, `id3`, …, or letters when `id` is `a` or ends in `_a`. A linked member
+beyond the count stays until unlinked, so lowering a count drops no link. A
+count below 1 or not a number is 1; above 10 000 it is 10 000 (a guard against a
+frozen app). The prototype stores only the first. Properties panels list the
+first 64; ports are painted only in view. `level` marks a toggle input (see Run
+controls).
+
 **Links** (`Document.links`, saved in `.fcx`) join an output to an input. An
 input has one source; a static input has one source for the whole prototype.
 Outputs are runtime state. When a reported output changes an input value, the
@@ -1160,35 +1171,37 @@ the backend counts capability calls in flight per script id
 (`ScriptFrameState.busy`, sent with `script-frames`); in the web export the
 engine's running flag is used.
 
-### Run controls (D-056)
+### Run controls (D-056, D-065)
 
-Boxes that do their work once (AI agent, Send email, Report, Fuel prices) declare
-`$BUTTON("run", label)`. Everything that "runs" a box sets that property to the
-time of the press in ms, always above the last value (`pressValue` in
-`ui/src/canvas/runButton.ts`, `prototypes::press_run` in the backend); the scripts
-compare it with the press they remember.
+Two kinds of control sit on boxes: a **momentary push button** for an action
+that runs once, and a **latching toggle switch** for an automatic or running
+mode. Both are decided and drawn in `ui/src/canvas/runButton.ts`, shared by the
+app canvas and the web export.
 
-- **Box button**: a small play button above the top-right corner of every root box
-  whose prototype has a button property `run` (hidden below 30 % zoom). Drawn with
-  the drawing; its screen rectangles are kept for hit-testing, so a press neither
-  selects nor drags; hover gives a pointer cursor and the label as tooltip. The
-  same code runs in the web export. A press calls `ActivityTracker.press`: the ring
-  shows at once and stays at least 600 ms, then a green check if no call took over.
-- **Commands** `instance.run_selected` ("Run selected": refused when no selected
-  object has a run button) and `instance.run_all` (root objects only), in the
-  registry, the left panel, the command panel, CLI and MCP (not the Objects ribbon
-  group any more: the title bar has Play, below).
-- **Run input**: those four prototypes have an input slot `run`. Any change of its
-  value (stream packets unwrapped, `runSignal` in `library.rs`) counts as one press;
-  the first value seen only sets the starting point, so opening a document or
-  linking never presses. It is merged with the property by `max`, so one change
-  never fires twice.
-- **Push button** (library, Stream sources, icon `shape-push-button`): properties
-  `label`, `press` (button) and `down` (check); outputs `pulse` (counter of
-  pushes, 0 at start) and `down` (true while held). A box whose prototype has a
-  button property `press` is pressed on the round button it draws (centre, 5 units
-  beyond its radius; the margin still selects and drags): pointer down sets `press`
-  and `down`, pointer up (or cancel) clears `down`. Link `pulse` to a `run` input.
+- **Push button mark**: above the top-right corner of every root box whose
+  prototype has a button property `run` (AI agent, Send email, Report, Fuel
+  prices). A press sets the property to the time of the press in ms, always above
+  the last one (`pressValue`, `prototypes::press_run`); the ring shows at once
+  and stays at least 600 ms.
+- **Toggle**: beside it, for a boolean property `running` (Interval), `enabled`
+  (AI agent) or `auto` (Send email, Report). A click flips the property. Both
+  kinds are hidden below 30 % zoom; a click neither selects nor drags.
+- **Toggle inputs**: those four boxes have an input of the same name, read by
+  level: `true`/`1`/`"true"` on, `false`/`0`/`"false"` off, anything else or
+  nothing: the property rules. While fed the toggle is dimmed and a click does
+  nothing. A linked level input whose source has said nothing reads `"pending"`
+  (off), so that opening a document cannot act before the switch is known.
+- **Run input**: the four run boxes have an input `run`. Any change of its value
+  (`runSignal` in `library.rs`) is one press; the first value only sets the
+  starting point. Merged with the property by `max`.
+- **Push button box** (`count` buttons, default 1): outputs `pulse`, `pulse2`,
+  … `pulseN` (pushes counted per button) and `down` (true while one is held).
+  Properties `press` (time), `which` (button pressed), `down`. The canvas writes
+  `which`, then `press`, then `down`. One button is the round one; more are rows.
+- **Switches box** (`count`, default 2): outputs `a`, `b`, … `z`, `aa`, …,
+  inputs `set_a`, … (level; a fed switch is locked, and says nothing while
+  pending). The first four are the properties `a` to `d`; further ones are
+  listed in `more`.
 
 ### Title-bar Play and Stop, abort (D-057)
 

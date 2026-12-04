@@ -1345,7 +1345,7 @@ mod tests {
             eprintln!("skipping: bun not available");
             return;
         }
-        for name in ["v0.15.0-send", "v0.22.0-effects"] {
+        for name in ["v0.15.0-send", "v0.22.0-effects", "v0.28.0-controls"] {
             let folder = std::env::temp_dir().join(format!("fc-old-{name}-{}", std::process::id()));
             std::fs::create_dir_all(&folder).unwrap();
             let csv = folder.join("stock.csv");
@@ -1374,7 +1374,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(7000));
             let output = session.script_output().to_string();
             let mut shows = vec!["sent to ana@example.com", "desk"];
-            if name == "v0.22.0-effects" {
+            if name != "v0.15.0-send" {
                 shows.extend(["saved answer of", "saved words", "kept.pdf"]);
             }
             for text in shows {
@@ -1390,6 +1390,61 @@ mod tests {
             assert_eq!(std::fs::read(&file).unwrap(), saved, "the file itself is not rewritten");
             std::fs::remove_dir_all(folder).ok();
         }
+    }
+
+    /// Many buttons and switches, and toggle inputs read by level (D-065).
+    #[test]
+    fn multiplied_buttons_switches_and_level_inputs() {
+        if std::process::Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipping: bun not available");
+            return;
+        }
+        let session = Session::open(None, Duration::from_secs(20)).unwrap();
+        let place = |key: &str| {
+            let prototype = session.run("prototype.library.import", json!({ "key": key })).unwrap()["prototypeId"].clone();
+            session.run("prototype.instantiate", json!({ "id": prototype, "x": 0, "y": 0 })).unwrap()["id"].clone()
+        };
+        let set = |id: &Value, key: &str, value: Value| {
+            session.run("prototype.property.set", json!({ "instanceId": id, "key": key, "value": value })).unwrap();
+        };
+        let link = |from: &Value, out: &str, to: &Value, input: &str| {
+            session.run("link.create", json!({ "from": { "instance": from, "slot": out }, "to": { "instance": to, "slot": input } })).map(|_| ())
+        };
+        let latest = |id: &Value, slot: &str| {
+            let slots = session.state.slots.lock().unwrap();
+            let v = slots.outputs.get(&id.as_u64().unwrap())?.get(slot)?.clone();
+            Some(v["packets"].as_array().and_then(|p| p.last()).map(|p| p[1].clone()).unwrap_or(v))
+        };
+        let (switches, button, ticker) = (place("switch"), place("push-button"), place("interval"));
+        set(&ticker, "every", json!(100));
+        assert!(link(&switches, "g", &ticker, "running").is_err(), "only two so far");
+        set(&switches, "count", json!(40));
+        set(&button, "count", json!(30));
+        set(&switches, "more", json!("g,an"));
+        // forty switches, the seventh and the fortieth on
+        assert!(wait_until(&|| latest(&switches, "an") == Some(json!(true))), "{}", session.script_output());
+        assert!(wait_until(&|| latest(&switches, "g") == Some(json!(true)) && latest(&switches, "f") == Some(json!(false))));
+        // thirty buttons: only the pushed one counts
+        assert!(wait_until(&|| latest(&button, "pulse30") == Some(json!(0))), "{}", session.script_output());
+        set(&button, "which", json!(30));
+        set(&button, "press", json!(1000));
+        assert!(wait_until(&|| latest(&button, "pulse30") == Some(json!(1))));
+        assert_eq!(latest(&button, "pulse"), Some(json!(0)));
+        // the level of an input rules the property, and unfed it does not
+        let ticks = || latest(&ticker, "out").and_then(|v| v.as_u64());
+        assert!(wait_until(&|| ticks().is_some()));
+        link(&switches, "a", &ticker, "running").unwrap();
+        std::thread::sleep(Duration::from_millis(600));
+        let stopped = ticks();
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(ticks(), stopped, "switch a is off, though the box says running");
+        set(&switches, "a", json!(true));
+        assert!(wait_until(&|| ticks() > stopped));
+        // a switch fed by a switch follows it
+        link(&switches, "g", &switches, "set_a").expect_err("not to itself");
+        let other = place("switch");
+        link(&switches, "g", &other, "set_b").unwrap();
+        assert!(wait_until(&|| latest(&other, "b") == Some(json!(true))), "{}", session.script_output());
     }
 
     /// Stands in for a provider: its token address and its mail interface.

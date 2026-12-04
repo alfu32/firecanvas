@@ -30,6 +30,7 @@ pub use persistence::{load_document, save_document};
 pub use prototype::{
     Construction, ConstructionBase, HotspotDef, HotspotMode, HotspotOperation, HotspotShape,
     Prototype, PrototypeId, PrototypeProperty, PropKind, PropertyScope, SlotDef, SlotDirection,
+    series_count, series_index, series_key, MAX_SERIES, PENDING,
 };
 
 pub type EntityId = u64;

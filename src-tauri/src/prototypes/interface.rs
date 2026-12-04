@@ -90,7 +90,7 @@ pub fn apply_declarations(state: &AppState, msg: &DeclarationsMsg) -> bool {
                     anchor: *anchor,
                 });
             }
-            Declaration::Slot { key, label, scope, direction, default } => {
+            Declaration::Slot { key, label, scope, direction, default, each, level } => {
                 let mut s = SlotDef {
                     key: key.clone(),
                     label: label.clone(),
@@ -99,6 +99,8 @@ pub fn apply_declarations(state: &AppState, msg: &DeclarationsMsg) -> bool {
                     default: default.clone(),
                     declared: true,
                     script_default: Some(default.clone()),
+                    each: each.clone(),
+                    level: *level,
                 };
                 if let Some(old) = before.slot(key, *direction) {
                     let compatible = same_shape(&old.default, default);

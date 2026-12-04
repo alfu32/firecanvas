@@ -237,6 +237,21 @@ mod tests {
     }
 
     #[test]
+    fn boxes_of_v0_28_get_their_controls_and_keep_outputs_and_links() {
+        let (state, old) = open("v0.28.0-controls");
+        let doc = state.doc.lock().unwrap();
+        assert_eq!(doc.links, old.links, "every link stays, also the one past the count");
+        assert_eq!(doc.instances, old.instances);
+        assert!(edited(&doc).is_empty());
+        let keys = |id| doc.slots_of(id).into_iter().filter(|s| s.direction == SlotDirection::Output).map(|s| s.key).collect::<Vec<_>>();
+        assert_eq!(keys(5), ["pulse", "down"]);
+        assert_eq!(keys(6), ["a", "b", "c"]);
+        for (name, key) in [("Push button", "push-button"), ("Switches", "switch"), ("Interval", "interval"), ("Send email", "send-email"), ("AI agent", "ai-agent"), ("Report", "report")] {
+            assert_eq!(definition(&doc, name).source, current(key).source, "{name}");
+        }
+    }
+
+    #[test]
     fn a_changed_default_does_not_resize_old_boxes() {
         let (state, old) = open("v0.7.0-table");
         let doc = state.doc.lock().unwrap();

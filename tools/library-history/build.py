@@ -92,3 +92,22 @@ fixture("v0.22.0", "v0.22.0-effects", [
                        "cache": {"rows": [{"item": "desk", "qty": "2"}]}}),
     (5, "table-select", {"propertyValues": {"columns": "item"}}),
 ], links=[(4, "rows", 5, "rows")], edit=edited_copy)
+
+# the boxes that got controls on them after v0.28 (D-065)
+effects = [
+    (1, "send-email", dict(mail, memory=dict(sent, content=mark(["ana@example.com", "Menu", "hello", [], []])))),
+    (2, "ai-agent", {"propertyValues": {"run": 700, "task": "Summarize."}, "slotValues": {"in": "x"},
+                     "memory": {"key": mark(["Summarize.", "", False, "x"]), "answer": "saved words", "at": AT, "run": 700},
+                     "cache": {"out": "saved words"}}),
+    (3, "report", {"propertyValues": {"run": 800}, "slotValues": {"a": "part"},
+                   "memory": {"key": mark(["Report", "pdf", True, ["part"]]), "run": 800, "at": AT, "name": "kept.pdf", "size": 1}}),
+    (4, "table-file", {"propertyValues": {"file": "@CSV@", "width": 300}}),
+    (5, "push-button", {"propertyValues": {"press": 900, "label": "Go"}}),
+    # c is beyond the count, but linked
+    (6, "switch", {"propertyValues": {"a": True, "count": 2}}),
+    (7, "log", {}),
+    (8, "interval", {"propertyValues": {"running": False}}),
+]
+fixture("v0.28.0", "v0.28.0-controls", effects, links=[
+    (5, "pulse", 1, "run"), (5, "down", 7, "in"), (6, "a", 3, "run"), (6, "c", 2, "run"),
+])

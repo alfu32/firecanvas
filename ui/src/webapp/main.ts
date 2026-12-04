@@ -4,7 +4,8 @@
  */
 
 import { ActivityTracker, drawActivityBadge } from "../canvas/activity";
-import { RUN_MIN_ZOOM, drawRunButton, inPushArea, inRect, isPushButton, pressValue, runButtonOf, runButtonRect, type ScreenRect } from "../canvas/runButton";
+import { RUN_MIN_ZOOM, bodyControlAt, drawRunButton, drawToggle, inRect, pressValue, runButtonOf, runButtonRect, switchEdit, toggleOf, toggleRect, toggleState, type ScreenRect } from "../canvas/runButton";
+import { slotsFor } from "../canvas/slots";
 import { CANVAS_BG, drawEntity, drawLink, drawPlacedCmds } from "../canvas/draw";
 import {
   anchorOffset,
@@ -18,8 +19,7 @@ import {
   transformDrawCmds,
   unionBBox,
   type BBox,
-  type ResolvedOccurrence,
-} from "../canvas/instances";
+  type ResolvedOccurrence, propertyOf } from "../canvas/instances";
 import { askedFor, asFile, buildReport, printReport, type Format, type ReportSource } from "../report/render";
 import type { DrawCmd, PrototypeProperty } from "../types";
 import { Engine, type AppData } from "./engine";
@@ -91,6 +91,8 @@ let queued = false;
 const activity = new ActivityTracker();
 /** The play buttons drawn on the boxes, in screen pixels (#137). */
 let runButtons = new Map<number, { rect: ScreenRect; label: string; key: string }>();
+/** The toggle switches above the boxes (#138). */
+let toggles = new Map<number, { rect: ScreenRect; label: string; key: string; on: boolean; locked: boolean }>();
 const pressRun = (id: number, key: string) => {
   activity.press(String(id));
   engine.edit(id, "propertyValues", key, pressValue(engine.node(id)?.propertyValues?.[key]));
@@ -164,6 +166,7 @@ function paint() {
   }
   const now = performance.now();
   const buttons = new Map<number, { rect: ScreenRect; label: string; key: string }>();
+  const switchesShown: typeof toggles = new Map();
   for (const occ of placed) {
     const key = String(occ.instanceId);
     activity.set(key, engine.isBusy(occ.instanceId), now);
@@ -180,6 +183,14 @@ function paint() {
         const rect = runButtonRect({ x: (occ.bbox.x + camera.pan_x) * camera.zoom, y: (occ.bbox.y + camera.pan_y) * camera.zoom, w: occ.bbox.w * camera.zoom });
         drawRunButton(ctx, rect);
         buttons.set(occ.instanceId, { rect, label: run.label, key: run.key });
+      }
+      const proto = occ.depth === 0 && engine.has(occ.instanceId) && camera.zoom >= RUN_MIN_ZOOM ? protoOf(occ) : undefined;
+      const mode = proto && toggleOf(proto.properties);
+      if (mode) {
+        const rect = toggleRect({ x: (occ.bbox.x + camera.pan_x) * camera.zoom, y: (occ.bbox.y + camera.pan_y) * camera.zoom, w: occ.bbox.w * camera.zoom }, !!run);
+        const state = toggleState(propertyOf(proto, engine.node(occ.instanceId), mode.key), engine.inputs(occ.instanceId)[mode.key]);
+        drawToggle(ctx, rect, state);
+        switchesShown.set(occ.instanceId, { rect, label: mode.label, key: mode.key, ...state });
       }
     }
     const error = engine.shown.get(occ.instanceId)?.error;
@@ -205,6 +216,7 @@ function paint() {
     }
   }
   runButtons = buttons;
+  toggles = switchesShown;
   if (activity.animating(now)) redraw();
 }
 
@@ -249,12 +261,28 @@ view.addEventListener("pointerdown", (ev) => {
       pressRun(id, b.key);
       return;
     }
-    const pushed = placed.find((o) => o.depth === 0 && o.bbox && engine.has(o.instanceId) && isPushButton(protoOf(o)?.properties) && inPushArea(o.bbox, at.x, at.y));
-    if (pushed) {
-      activity.press(String(pushed.instanceId));
-      engine.edit(pushed.instanceId, "propertyValues", "press", pressValue(engine.node(pushed.instanceId)?.propertyValues?.press));
-      engine.edit(pushed.instanceId, "propertyValues", "down", true);
-      drag = { kind: "push", id: pushed.instanceId };
+    for (const [id, t] of toggles) {
+      if (!inRect(t.rect, ev.clientX - r.left, ev.clientY - r.top)) continue;
+      if (!t.locked) engine.edit(id, "propertyValues", t.key, !t.on);
+      redraw();
+      return;
+    }
+    for (const occ of placed) {
+      if (occ.depth !== 0 || !occ.bbox || !engine.has(occ.instanceId)) continue;
+      const proto = protoOf(occ);
+      const id = occ.instanceId;
+      const control = bodyControlAt(proto, engine.node(id), occ.bbox, at.x, at.y);
+      if (!control) continue;
+      if (control.kind === "switch") {
+        const edit = switchEdit(engine.node(id), proto!, control.index, engine.inputs(id));
+        if (edit) engine.edit(id, "propertyValues", edit.key, edit.value);
+      } else {
+        activity.press(String(id));
+        engine.edit(id, "propertyValues", "which", control.index + 1);
+        engine.edit(id, "propertyValues", "press", pressValue(engine.node(id)?.propertyValues?.press));
+        engine.edit(id, "propertyValues", "down", true);
+        drag = { kind: "push", id };
+      }
       redraw();
       return;
     }
@@ -285,7 +313,7 @@ view.addEventListener("pointerdown", (ev) => {
 view.addEventListener("pointermove", (ev) => {
   if (!drag) {
     const r = view.getBoundingClientRect();
-    const run = [...runButtons.values()].find((b) => inRect(b.rect, ev.clientX - r.left, ev.clientY - r.top));
+    const run = [...runButtons.values(), ...toggles.values()].find((b) => inRect(b.rect, ev.clientX - r.left, ev.clientY - r.top));
     view.title = run?.label ?? "";
     view.style.cursor = run ? "pointer" : "";
     return;
@@ -442,7 +470,8 @@ function select(id: number | null) {
   const proto = data.prototypes.find((p) => p.id === node.prototype)!;
   const own = proto.properties.filter((p) => p.scope !== "Prototype");
   const linked = new Set(data.links.filter((l) => l.to.instance === selected).map((l) => l.to.slot));
-  const inputs = (proto.slots ?? []).filter((s) => s.direction === "input" && !linked.has(s.key));
+  // a box may have thousands of inputs: the panel lists the first ones
+  const inputs = slotsFor(proto, node, data.links).filter((s) => s.direction === "input" && !linked.has(s.key)).slice(0, 64);
   const target = selected;
   stateBox = el("pre", {});
   open(

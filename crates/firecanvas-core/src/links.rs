@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::prototype::{PropertyScope, SlotDirection};
+use crate::prototype::{series_count, series_index, PropertyScope, SlotDef, SlotDirection, PENDING};
 use crate::{Document, InstanceId};
 
 /// One end of a link.
@@ -53,6 +53,34 @@ impl Document {
         }
     }
 
+    /// The slots one instance has: the prototype's, every series expanded to
+    /// as many as the instance's count says. A linked member beyond the count
+    /// stays, so that lowering a count never drops a link silently.
+    pub fn slots_of(&self, id: InstanceId) -> Vec<SlotDef> {
+        let Some(node) = self.find_instance(id) else { return Vec::new() };
+        let Some(proto) = self.prototype(node.prototype) else { return Vec::new() };
+        let mut out = Vec::new();
+        for slot in &proto.slots {
+            let Some(property) = &slot.each else {
+                out.push(slot.clone());
+                continue;
+            };
+            let value = node.property_values.get(property).or_else(|| proto.property(property).map(|p| &p.default));
+            let count = series_count(value);
+            out.extend((1..=count).map(|n| slot.nth(n)));
+            let linked: std::collections::BTreeSet<usize> = self
+                .links
+                .iter()
+                .map(|l| if slot.direction == SlotDirection::Output { &l.from } else { &l.to })
+                .filter(|end| end.instance == id)
+                .filter_map(|end| series_index(&slot.key, &end.slot))
+                .filter(|n| *n > count)
+                .collect();
+            out.extend(linked.into_iter().map(|n| slot.nth(n)));
+        }
+        out
+    }
+
     /// Link an output to an input. An input has at most one source, so an
     /// existing link to it is replaced. Returns the new link id.
     pub fn connect(&mut self, from: SlotRef, to: SlotRef) -> Result<u64, String> {
@@ -60,9 +88,8 @@ impl Document {
             let node = self
                 .find_instance(end.instance)
                 .ok_or_else(|| format!("no instance with id {}", end.instance))?;
-            let declared = self
-                .prototype(node.prototype)
-                .is_some_and(|p| p.slot(&end.slot, direction).is_some());
+            let declared = self.prototype(node.prototype).is_some()
+                && self.slots_of(node.id).iter().any(|s| s.key == end.slot && s.direction == direction);
             if !declared {
                 let kind = if direction == SlotDirection::Output { "output" } else { "input" };
                 return Err(format!("instance {} has no {kind} slot '{}'", end.instance, end.slot));
@@ -124,11 +151,13 @@ impl Document {
     pub fn resolved_inputs(&self, id: InstanceId, outputs: &OutputValues) -> Map<String, Value> {
         let mut out = Map::new();
         let Some(node) = self.find_instance(id) else { return out };
-        let Some(proto) = self.prototype(node.prototype) else { return out };
-        for slot in proto.slots.iter().filter(|s| s.direction == SlotDirection::Input) {
+        for slot in self.slots_of(id).iter().filter(|s| s.direction == SlotDirection::Input) {
             let end = SlotRef { instance: id, slot: slot.key.clone() };
             let value = match self.links.iter().find(|l| self.same_input(&l.to, &end)) {
-                Some(link) => self.output_value(&link.from, outputs),
+                Some(link) => match self.output_value(&link.from, outputs) {
+                    Value::Null if slot.level => Value::from(PENDING),
+                    value => value,
+                },
                 None => match slot.scope {
                     PropertyScope::Instance => node.slot_values.get(&slot.key).cloned(),
                     PropertyScope::Prototype => None,
@@ -142,11 +171,7 @@ impl Document {
 
     /// Output values of an instance (reported, else default).
     pub fn resolved_outputs(&self, id: InstanceId, outputs: &OutputValues) -> Map<String, Value> {
-        let Some(proto) = self.find_instance(id).and_then(|n| self.prototype(n.prototype)) else {
-            return Map::new();
-        };
-        proto
-            .slots
+        self.slots_of(id)
             .iter()
             .filter(|s| s.direction == SlotDirection::Output)
             .map(|s| {
@@ -226,5 +251,58 @@ mod tests {
         doc.connect(end(a, "out"), end(b, "field")).unwrap();
         doc.remove_instance(a);
         assert!(doc.links.is_empty());
+    }
+
+    #[test]
+    fn series_keys_count_up_and_are_told_apart() {
+        use crate::prototype::series_key;
+        assert_eq!([1, 2, 3].map(|n| series_key("pulse", n)), ["pulse", "pulse2", "pulse3"]);
+        assert_eq!([1, 4, 26, 27].map(|n| series_key("set_a", n)), ["set_a", "set_d", "set_z", "set_aa"]);
+        for n in [1, 2, 26, 27, 703, 10_000] {
+            assert_eq!(series_index("a", &series_key("a", n)), Some(n));
+            assert_eq!(series_index("pulse", &series_key("pulse", n)), Some(n));
+        }
+        for key in ["down", "pulse1", "pulse0", "pulse02", "pulses"] {
+            assert_eq!(series_index("pulse", key), None, "{key}");
+        }
+        assert_eq!(series_index("set_a", "b"), None);
+        let count = |v: Value| series_count(Some(&v));
+        assert_eq!([json!(0), json!(-3), json!("x"), json!(2.4), json!(1e300)].map(count), [1, 1, 1, 2, 10_000]);
+    }
+
+    #[test]
+    fn a_series_has_as_many_slots_as_each_instance_asks_for() {
+        let mut doc = Document::new();
+        let button = doc.add_prototype(Prototype {
+            slots: vec![
+                SlotDef { each: Some("count".into()), ..slot("pulse", SlotDirection::Output, PropertyScope::Instance, json!(0)) },
+                slot("down", SlotDirection::Output, PropertyScope::Instance, json!(false)),
+            ],
+            ..Default::default()
+        });
+        let sink = doc.add_prototype(Prototype {
+            slots: vec![SlotDef { level: true, ..slot("on", SlotDirection::Input, PropertyScope::Instance, Value::Null) }],
+            ..Default::default()
+        });
+        let (a, b) = (doc.add_root_instance(button, [0.0, 0.0]), doc.add_root_instance(sink, [0.0, 0.0]));
+        let keys = |doc: &Document| doc.slots_of(a).iter().map(|s| s.key.clone()).collect::<Vec<_>>();
+        assert_eq!(keys(&doc), ["pulse", "down"]);
+        let from = |slot: &str| SlotRef { instance: a, slot: slot.into() };
+        let to = SlotRef { instance: b, slot: "on".into() };
+        assert!(doc.connect(from("pulse3"), to.clone()).is_err());
+        doc.find_instance_mut(a).unwrap().property_values.insert("count".into(), json!(300));
+        assert_eq!(keys(&doc).len(), 301);
+        doc.connect(from("pulse3"), to.clone()).unwrap();
+        // lowering the count keeps the linked one
+        doc.find_instance_mut(a).unwrap().property_values.insert("count".into(), json!(1));
+        doc.prune_links();
+        assert_eq!(keys(&doc), ["pulse", "pulse3", "down"]);
+        assert_eq!(doc.links.len(), 1);
+        // a level input: unlinked is empty, linked but silent is pending
+        let silent = |doc: &Document| doc.resolved_inputs(b, &Default::default())["on"].clone();
+        doc.prototype_mut(button).unwrap().slots[0].default = Value::Null;
+        assert_eq!(silent(&doc), json!(crate::prototype::PENDING));
+        doc.links.clear();
+        assert_eq!(silent(&doc), Value::Null);
     }
 }

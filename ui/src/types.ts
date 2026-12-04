@@ -167,6 +167,10 @@ export interface SlotDef {
   default: unknown;
   /** Declared by the script: the script owns it. */
   declared?: boolean;
+  /** The first of a series: as many as the property of this name says. */
+  each?: string;
+  /** An input read by level (a toggle). */
+  level?: boolean;
 }
 
 /** How clicks build a new instance (`$CONSTRUCTION`). */

@@ -89,6 +89,94 @@ pub struct SlotDef {
     /// The default the script last declared (tells user edits apart).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub script_default: Option<serde_json::Value>,
+    /// This slot is the first of a series: every instance has as many as its
+    /// property of this name says (see [`series_key`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub each: Option<String>,
+    /// An input read by level (a toggle): while linked and nothing has
+    /// arrived yet it reads [`PENDING`], not as unlinked.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub level: bool,
+}
+
+/// What a linked level input reads before its source has said anything.
+pub const PENDING: &str = "pending";
+
+/// Not a limit of the design: a guard so that a mistyped count cannot freeze
+/// the app.
+pub const MAX_SERIES: usize = 10_000;
+
+/// A count property read as a number of slots.
+pub fn series_count(value: Option<&serde_json::Value>) -> usize {
+    match value.and_then(serde_json::Value::as_f64) {
+        Some(n) if n.is_finite() => (n.round().max(1.0) as usize).min(MAX_SERIES),
+        _ => 1,
+    }
+}
+
+/// `a`, `b`, … `z`, `aa`, `ab`, … for 1, 2, …
+fn letters(mut n: usize) -> String {
+    let mut out = Vec::new();
+    while n > 0 {
+        n -= 1;
+        out.push(b'a' + (n % 26) as u8);
+        n /= 26;
+    }
+    out.reverse();
+    String::from_utf8(out).expect("ascii")
+}
+
+/// The text before the letter of a lettered series (`set_a` → `set_`), or
+/// `None` for a numbered one.
+fn letter_prefix(first: &str) -> Option<&str> {
+    let prefix = first.strip_suffix('a')?;
+    (prefix.is_empty() || prefix.ends_with('_')).then_some(prefix)
+}
+
+/// The key of the `n`th slot (from 1) of the series whose first is `first`:
+/// letters when `first` is `a` or ends in `_a`, else `pulse`, `pulse2`, ….
+pub fn series_key(first: &str, n: usize) -> String {
+    match letter_prefix(first) {
+        Some(prefix) => format!("{prefix}{}", letters(n)),
+        None if n == 1 => first.to_string(),
+        None => format!("{first}{n}"),
+    }
+}
+
+/// The position (from 1) of `key` in the series whose first is `first`.
+pub fn series_index(first: &str, key: &str) -> Option<usize> {
+    let n = match letter_prefix(first) {
+        Some(prefix) => key.strip_prefix(prefix)?.bytes().try_fold(0usize, |n, c| {
+            c.is_ascii_lowercase().then(|| n.saturating_mul(26).saturating_add((c - b'a') as usize + 1))
+        })?,
+        None if key == first => 1,
+        None => {
+            let digits = key.strip_prefix(first)?;
+            if digits.starts_with('0') || digits == "1" || !digits.bytes().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            digits.parse().ok()?
+        }
+    };
+    (1..=MAX_SERIES).contains(&n).then_some(n)
+}
+
+impl SlotDef {
+    /// The `n`th slot of a series.
+    pub fn nth(&self, n: usize) -> SlotDef {
+        let mut slot = self.clone();
+        slot.key = series_key(&self.key, n);
+        let label = self.label.trim();
+        slot.label = match letter_prefix(&self.key) {
+            Some(_) => {
+                let name = letters(n).to_uppercase();
+                if label.is_empty() { name } else { format!("{label} {name}") }
+            }
+            None if n == 1 => label.to_string(),
+            None => format!("{label} {n}"),
+        };
+        slot
+    }
 }
 
 impl Default for SlotDef {
@@ -101,6 +189,8 @@ impl Default for SlotDef {
             default: serde_json::Value::Null,
             declared: false,
             script_default: None,
+            each: None,
+            level: false,
         }
     }
 }
@@ -335,7 +425,12 @@ impl Prototype {
 
     /// Look up a declared slot by key and direction.
     pub fn slot(&self, key: &str, direction: SlotDirection) -> Option<&SlotDef> {
-        self.slots.iter().find(|s| s.key == key && s.direction == direction)
+        self.slots.iter().find(|s| s.key == key && s.direction == direction).or_else(|| {
+            // a member of a series is described by its first
+            self.slots
+                .iter()
+                .find(|s| s.direction == direction && s.each.is_some() && series_index(&s.key, key).is_some())
+        })
     }
 
     /// Look up a declared hotspot by key.

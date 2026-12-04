@@ -3,9 +3,10 @@
  * sit on the canvas, and the curves that join them.
  */
 
-import type { PrototypeSummary } from "@/types";
+import type { InstanceNode, Link, PrototypeSummary } from "@/types";
 
 import type { ResolvedOccurrence } from "./instances";
+import { slotsFor } from "./slots";
 
 export interface Port {
   instanceId: number;
@@ -18,12 +19,18 @@ export interface Port {
   y: number;
 }
 
-export function portsOf(occ: ResolvedOccurrence, proto: PrototypeSummary | undefined): Port[] {
+export function portsOf(
+  occ: ResolvedOccurrence,
+  proto: PrototypeSummary | undefined,
+  node?: InstanceNode,
+  links: readonly Link[] = [],
+): Port[] {
   const box = occ.bbox;
   if (!box || occ.instanceId < 0) return [];
   const out: Port[] = [];
+  const all = slotsFor(proto, node, links);
   for (const direction of ["input", "output"] as const) {
-    const slots = (proto?.slots ?? []).filter((s) => s.direction === direction);
+    const slots = all.filter((s) => s.direction === direction);
     slots.forEach((slot, i) => {
       out.push({
         instanceId: occ.instanceId,

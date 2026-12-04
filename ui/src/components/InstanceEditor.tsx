@@ -48,6 +48,10 @@ import {
 } from "@/prototypes/api";
 import { placementSimilarity, placementOf } from "@/canvas/instances";
 import type { InstanceNode, PrototypeProperty, PrototypeSummary, Snapshot } from "@/types";
+import { slotsFor } from "@/canvas/slots";
+
+/** How many slots of one object the panel lists. */
+const LISTED = 64;
 
 export interface InstanceEditorProps {
   /** The selected instance node (from the document payload / tree). */
@@ -356,8 +360,10 @@ function InstanceSlots({
   const sources = nodes
     .filter((n) => n.id !== instance.id)
     .flatMap((n) =>
-      (protoOf.get(n.prototype)?.slots ?? [])
+      slotsFor(protoOf.get(n.prototype), n, snapshot?.document.links)
         .filter((s) => s.direction === "output")
+        // a box may have thousands: list the first ones and the linked ones
+        .filter((s, i) => i < LISTED || snapshot?.document.links?.some((l) => l.from.instance === n.id && l.from.slot === s.key))
         .map((s) => ({ instance: n.id, slot: s.key, name: `#${n.id} ${protoOf.get(n.prototype)?.name} · ${s.label || s.key}` })),
     );
   const linkInto = (key: string, shared: boolean) =>
@@ -377,7 +383,8 @@ function InstanceSlots({
   return (
     <>
       {(["input", "output"] as const).map((direction) => {
-        const slots = (prototype.slots ?? []).filter((s) => s.direction === direction);
+        const all = slotsFor(prototype, instance, snapshot?.document.links).filter((s) => s.direction === direction);
+        const slots = all.slice(0, LISTED);
         if (slots.length === 0) return null;
         return (
           <Section key={direction} title={direction === "input" ? "Inputs" : "Outputs"}>
@@ -435,6 +442,11 @@ function InstanceSlots({
                 </div>
               );
             })}
+            {all.length > slots.length && (
+              <div className="text-[10px] text-muted-foreground">
+                {all.length - slots.length} more not listed here: link them on the canvas
+              </div>
+            )}
           </Section>
         );
       })}

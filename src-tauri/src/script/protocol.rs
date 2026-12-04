@@ -403,6 +403,10 @@ pub enum Declaration {
         direction: firecanvas_core::SlotDirection,
         #[serde(default)]
         default: Value,
+        #[serde(default)]
+        each: Option<String>,
+        #[serde(default)]
+        level: bool,
     },
 }
 
