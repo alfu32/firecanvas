@@ -51,7 +51,7 @@ firecanvas-db = { version = "0.30.0", path = "../crates/firecanvas-db" }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 calamine = "0.39"
 csv = "1"
-scraper = "0.30.0"
+scraper = "0.29.0"
 lettre = { version = "0.11.24", default-features = false, features = ["builder", "smtp-transport", "rustls", "ring", "rustls-native-certs"] }
 sha2 = "0.10"
 getrandom = "0.3"
