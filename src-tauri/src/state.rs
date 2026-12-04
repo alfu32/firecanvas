@@ -181,7 +181,10 @@ fn is_zero(n: &u32) -> bool {
 /// for args.)
 #[derive(Debug, Clone, Serialize)]
 pub struct DocumentSnapshot {
+    /// Without the data of its databases (see `databases`).
     pub document: Document,
+    /// The databases kept in the document (#141).
+    pub databases: Vec<DatabaseInfo>,
     /// Selected targets (entities and/or instance placements — M16).
     pub selection: Vec<SelectionTarget>,
     pub path: Option<String>,
@@ -199,6 +202,13 @@ pub struct DocumentSnapshot {
     pub permissions: PermissionList,
     /// Current input and output values of every instance that has slots.
     pub slot_values: HashMap<InstanceId, InstanceSlots>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DatabaseInfo {
+    pub name: String,
+    /// Size of its data in the file.
+    pub bytes: usize,
 }
 
 /// One instance's slot values, as the UI shows them.

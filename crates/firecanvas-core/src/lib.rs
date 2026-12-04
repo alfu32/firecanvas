@@ -2,6 +2,7 @@
 //! No UI dependencies.
 
 pub mod connections;
+pub mod databases;
 pub mod document;
 pub mod draw_list;
 pub mod entity;
@@ -14,6 +15,7 @@ pub mod persistence;
 pub mod prototype;
 
 pub use connections::{ConnectionDef, DbDriver};
+pub use databases::DocumentDatabase;
 pub use document::{Camera, Document, DOCUMENT_VERSION};
 pub use draw_list::{DrawCmd, DrawList};
 pub use entity::{Entity, EntityKind, Rgba, ScriptData, Style, TextData};

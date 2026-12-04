@@ -31,7 +31,7 @@ use crate::history;
 use crate::script::protocol::ChangedTrigger;
 use crate::script::supervisor::{DispatchTarget, ScriptSupervisor};
 use crate::script::templates;
-use crate::state::{AppState, DocumentSnapshot, EntityPatch, ViewportSize};
+use crate::state::{AppState, DatabaseInfo, DocumentSnapshot, EntityPatch, ViewportSize};
 use crate::validate::validate;
 
 /// Event name the front-end listens on after any document mutation.
@@ -177,6 +177,10 @@ pub fn document_save(
 /// scripted-entity frames/errors (`script_frames` — M6 pipeline).
 #[tauri::command]
 pub fn document_get(state: State<AppState>) -> DocumentSnapshot {
+    snapshot(&state)
+}
+
+pub(crate) fn snapshot(state: &AppState) -> DocumentSnapshot {
     let mut frames: Vec<_> = state
         .script_frames
         .lock()
@@ -186,7 +190,17 @@ pub fn document_get(state: State<AppState>) -> DocumentSnapshot {
         .collect();
     // Stable order for front-end diffs: by entity id, unknown ids last.
     frames.sort_by_key(|f| (f.entity_id.unwrap_or(u64::MAX), f.script_id.clone()));
-    let document = state.doc.lock().expect("document mutex poisoned").clone();
+    let mut document = state.doc.lock().expect("document mutex poisoned").clone();
+    // the window gets the names and sizes of the databases, never the data
+    let databases = document
+        .databases
+        .iter_mut()
+        .map(|d| {
+            let info = DatabaseInfo { name: d.name.clone(), bytes: d.bytes() };
+            d.image = "".into();
+            info
+        })
+        .collect();
     let slot_values = prototypes::interface::snapshot_slots(&state, &document);
     let permissions = state.permissions.lock().expect("permissions mutex poisoned").list();
     let (can_undo, can_redo, unsaved) = {
@@ -195,6 +209,7 @@ pub fn document_get(state: State<AppState>) -> DocumentSnapshot {
     };
     let library = prototypes::upgrade::report(&state.opened.lock().expect("library mutex poisoned"), &document);
     DocumentSnapshot {
+        databases,
         library,
         unsaved,
         can_undo,
@@ -1271,6 +1286,19 @@ fn dispatch_command(
             }
             let a: SaveArgs = from_args(args, &id)?;
             ops::save_connection(&state, a.connection, a.replaces.as_deref())?;
+            emit_changed(&app, &id);
+            Ok(Value::Null)
+        }
+        "database.create" => {
+            let a: ConnectionNameArgs = from_args(args, &id)?;
+            ops::create_database(&state, &a.name)?;
+            // boxes naming it try again
+            emit_changed_and_notify(&app, &supervisor, &id);
+            Ok(Value::Null)
+        }
+        "database.delete" => {
+            let a: ConnectionNameArgs = from_args(args, &id)?;
+            ops::delete_database(&state, &a.name)?;
             emit_changed(&app, &id);
             Ok(Value::Null)
         }

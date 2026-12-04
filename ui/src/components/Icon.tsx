@@ -92,6 +92,7 @@ export type IconName =
   | "database"
   | "database-save"
   | "database-delete"
+  | "database-drop"
   | "database-test"
   | "database-add"
   | "shield"

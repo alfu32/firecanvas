@@ -934,6 +934,20 @@ pub fn registry() -> &'static [Command] {
                 }),
             },
             Command {
+                id: "database.create".into(),
+                title: "Create a database in this document".into(),
+                icon: "database-add".into(),
+                category: "Data".into(),
+                args: serde_json::to_value(schema_for!(ConnectionNameArgs)).expect("ConnectionNameArgs schema"),
+            },
+            Command {
+                id: "database.delete".into(),
+                title: "Delete a database of this document".into(),
+                icon: "database-drop".into(),
+                category: "Data".into(),
+                args: serde_json::to_value(schema_for!(ConnectionNameArgs)).expect("ConnectionNameArgs schema"),
+            },
+            Command {
                 id: "connection.delete".into(),
                 title: "Delete database connection".into(),
                 icon: "database-delete".into(),

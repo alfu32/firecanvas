@@ -21,10 +21,10 @@ first, then the code. Architecture & milestone definitions live in
 ## Verification commands
 
 - Core: `cargo test -p firecanvas-core` (54)
-- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (186; use
+- Backend + e2e with the real Bun sidecar: `cargo test -p firecanvas` (187; use
   `-- --test-threads=4` if the all-built-ins test times out under load)
 - DB crate: `cargo test -p firecanvas-db` (network engines are `ignored`)
-- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (113 tests)
+- UI: `cd ui && bunx --bun tsc -b && bun test && bun run build` (116 tests)
 - Script host: `cd script-runtime && bun test` (168)
 - A running copy of the app keeps `target/debug/dist` busy; build elsewhere
   with `CARGO_TARGET_DIR=target/agent CARGO_INCREMENTAL=0
@@ -50,6 +50,18 @@ first, then the code. Architecture & milestone definitions live in
   shows "Connection refused" unless Vite runs.
 
 ## In progress / half-done
+
+- #141 databases inside the document (D-068, DESIGN §7.1): built, committed,
+  not released; the issue stays open. Checked: tests (below), a headless MCP
+  session with the real sidecar (create, three Database query boxes, save, the
+  stored image read back with another SQLite), and the real window on a virtual
+  X display (open, rows through a link, list entry, Add new…, create, unsaved
+  mark; `docs/screenshots/document-database.png`). **Not tried:** deleting,
+  undo and save by hand in the window, the web export in a browser, large
+  databases in the window, a real desktop, Windows, macOS. **For the
+  maintainer:** one kind instead of "file" and "in-memory"; older versions
+  drop the databases on save; the 4 MiB / 4 databases limits. No table
+  browser or import: data is made with SQL from boxes.
 
 - #138 push button marks and toggle switches, multiplied Push button and
   Switches (D-065): built, committed, not released. Seen in the real window on a
@@ -262,6 +274,10 @@ path inside a prototype drawing, exporting one).
 
 ## Session log (newest first)
 
+- **2026-12-04:** #141 databases kept in the document (D-068). `cargo test`:
+  firecanvas-core 54, firecanvas-db 17 unit + 4 SQLite + 1 doc (4 network
+  ignored), firecanvas 187 (1 ignored, `--test-threads=4`); UI tsc, 116 tests,
+  build; script-runtime 168.
 - **2026-12-04:** #138 run controls and multiplication (D-065); the session was
   interrupted by a hard reboot and resumed. Checked: core tests (54), `cargo
   test -p firecanvas -- --test-threads=4` (186 pass, 1 ignored; at full

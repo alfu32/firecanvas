@@ -145,10 +145,12 @@ describe("web app services", () => {
   });
 
   test("the page holds the data without connections or a way out of its scripts", () => {
-    const snapshot = { document: { entities: [], instances: [], links: [], connections: [{ name: "secret-db" }] } } as never;
+    const snapshot = { document: { entities: [], instances: [], links: [], connections: [{ name: "secret-db" }], databases: [{ name: "kept-data", image: "U1FMaXRl" }] } } as never;
     const page = buildPage(appData(snapshot, [proto(1, "</script><script>alert(1)")], "<name>"), "run('</script>')");
     expect(page.startsWith("<!doctype html>")).toBe(true);
     expect(page).not.toContain("secret-db");
+    expect(page).not.toContain("kept-data");
+    expect(page).not.toContain("U1FMaXRl");
     expect(page.split("</script>")).toHaveLength(3);
     expect(page).toContain("<title>&#60;name&#62;</title>");
   });

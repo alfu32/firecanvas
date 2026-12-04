@@ -626,7 +626,7 @@ thread.
 | `http` | `host:port` | http/https only; every redirect hop is checked; credentials headers stay with the first host; 10 MB, 20 s |
 | `fs` | folder, read and write separately | judged on the real path (symlinks followed); relative to the document's folder; files ≤ 10 MB; text, or base64 for binary files (`http.fetch` takes `encoding: "base64"` too) |
 | `table` | `read`: the folder, as `fs` read; `parse`: none | see 5.6.1; files ≤ 10 MB |
-| `db` | connection, as defined now | definitions live in `Document.connections` without secrets (`env:` / `file:` references); editing one asks again |
+| `db` | connection, as defined now; none for a database kept in the document (7.1) | definitions live in `Document.connections` without secrets (`env:` / `file:` references); editing one asks again |
 
 A refused call fails with `permission required: …` and appears in the
 Permissions bar. Grants are stored in the app configuration directory keyed by
@@ -778,6 +778,45 @@ Driver mapping (Rust, one call-site API regardless of engine):
 Registry: connections stored by name in the document; credentials resolved
 through the OS keyring at query time. API returns columnar JSON
 (`{ columns, rows }`).
+
+### 7.1 Databases kept in the document (D-068, #141)
+
+**Format.** `Document.databases: [{name, image}]`; `image` is a standard SQLite
+database file in base64, empty until first written. The field is absent when
+there are none, so other documents are unchanged; the document version stays 3.
+**Older versions** open the file and ignore the field: boxes naming the database
+report no such connection, and saving there **removes the databases**.
+**Limits:** 4 MiB per database (about 5.4 MiB each in the file), 4 per document.
+Names are unique across databases and connections.
+
+**Running.** `db.query` / `db.exec` look for a connection of that name first,
+then a document database. `firecanvas-db::embedded` (rusqlite on the bundled
+SQLite sqlx uses) loads the image into memory, runs **one** statement
+(placeholders `?`) and serializes it; no file is read or written. Calls are
+taken one at a time. A failed statement changes nothing. A changed image goes
+back into the document unless it was replaced meanwhile.
+
+**Permissions.** No grant is asked or given. Blocked: `ATTACH`, `DETACH`,
+`VACUUM`, `load_extension`, transactions left open, and every `PRAGMA` except
+those that read the schema (`table_info`, `table_list`, `index_list`, ...). The
+image is untrusted input (defensive mode, `trusted_schema` off). A statement
+has 10 s, 10 000 result rows and 4 MiB of result. This limits `db`, not the
+script process (5.6).
+
+**Saving and undo.** A write marks the document unsaved and reaches the file
+only with the next save; closing without saving loses it. Save As and copies of
+the file carry the data. Writes are not undo steps and undo keeps the current
+data; creating and deleting a database are steps, and undoing a deletion brings
+the data back (a history step holds data only for a database removed after it).
+Scripts that run again (after undo, on opening, on a timer) repeat their
+statements.
+
+**Elsewhere.** The window and the headless / MCP document view get names and
+sizes, never images. Exported web apps contain no database and `db` calls
+fail there as not available. Image and PDF exports show what objects drew, so
+they can show data from a database. Commands: `database.create`,
+`database.delete`. UI: Data access, also reached by "Add new…" in the
+connection list (D-058), which states that whoever gets the file gets the data.
 
 ## 8. Backend command surface (Tauri)
 

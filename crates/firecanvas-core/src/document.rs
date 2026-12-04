@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::instance::InstanceNode;
 use crate::connections::ConnectionDef;
+use crate::databases::DocumentDatabase;
 use crate::links::Link;
 use crate::prototype::{Prototype, PrototypeId};
 use crate::{Entity, EntityId, Point, Rect, Size};
@@ -45,6 +46,10 @@ pub struct Document {
     /// Database connections scripts may name in `db.query` (no secrets).
     #[serde(default)]
     pub connections: Vec<ConnectionDef>,
+    /// Databases kept in the document, data included (#141). Versions before
+    /// them ignore the field and drop it when they save.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub databases: Vec<DocumentDatabase>,
     /// Slot links between instances (D-028).
     #[serde(default)]
     pub links: Vec<Link>,

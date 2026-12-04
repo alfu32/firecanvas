@@ -58,7 +58,8 @@ export function ReferenceProp({
     if (target === "db-connection") {
       const next = await fetchSnapshot();
       setSnapshot(next);
-      listed = next.document.connections ?? [];
+      const inside = (next.databases ?? []).map((d) => ({ name: d.name, driver: "in this document" }));
+      listed = [...inside, ...(next.document.connections ?? [])];
     } else listed = await runCommand(LIST_COMMAND[target]);
     const next = entriesOf(target, listed);
     setEntries(next);
@@ -214,6 +215,7 @@ export function ReferenceProp({
           open
           onOpenChange={closeDialog}
           connections={snapshot?.document.connections ?? []}
+          databases={snapshot?.databases ?? []}
           granted={snapshot?.permissions?.granted ?? []}
           onChanged={reload}
         />

@@ -123,6 +123,71 @@ fn database_calls_need_a_grant_for_the_exact_definition() {
 }
 
 #[test]
+fn document_databases_need_no_grant_and_follow_the_document() {
+    use crate::{history, ops};
+    let env = TestEnv::new();
+    let dir = scratch("embedded");
+    let state = &env.state;
+    ops::create_database(state, "stock").unwrap();
+    assert!(ops::create_database(state, "stock").is_err());
+    let taken = ConnectionDef::new("stock", DbDriver::Sqlite, "", "x.sqlite", "");
+    assert!(ops::save_connection(state, taken, None).is_err(), "one name, one database");
+
+    let call = |sql: &str| execute(&env, "db", "query", &json!({ "connection": "stock", "sql": sql }));
+    let count = || call("select count(*) as n from t").unwrap()["rows"][0]["n"].clone();
+    state.history.lock().unwrap().clear();
+    call("create table t (x)").unwrap();
+    assert!(state.history.lock().unwrap().unsaved() && !state.history.lock().unwrap().can_undo());
+    call("insert into t values (1)").unwrap();
+    assert!(env.events().iter().all(|(name, _)| name != "permissions-changed"), "nothing asked");
+    assert!(env.state.permissions.lock().unwrap().list().pending.is_empty());
+    let outside = dir.join("o.sqlite").display().to_string();
+    assert!(call(&format!("attach database '{outside}' as o")).is_err());
+    assert!(!dir.join("o.sqlite").exists());
+
+    // saved with the document, under any name, and back on opening
+    let path = dir.join("a.fcx");
+    ops::save_document(state, Some(&path)).unwrap();
+    call("select * from t").unwrap();
+    assert!(!state.history.lock().unwrap().unsaved(), "reading changes nothing");
+    call("insert into t values (2)").unwrap();
+    ops::open_document(state, &path).unwrap();
+    assert_eq!(count(), json!(1), "what was not saved is gone");
+    let copy = dir.join("b.fcx");
+    ops::save_document(state, Some(&copy)).unwrap();
+    ops::new_document(state);
+    assert!(call("select 1").unwrap_err().contains("no database or connection"));
+    ops::open_document(state, &copy).unwrap();
+    assert_eq!(count(), json!(1));
+
+    // undo does not take data back; deleting can be undone, data included
+    let step = |change: &dyn Fn()| {
+        let before = state.doc.lock().unwrap().clone();
+        change();
+        let doc = state.doc.lock().unwrap();
+        state.history.lock().unwrap().record(before, &doc);
+    };
+    step(&|| {
+        ops::create_entity(state, "rect", 0.0, 0.0, 1.0, 1.0, None, None).unwrap();
+    });
+    call("insert into t values (3)").unwrap();
+    history::step(state, false).unwrap();
+    assert_eq!(count(), json!(2));
+    step(&|| ops::delete_database(state, "stock").unwrap());
+    assert!(call("select 1").is_err());
+    history::step(state, false).unwrap();
+    assert_eq!(count(), json!(2));
+    history::step(state, true).unwrap();
+    assert!(call("select 1").is_err());
+    history::step(state, false).unwrap();
+    assert_eq!(count(), json!(2));
+
+    let snapshot = crate::commands::snapshot(state);
+    assert!(snapshot.document.databases[0].image.is_empty() && snapshot.databases[0].bytes > 0);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn grants_persist_per_document_path() {
     let dir = scratch("store");
     let doc = dir.join("a.fcx");

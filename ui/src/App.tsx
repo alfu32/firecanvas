@@ -808,6 +808,7 @@ export function App() {
           open={dataOpen}
           onOpenChange={setDataOpen}
           connections={snapshot?.document.connections ?? []}
+          databases={snapshot?.databases ?? []}
           granted={snapshot?.permissions?.granted ?? []}
           onChanged={reload}
         />

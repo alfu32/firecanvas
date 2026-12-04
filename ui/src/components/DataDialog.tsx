@@ -1,5 +1,6 @@
 /**
- * Data access (DESIGN §5.6): the document's database connections and the
+ * Data access (DESIGN §5.6): the databases kept in the document, its database
+ * connections and the
  * permissions its scripts hold. Passwords are never typed here: a connection
  * stores a reference (`env:VARIABLE` or `file:/path`).
  */
@@ -12,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { runCommand } from "@/ipc";
-import type { ConnectionDef, Grant } from "@/types";
+import type { ConnectionDef, DocumentDatabase, Grant } from "@/types";
 
 const DRIVERS = ["Sqlite", "Postgres", "Mysql", "Mariadb", "Mssql", "H2"];
 
@@ -28,16 +29,23 @@ export function grantText(grant: Grant): string {
   return `${grant.kind} files in ${grant.folder}`;
 }
 
+export function sizeText(bytes: number): string {
+  if (bytes === 0) return "empty";
+  return bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
 export function DataDialog({
   open,
   onOpenChange,
   connections,
+  databases,
   granted,
   onChanged,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   connections: ConnectionDef[];
+  databases: DocumentDatabase[];
   granted: Grant[];
   onChanged: () => void;
 }) {
@@ -46,6 +54,7 @@ export function DataDialog({
   const [replaces, setReplaces] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const sqlite = form.driver === "Sqlite";
+  const [newName, setNewName] = useState("");
 
   const run = (command: string, args: unknown, done?: string, after?: () => void) => {
     setMessage(null);
@@ -92,6 +101,46 @@ export function DataDialog({
             <code className="font-mono text-[11px]">db.query(name, sql, params)</code>.
           </DialogDescription>
         </DialogHeader>
+
+        {message && (
+          <p role="status" className={message.ok ? "text-xs text-emerald-500" : "text-xs text-destructive"}>
+            {message.text}
+          </p>
+        )}
+
+        <div className="flex flex-col gap-1.5 rounded-lg border p-3">
+          <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            Databases in this document
+          </div>
+          {databases.map((d) => (
+            <div key={d.name} className="flex items-center gap-2 rounded border px-2 py-1 text-xs">
+              <Icon name="database" size={13} />
+              <span className="font-medium">{d.name}</span>
+              <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">SQLite · {sizeText(d.bytes)}</span>
+              <Button variant="ghost" size="icon-xs" aria-label={`Delete ${d.name}`} title="Delete with its data (Undo brings it back)" onClick={() => run("database.delete", { name: d.name })}>
+                <Icon name="database-drop" size={13} />
+              </Button>
+            </div>
+          ))}
+          <form
+            className="flex items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              run("database.create", { name: newName }, `'${newName.trim()}' created.`, () => setNewName(""));
+            }}
+          >
+            <Input aria-label="New database name" className="h-7 flex-1 font-mono text-xs" placeholder="name, e.g. stock" value={newName} onChange={(e) => setNewName(e.target.value)} />
+            <Button type="submit" size="sm" className="h-7 text-xs" disabled={!newName.trim()}>
+              <Icon name="database-add" size={13} /> Create database
+            </Button>
+          </form>
+          <p className="text-[11px] text-muted-foreground">
+            A SQLite database kept inside the .fcx file, up to 4 MB, no permission needed. Changes are kept when the
+            document is saved.{" "}
+            <strong className="font-medium text-foreground">Whoever gets the file gets its data.</strong> Not available
+            in exported web apps. Older FireCanvas versions drop it when they save.
+          </p>
+        </div>
 
         <div className="flex flex-col gap-1">
           {connections.length === 0 && <p className="text-xs text-muted-foreground">No connections yet.</p>}
@@ -180,11 +229,6 @@ export function DataDialog({
               <Icon name="database-add" size={13} /> New
             </Button>
           </div>
-          {message && (
-            <p role="status" className={message.ok ? "text-xs text-emerald-500" : "text-xs text-destructive"}>
-              {message.text}
-            </p>
-          )}
         </div>
 
         <div className="flex flex-col gap-1">

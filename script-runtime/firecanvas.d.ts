@@ -327,6 +327,7 @@ interface HookArgs {
   calendar: CalendarApi;
   memory: MemoryApi;
   report: ReportApi;
+  /** Document connections, and the databases kept in the document. */
   db: DbApi;
   ai: AiApi;
   mail: MailApi;

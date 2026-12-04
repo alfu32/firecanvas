@@ -27,6 +27,10 @@ sqlx = { version = "0.9", default-features = false, features = [
 # format DATE/DATETIME/TIMESTAMP columns into JSON strings.
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 
+# rusqlite: databases kept inside documents (#141), on the same bundled SQLite
+# as sqlx; it has the serialize, authorizer and limit calls sqlx lacks.
+rusqlite = { version = "0.42", default-features = false, features = ["bundled", "serialize", "hooks", "limits"] }
+
 # tiberius: MSSQL (sqlx dropped MSSQL support; tiberius is maintained — DESIGN.md §7).
 tiberius = { version = "0.13", default-features = false, features = ["tds80", "rustls"] }
 tokio-util = { version = "0.7", features = ["compat"] }

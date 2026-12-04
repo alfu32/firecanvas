@@ -121,8 +121,10 @@ impl Session {
     }
 
     pub fn document(&self) -> Value {
-        serde_json::to_value(&*self.state.doc.lock().expect("document mutex poisoned"))
-            .expect("documents serialize")
+        let mut doc = self.state.doc.lock().expect("document mutex poisoned").clone();
+        // database contents are read with queries, not with the document
+        doc.databases.iter_mut().for_each(|d| d.image = "".into());
+        serde_json::to_value(&doc).expect("documents serialize")
     }
 
     /// What each script drew last, and its errors.

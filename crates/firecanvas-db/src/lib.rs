@@ -13,6 +13,7 @@
 //! | [`registry`] | name-keyed in-memory [`ConnectionRegistry`] (the authoritative copy lives in the `.fcx` document) |
 //! | [`secret`] | [`SecretResolver`] + `env:`/`file:` resolvers (OS keyring is a TODO, M8.3) |
 //! | [`result`] | columnar JSON [`QueryResult`] / [`ExecResult`] (DESIGN.md §7) |
+//! | [`embedded`] | databases kept inside a document: SQLite on an in-memory image |
 //! | [`drivers`] | one module per engine: `postgres`, `mysql` (+MariaDB), `sqlite`, `mssql` (tiberius), `h2` (PG-wire), `oracle` (stub) |
 //!
 //! ## Driver matrix
@@ -67,6 +68,7 @@
 pub mod db;
 pub mod def;
 pub mod drivers;
+pub mod embedded;
 pub mod error;
 pub mod registry;
 pub mod result;

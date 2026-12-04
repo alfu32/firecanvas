@@ -79,13 +79,14 @@ pub fn save_document(state: &AppState, path: Option<&Path>) -> Result<String, St
     let doc = state.doc.lock().expect("document mutex poisoned");
     save_document_file(&doc, &target)
         .map_err(|e| format!("failed to save {}: {e}", target.display()))?;
+    // while the document is held: a write made from here on stays unsaved
+    state.history.lock().expect("history mutex poisoned").saved();
     // grants given while the document was unsaved (or under another name) follow it
     if let Err(e) = state.permissions.lock().expect("permissions mutex poisoned").persist(Some(&target)) {
         eprintln!("[firecanvas] {e}");
     }
     drop(doc);
     *state.file_path.lock().expect("path mutex poisoned") = Some(target.clone());
-    state.history.lock().expect("history mutex poisoned").saved();
     Ok(target.display().to_string())
 }
 
@@ -626,6 +627,9 @@ pub fn save_connection(
         return Err("the password reference must be env:VARIABLE or file:/path — never the password itself".into());
     }
     let mut doc = state.doc.lock().expect("document mutex poisoned");
+    if doc.databases.iter().any(|d| d.name == def.name) {
+        return Err(format!("there is already a database named '{}'", def.name));
+    }
     let old = replaces.unwrap_or(&def.name).to_string();
     if def.name != old && doc.connections.iter().any(|c| c.name == def.name) {
         return Err(format!("there is already a connection named '{}'", def.name));
@@ -643,6 +647,39 @@ pub fn delete_connection(state: &AppState, name: &str) -> Result<(), String> {
     doc.connections.retain(|c| c.name != name);
     if doc.connections.len() == before {
         return Err(format!("no connection named '{name}'"));
+    }
+    Ok(())
+}
+
+// --------------------------------------------------------------- databases
+
+/// Databases one document can keep.
+const MAX_DATABASES: usize = 4;
+
+/// Add an empty database kept inside the document (#141).
+pub fn create_database(state: &AppState, name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 64 {
+        return Err("a database needs a name of at most 64 characters".into());
+    }
+    let mut doc = state.doc.lock().expect("document mutex poisoned");
+    if doc.databases.iter().any(|d| d.name == name) || doc.connections.iter().any(|c| c.name == name) {
+        return Err(format!("there is already a database or connection named '{name}'"));
+    }
+    if doc.databases.len() >= MAX_DATABASES {
+        return Err(format!("a document keeps at most {MAX_DATABASES} databases"));
+    }
+    doc.databases.push(firecanvas_core::DocumentDatabase { name: name.into(), image: "".into() });
+    Ok(())
+}
+
+/// Remove a database and its data (an undo brings both back).
+pub fn delete_database(state: &AppState, name: &str) -> Result<(), String> {
+    let mut doc = state.doc.lock().expect("document mutex poisoned");
+    let before = doc.databases.len();
+    doc.databases.retain(|d| d.name != name);
+    if doc.databases.len() == before {
+        return Err(format!("no database named '{name}'"));
     }
     Ok(())
 }

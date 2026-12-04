@@ -128,6 +128,13 @@ export interface ConnectionDef {
   secret_ref: string;
 }
 
+/** A database kept in the document (#141): the window never gets its data. */
+export interface DocumentDatabase {
+  name: string;
+  /** Size of its data in the file. */
+  bytes: number;
+}
+
 /** One thing a document's scripts may be allowed to do. */
 export type Grant =
   | { kind: "net"; host: string }
@@ -192,6 +199,8 @@ export interface Snapshot {
   script_frames: ScriptFrameState[];
   /** Current slot values per instance id (only instances that have slots). */
   slot_values?: Record<string, { inputs: Record<string, unknown>; outputs: Record<string, unknown> }>;
+  /** The databases kept in the document. */
+  databases?: DocumentDatabase[];
   /** Granted and requested script permissions. */
   permissions?: { granted: Grant[]; pending: PermissionRequest[] };
   /** Whether there is a step to undo / redo. */

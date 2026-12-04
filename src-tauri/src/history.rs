@@ -35,6 +35,12 @@ pub struct History {
 fn content(doc: &Document) -> Value {
     let mut v = serde_json::to_value(doc).expect("documents serialize");
     if let Some(map) = v.as_object_mut() {
+        // what scripts write in a database is no step: only which there are
+        if let Some(list) = map.get_mut("databases").and_then(Value::as_array_mut) {
+            list.iter_mut().filter_map(Value::as_object_mut).for_each(|d| {
+                d.remove("image");
+            });
+        }
         for key in ["camera", "editContext", "next_id", "next_prototype_id", "nextInstanceId", "nextLinkId"] {
             map.remove(key);
         }
@@ -98,9 +104,19 @@ impl History {
             return;
         }
         self.unsaved = true;
+        let mut before = before;
         if grouped && self.captured {
+            // removed later in the same transaction: keep its data
+            if let Some(step) = self.undo.last_mut() {
+                for gone in before.databases.iter().filter(|d| !after.databases.iter().any(|a| a.name == d.name)) {
+                    if let Some(kept) = step.databases.iter_mut().find(|d| d.name == gone.name) {
+                        kept.image = gone.image.clone();
+                    }
+                }
+            }
             return;
         }
+        drop_kept_data(&mut before, after);
         self.undo.push(before);
         if self.undo.len() > LIMIT {
             self.undo.remove(0);
@@ -110,9 +126,25 @@ impl History {
     }
 }
 
+/// A step holds the data of a database only when the document after it no
+/// longer has that database; otherwise going back takes the data of then.
+fn drop_kept_data(step: &mut Document, other: &Document) {
+    for database in &mut step.databases {
+        if other.databases.iter().any(|d| d.name == database.name) {
+            database.image = "".into();
+        }
+    }
+}
+
 /// A script declares its interface when it first runs, which is not something
 /// the user did: keep those entries for a prototype whose source is the same.
 fn keep_declarations(restored: &mut Document, current: &Document) {
+    // nor does what was written into a database since
+    for database in &mut restored.databases {
+        if let Some(now) = current.databases.iter().find(|d| d.name == database.name) {
+            database.image = now.image.clone();
+        }
+    }
     // what objects remember (a paid answer) does not go back with an undo
     for id in all_nodes(restored) {
         let Some(now) = current.find_instance(id) else { continue };
@@ -168,7 +200,7 @@ pub fn step(state: &AppState, redo: bool) -> Option<Vec<DispatchTarget>> {
     history.depth = 0;
     let mut next = if redo { history.redo.pop() } else { history.undo.pop() }?;
     history.unsaved = true;
-    let current = doc.clone();
+    let mut current = doc.clone();
 
     keep_declarations(&mut next, &current);
     next.camera = current.camera;
@@ -193,6 +225,7 @@ pub fn step(state: &AppState, redo: bool) -> Option<Vec<DispatchTarget>> {
         SelectionTarget::Entity { id } => next.get(*id).is_some(),
         SelectionTarget::Instance { id } => next.find_instance(*id).is_some(),
     });
+    drop_kept_data(&mut current, &next);
     *doc = next;
     if redo {
         history.undo.push(current);
