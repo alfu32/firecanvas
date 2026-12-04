@@ -1,6 +1,6 @@
 [package]
 name = "firecanvas"
-version = "0.29.0"
+version = "0.30.0"
 description = "FireCanvas — infinite sketching canvas with data-connected programmable objects"
 authors = ["FireCanvas contributors"]
 edition = "2021"
@@ -47,11 +47,11 @@ rustls-native-certs = "0.8"
 mail-parser = "1"
 url = "2"
 base64 = "0.22"
-firecanvas-db = { version = "0.29.0", path = "../crates/firecanvas-db" }
+firecanvas-db = { version = "0.30.0", path = "../crates/firecanvas-db" }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 calamine = "0.39"
 csv = "1"
-scraper = "0.29.0"
+scraper = "0.30.0"
 lettre = { version = "0.11.24", default-features = false, features = ["builder", "smtp-transport", "rustls", "ring", "rustls-native-certs"] }
 sha2 = "0.10"
 getrandom = "0.3"

@@ -9,19 +9,17 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.29.0)
+## In this release (v0.30.0)
 
-- **Push buttons and toggle switches on boxes:** one-shot actions show a push
-  button; Interval, AI agent, Send email and Report have an on/off switch, also
-  set by an input (true is on, false or silence is off).
-- **Many buttons or switches in one box:** set the count of a Push button or
-  Switches box, each with its own output (up to 10,000).
-- **Boxes and links show while a document loads**, as a saved drawing or a
-  placeholder with the name, instead of appearing when their data arrives. Not
-  yet checked on screen.
-- Known: on a busy machine, some boxes can fail to start with a script timeout.
+- **Databases inside the document:** create a SQLite database kept in the .fcx
+  (Data access, or *Add new…* in a connection list). No permission is needed; it
+  cannot reach files outside. Up to 4 MB each, 4 per document.
+- Changes are kept when you save. **Whoever gets the file gets its data.**
+- **Warning:** older FireCanvas versions open such files but drop the databases
+  when they save.
+- Web apps do not carry these databases yet.
 
-![Push buttons and toggle switches](https://raw.githubusercontent.com/alfu32/firecanvas/v0.29.0/docs/screenshots/switches.png)
+![Creating a database kept in the document](https://raw.githubusercontent.com/alfu32/firecanvas/v0.30.0/docs/screenshots/document-database.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
