@@ -9,22 +9,19 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.28.0)
+## In this release (v0.29.0)
 
-- **Boxes in existing documents take the current form:** on opening, unchanged
-  copies of earlier built-in boxes get the new ports and fields. Values, links,
-  positions, sizes and saved results are kept. An input you do not feed leaves
-  the box working as before; nothing is written.
-- **Boxes you changed are left alone** and listed in a bar, with *Update to
-  latest* if you want it.
-- The file changes only when you save. Keep a copy of important documents before
-  first saving them with this version.
-- AI agent boxes made before v0.13 kept no memory and still ask again on each
-  open, as before.
-- Tested with documents saved by v0.7.0, v0.15.0 and v0.22.0, not with real mail
-  or AI accounts.
+- **Push buttons and toggle switches on boxes:** one-shot actions show a push
+  button; Interval, AI agent, Send email and Report have an on/off switch, also
+  set by an input (true is on, false or silence is off).
+- **Many buttons or switches in one box:** set the count of a Push button or
+  Switches box, each with its own output (up to 10,000).
+- **Boxes and links show while a document loads**, as a saved drawing or a
+  placeholder with the name, instead of appearing when their data arrives. Not
+  yet checked on screen.
+- Known: on a busy machine, some boxes can fail to start with a script timeout.
 
-![The bar telling which boxes were updated](https://raw.githubusercontent.com/alfu32/firecanvas/v0.28.0/docs/screenshots/library-upgrade.png)
+![Push buttons and toggle switches](https://raw.githubusercontent.com/alfu32/firecanvas/v0.29.0/docs/screenshots/switches.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
