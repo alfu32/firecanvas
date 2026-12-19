@@ -1,6 +1,6 @@
 [package]
 name = "firecanvas-core"
-version = "0.33.1"
+version = "0.34.0"
 edition = "2021"
 license-file = "../../LICENSE"
 publish = false

@@ -9,15 +9,15 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.33.1)
+## In this release (v0.34.0)
 
-- **Flat map now returns one list:** inner lists are spread into it, so
-  `[[476, 26], true]` gives `[476, 26, true]` (one level). v0.33.0 sent the
-  elements as separate packets instead.
-- The expression applies to each element (`value`, `index`). Boxes you already
-  placed are updated when the document is opened, unless you edited their script.
+- **Buy me a coffee:** a button in the title bar, always visible, opens a popup
+  with a QR code and a link to https://buymeacoffee.com/alfu32.
+- **New title bar** on Linux and Windows: FireCanvas draws its own, with
+  minimise, maximise/restore and close. macOS keeps its window buttons.
 
-![Flat map spreading inner lists](https://raw.githubusercontent.com/alfu32/firecanvas/v0.33.1/docs/screenshots/flat-map-list.png)
+![The button in the title bar](https://raw.githubusercontent.com/alfu32/firecanvas/v0.34.0/docs/screenshots/coffee-button.png)
+![The popup with the QR code](https://raw.githubusercontent.com/alfu32/firecanvas/v0.34.0/docs/screenshots/coffee-popup.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can
