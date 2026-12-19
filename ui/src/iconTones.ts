@@ -17,7 +17,7 @@ const NAMES: Record<Exclude<Tone, "shape">, string[]> = {
     "interval", "switch", "push-button", "map", "filter", "scan", "take", "skip", "distinct", "pairwise", "buffer",
     "delay", "debounce", "throttle", "duplicate", "log", "merge", "zip", "combine-latest",
   ].map((key) => `shape-${key}`),
-  view: ["zoom-in", "zoom-out", "zoom-reset", "grid", "panel", "sun", "moon", "monitor", "command", "eye", "palette"],
+  view: ["zoom-in", "zoom-out", "zoom-reset", "grid", "panel", "sun", "moon", "monitor", "command", "eye", "palette", "coffee", "window-minimize", "window-maximize", "window-restore", "window-close"],
 };
 
 const TONES = new Map<string, Tone>(

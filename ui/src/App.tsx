@@ -45,6 +45,7 @@ import { MailAccountsDialog } from "@/components/MailAccountsDialog";
 import { runButtonOf } from "@/canvas/runButton";
 import { runControl } from "@/canvas/runControl";
 import { Ribbon, TitleBar } from "@/components/Ribbon";
+import { WindowBar } from "@/components/WindowBar";
 import { forget, loadRecent, remember } from "@/recent";
 import { SAMPLES } from "@/samples";
 import { EditContextBar } from "@/components/EditContextBar";
@@ -740,6 +741,7 @@ export function App() {
   return (
     <TooltipProvider delayDuration={200}>
       <div className="flex h-screen flex-col">
+        <WindowBar />
         <TitleBar groups={groups} home={home} title={`${snapshot?.path ?? "untitled"}${snapshot?.unsaved ? " •" : ""}`} />
         {home && (
           <HomeScreen

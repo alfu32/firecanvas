@@ -1417,6 +1417,15 @@ pub fn open_sign_in(url: String) -> Result<(), String> {
     open::that_detached(url).map_err(|e| format!("cannot open the browser: {e}"))
 }
 
+/// The one page "Buy me a coffee" opens (#156). No argument, so the webview
+/// cannot open anything else with it.
+const COFFEE_URL: &str = "https://buymeacoffee.com/alfu32";
+
+#[tauri::command]
+pub fn open_coffee_page() -> Result<(), String> {
+    open::that_detached(COFFEE_URL).map_err(|e| format!("cannot open the browser: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -11,6 +11,11 @@ import { toneOf } from "@/iconTones";
 
 export type IconName =
   | "home"
+  | "coffee"
+  | "window-minimize"
+  | "window-maximize"
+  | "window-restore"
+  | "window-close"
   | "shape-email"
   | "mail"
   | "mail-list"

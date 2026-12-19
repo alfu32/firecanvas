@@ -143,6 +143,16 @@ by their stroke, shapes by their rotated box, object instances by their bounds.
 
 ### 4.1.1 Workspace layout, context menu and built-ins (M17, D-026)
 
+- **Window title bar** (D-072, `WindowBar.tsx`, above everything, Home
+  included): title, drag region (double-click maximises), **Buy me a coffee**
+  (QR popup, `CoffeeDialog.tsx`; the link opens the system browser through
+  `open_coffee_page`), then minimise / maximise-restore / close. The window is
+  undecorated on Linux and Windows; macOS keeps its traffic lights over the
+  strip (`tauri.macos.conf.json`, which repeats the whole window entry: keep it
+  in step with `tauri.conf.json`). Its height is `--titlebar-h`; dialogs and
+  overlays stay below it. The window permissions are in
+  `capabilities/default.json`.
+
 - **Layout** (ArtCraft style, #111): **title bar** (logo, Home, New, Open,
   Save, Save as, Export | Undo, Redo, document, command panel, theme; only
   Home toggle and the last two on Home) → **ribbon** (Home / Insert / Streams /

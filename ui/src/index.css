@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "@fontsource/cookie/latin-400.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -164,4 +165,24 @@
   .fc-icon[data-tone="view"] { color: var(--tone-view); }
   /* on a filled button the label colour keeps the contrast */
   [data-slot="button"][data-variant="default"] .fc-icon { color: inherit; }
+}
+
+/* The custom title bar (D-072): dialogs and their overlays start below it. */
+:root {
+  --titlebar-h: 36px;
+}
+/* "Buy me a coffee" (#156): the same yellow in both themes. */
+.coffee-button {
+  background: #ffdd00;
+  color: #000;
+  font-family: "Cookie", cursive;
+  font-size: 19px;
+  line-height: 1;
+}
+.coffee-button:hover {
+  background: #ffe638;
+}
+/* window buttons keep the text colour (and turn white on the red close) */
+:root [data-titlebar] .fc-icon.fc-icon[data-tone] {
+  color: inherit;
 }
