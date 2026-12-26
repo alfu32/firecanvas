@@ -274,6 +274,13 @@ path inside a prototype drawing, exporting one).
 
 ## Session log (newest first)
 
+- 2026-12-26: #157 fixed (test only, no release): the mail sign-in test used
+  messages dated 2026-11-30 and the email box's default "last 7 days" hid them
+  from 2026-12-07 on; the test now sets `days` to 0. Full suite 189 passed, 1
+  ignored. Build tip for a machine without the GTK/WebKit -dev packages: besides
+  `LIBRARY_PATH`, point `PKG_CONFIG` at a small script that answers "exists" to
+  every package and prints `-l<name>` for `--libs`.
+
 - 2026-12-19: v0.34.0: "Buy me a coffee" button and popup, own title bar on
   Linux/Windows (#156, D-072). Tried natively on Linux (Xvfb); macOS, Windows,
   GNOME/Wayland and the link from inside the snap are untried. One mail

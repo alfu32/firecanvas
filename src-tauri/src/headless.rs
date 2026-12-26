@@ -1627,7 +1627,9 @@ mod tests {
                 let grant = session.state.permissions.lock().unwrap().list().pending[0].grant.clone();
                 session.run("permission.grant", json!({ "grant": grant })).unwrap();
             };
-            place("email");
+            let email = place("email");
+            // the fixed messages are dated 2026-11-30: the default "last 7 days" would hide them from 2026-12-07 on (#157)
+            session.run("prototype.property.set", json!({ "instanceId": email, "key": "days", "value": 0 })).unwrap();
             allow();
             wait_for(&|| session.script_output().to_string().contains("Quarterly figures"));
             let send = place("send-email");
