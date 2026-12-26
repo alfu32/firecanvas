@@ -141,17 +141,49 @@ export function setCullView(view: { w: number; h: number } | null) {
   cullView = view;
 }
 
-const CULLABLE = new Set(["Rect", "Ellipse", "Path", "Line", "Ink"]);
+const CULLABLE = new Set(["Rect", "Ellipse", "Path", "Line", "Ink", "Table", "Image", "Screenshot", "Text"]);
 // world bounds per entity object: independent of the camera, so computed once
 const boundsCache = new WeakMap<Entity, [number, number, number, number]>();
+
+/** Line count and longest line of a text, per entity object (the content does not change while the object lives). */
+const textShape = new WeakMap<Entity, [number, number]>();
+
+/**
+ * Where a text can reach, in world units at this zoom: from its anchor, as wide and tall as its lines may run
+ * (generous, so it is never culled while visible). The drawn font is never below 6 px (see drawEntity), so
+ * at low zoom a text is larger than its font size says: measure with the floored size.
+ */
+function textBounds(e: Entity, zoom: number): [number, number, number, number] {
+  let shape = textShape.get(e);
+  if (!shape) {
+    const lines = (e.text?.content ?? "").split("\n");
+    shape = [lines.length, lines.reduce((n, line) => Math.max(n, line.length), 0)];
+    textShape.set(e, shape);
+  }
+  const [lines, longest] = shape;
+  const fs = e.style.font_size;
+  const drawn = Math.max(fs, 6 / zoom);
+  return [
+    e.anchor.x,
+    e.anchor.y,
+    e.anchor.x + Math.max(e.size.width, longest * drawn * 1.5),
+    e.anchor.y + Math.max(e.size.height, (lines - 1) * fs * 1.3 + drawn * 1.5),
+  ];
+}
 
 /** True when a simple entity lies wholly outside the viewport. */
 export function isCulled(e: Entity, cam: Cam): boolean {
   if (!cullView || !CULLABLE.has(e.kind)) return false;
-  let b = boundsCache.get(e);
-  if (!b) {
-    b = entityLocalBounds(e);
-    boundsCache.set(e, b);
+  // text is drawn from its anchor and may run past its box; a rotated one turns about the box centre
+  if (e.kind === "Text" && e.rotation_deg !== 0) return false;
+  let b: [number, number, number, number] | undefined;
+  if (e.kind === "Text") b = textBounds(e, cam.zoom); // depends on the zoom: not cached
+  else {
+    b = boundsCache.get(e);
+    if (!b) {
+      b = entityLocalBounds(e);
+      boundsCache.set(e, b);
+    }
   }
   // margin: stroke, arrow heads and line caps
   const m = 48 + e.style.stroke_width * cam.zoom;
