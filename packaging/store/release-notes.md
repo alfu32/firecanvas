@@ -9,15 +9,16 @@ per-version highlights go under "In this release" — update before tagging.
 FireCanvas — an infinite sketching canvas with programmable,
 data-connected objects.
 
-## In this release (v0.34.0)
+## In this release (v0.34.1)
 
-- **Buy me a coffee:** a button in the title bar, always visible, opens a popup
-  with a QR code and a link to https://buymeacoffee.com/alfu32.
-- **New title bar** on Linux and Windows: FireCanvas draws its own, with
-  minimise, maximise/restore and close. macOS keeps its window buttons.
+- **Faster canvas with many texts:** texts, tables and images outside the view are
+  no longer drawn. With 10,000 entities (a quarter of them texts) a repaint took
+  about 75 ms; it now takes 6 to 10 ms (measured in the real window, software
+  rendering). Shapes were already skipped since v0.22.
+- The canvas measurements and the conclusion on a raylib renderer are in
+  `docs/perf/canvas-frame-cost.md`.
 
-![The button in the title bar](https://raw.githubusercontent.com/alfu32/firecanvas/v0.34.0/docs/screenshots/coffee-button.png)
-![The popup with the QR code](https://raw.githubusercontent.com/alfu32/firecanvas/v0.34.0/docs/screenshots/coffee-popup.png)
+![A text-heavy document](https://raw.githubusercontent.com/alfu32/firecanvas/v0.34.1/docs/screenshots/text-culling.png)
 
 **Security:** scripts are not sandboxed. The permission prompts cover the
 injected `fetch`, `fs`, `table`, `db`, `ai` and `mail` APIs only; a script can

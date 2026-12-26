@@ -11,7 +11,7 @@ first, then the code. Architecture & milestone definitions live in
 
 - **Tasks:** GitHub issues (D-027). Done: M18, M12 (exports), M13 (command
   panel, shortcuts, CLI, MCP), undo/redo, object handles, text editing.
-- **Releases:** semver (D-030). v0.2.0 to v0.34.0 tagged on (v0.30.0 built nothing and has no release)
+- **Releases:** semver (D-030). v0.2.0 to v0.34.1 tagged on (v0.30.0 built nothing and has no release)
   2026-11-28 to 30; the release workflow builds Linux, macOS and signed Windows
   (MSI, NSIS, MSIX) packages. The signing key is in the repository secrets,
   with a backup outside the repository on the maintainer's machine; the public
@@ -273,6 +273,13 @@ path inside a prototype drawing, exporting one).
   2-line prelude (documented in PROTOCOL.md).
 
 ## Session log (newest first)
+
+- 2026-12-26: v0.34.1: culling extended to Text, Table, Image and Screenshot
+  (#135, #136). Measured in the real window (software rendering): 10k entities
+  with text, 71-78 ms to 6-10 ms per paint. Text bounds use the 6 px minimum
+  drawn font (a bug found at zoom 0.05). Report: docs/perf/canvas-frame-cost.md.
+  The analysis (#136) says the 2D canvas is not the bottleneck and does not
+  justify raylib (D-073).
 
 - 2026-12-26: #157 fixed (test only, no release): the mail sign-in test used
   messages dated 2026-11-30 and the email box's default "last 7 days" hid them
